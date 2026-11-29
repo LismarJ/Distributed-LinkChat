@@ -88,7 +88,7 @@ renders them, and a grader reads them.
 | `pending` | Accepted locally and durably queued | It will be retried across restarts until it is `sent` or it expires |
 | `sent` | **Three distinct relays have confirmed holding it** | It survives any two simultaneous failures of relays or their nodes |
 | `received` | The recipient's client has it in its own history | It is in the recipient's permanent copy and will be shown exactly once |
-| `not_delivered` | It expired on the relays before the recipient collected it | It is gone from the relay tier. The sender is told, and may send again |
+| `not_delivered` | Its TTL passed before three relays confirmed it | It never reached the relay tier durably and will not be retried. The sender may send again |
 
 `pending → sent` is the transition the demonstration turns on, and `sent` is
 the only one that makes a distributed claim. It means three *distinct* relays
@@ -136,7 +136,8 @@ Stated plainly, because a contract without limits is marketing.
 
 | Not promised | Why, and what the user sees |
 |---|---|
-| Delivery beyond the TTL | "Do not become an archive" and "deliver to the offline" collide. We pick a TTL; past it the sender sees `not_delivered` |
+| Delivery beyond the TTL | "Do not become an archive" and "deliver to the offline" collide. We pick a TTL of seven days ([ADR-0006](../decisions/0006-message-ttl-and-expiry.md)); past it the relays drop the message |
+| Telling the sender that a `sent` message expired uncollected | Needs a delivery receipt from the recipient, and receipts are out of phase 1. Such a message stays `sent` on the sender's side. `not_delivered` means only that the message never reached three relays |
 | Durability against total power loss | `sent` means three relays hold it **in memory**. That survives two failures, which is the requirement; it does not survive losing every relay at once before collection. The clients' own history *is* on disk (WAL, `synchronous=FULL`) |
 | Confidentiality of *traffic patterns* | A relay sees that one mailbox receives mail repeatedly, and can link a pair over time. It cannot tell who they are |
 | Partition tolerance | Not required in phase 1 and not claimed. A silent relay is treated as dead. **Phase 2 requires it** and the replication rule is redesigned there |
@@ -174,4 +175,14 @@ Frozen at the phase 1 exit gate (2026-11-26). To change it:
    methodology expects the contract to be stable across that boundary, so a
    change forced by it is a finding worth reporting, not a detail.
 
-No changes yet.
+**2026-11-28 — `not_delivered` corrected to match the implementation.** §3
+said `not_delivered` meant "expired on the relays before the recipient
+collected it, and the sender is told". The system has never done that: the
+outbox marks a message `not_delivered` only when its TTL passes **before**
+three relays confirmed it (`core/client/outbox.py`), and a `sent` message
+that later expires uncollected stays `sent`. The guarantee was never
+implemented. The document described it wrongly, and §5 now states the limit.
+**Not forced by the Ray removal**; found by the second methodology audit.
+No guarantee in §4 changes, so no new ADR is needed beyond
+[ADR-0006](../decisions/0006-message-ttl-and-expiry.md), which records the TTL
+rule.

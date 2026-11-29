@@ -53,9 +53,9 @@ Sections 1 to 4 describe phase 1 (due 2026-12-01). Section 5 lists what changes 
 | Supervision | Ray: `max_restarts`, `max_task_retries`, memory monitor | n/a | No supervisor of ours |
 | Replication | Ours: three copies before `sent`, stand-ins, sync on restart, handoff | ours | [ADR-0005](../decisions/0005-three-copies-before-sent.md) |
 | Bootstrap and load scripts | Submitted with `ray job submit` | n/a | The bootstrap is idempotent |
-| Metrics | `ray.util.metrics` (Counter, Gauge, Histogram), Prometheus format | n/a | Counts only; never mailbox IDs |
+| Metrics | Our own relay `status()` counters (records, tombstones, mailboxes, hinted records, per-loop last success), shown at `GET /api/relays`. `ray.util.metrics` was planned and not used, so the counters survive phase 2 | n/a | Counts only; never mailbox IDs |
 | Cluster view | Ray dashboard and state CLI (`ray list actors`, `ray list nodes`, `ray status`) | n/a | The CLI is stable; the Python state SDK is a developer API and is not used in application code |
-| Cluster authentication | Ray token authentication, `RAY_AUTH_MODE=token`, shared token file mounted in every container | n/a | Default from Ray 2.61 |
+| Cluster authentication | **None enabled in phase 1.** Ray token authentication (`RAY_AUTH_MODE=token`) was planned; it is the default only from Ray 2.61, we run 2.60.0, and no script sets it. Isolation comes from the user-defined Docker network | n/a | A stated limit; phase 2 signs requests between nodes |
 | Envelope | Fixed-size padded `bytes`, passed by value | n/a | Far below Ray's 100 KB inline limit, so it never enters the object store; to confirm in the spike |
 | Payload inside the envelope | **msgpack** | Apache-2.0 | Client-side only, before encryption |
 | Client HTTP/WS server | **FastAPI** + **Uvicorn**, one worker, in the driver process | MIT / BSD | No forking after Ray starts (a documented Ray anti-pattern) |
@@ -75,7 +75,7 @@ Sections 1 to 4 describe phase 1 (due 2026-12-01). Section 5 lists what changes 
 | Framework | React 18 + TypeScript | |
 | Build | Vite | Built assets served by FastAPI from the client container |
 | Transport | WebSocket to the client process | Live messages and delivery states |
-| Main view | Conversations with a delivery state per message: `pending`, `sent` (three copies confirmed), `delivered`, `read`, and `not delivered` after expiry | The states make replication and acknowledgement visible |
+| Main view | Conversations with a delivery state per message: `pending`, `sent` (three copies confirmed), `received` (in this client's history), and `not_delivered` (never confirmed before its TTL). `delivered` and `read` would need receipts, which are out of phase 1 ([ADR-0014](../decisions/0014-phase-1-scope-cuts.md)) | The states make replication visible |
 | Overlay view | The five relays, their status (`READY`, `SYNCING`, unreachable as seen by this client), and which three hold the current mailbox | From the client's own call outcomes and each relay's `status`. Ray's dashboard shows nodes and where each relay runs |
 
 ## 4. Containers and orchestration

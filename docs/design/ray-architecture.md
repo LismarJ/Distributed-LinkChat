@@ -29,7 +29,7 @@ One sentence carries the whole design: **Ray keeps the relays alive; we keep the
 | Retrying a call that hit a restart | Ray (`max_task_retries`) |
 | One relay per node, none on client nodes | Ray (custom resource) |
 | Concurrency inside a relay | Ray (async actor, concurrency groups) |
-| Cluster access control | Ray (token authentication) |
+| Cluster access control | **Not enabled.** Ray offers token authentication (the default only from 2.61; we run 2.60.0). Phase 1 relies on the isolated Docker network |
 | Watching the cluster | Ray (dashboard, state CLI, metrics) |
 | Which relays hold a mailbox | Ours: a fixed hash ring over the relay names |
 | Keeping three copies of every record | Ours |
@@ -67,7 +67,59 @@ Three kinds of container on one user-defined Docker network, each started with i
 
 **Bootstrap.** Once the head is up, a one-off script submitted with `ray job submit` creates the relay actors. It is idempotent (`get_if_exists=True`) and can be run again at any time. Relay nodes may be started before or after it, in any order: an actor created before enough nodes exist waits until a node with a free `relay_slot` appears.
 
-**Sizes.** `R = 5` relay actors on at least five relay nodes. With five nodes and two killed, three relays remain, which is what a write needs. Two spare relay nodes (seven in total) let Ray bring all five relays back after two node failures without anyone starting a container. Whether seven Ray nodes plus the head and clients fit on the demonstration laptop is the first thing the spike measures.
+**Sizes.** `R = 5` relay actors on at least five relay nodes. With five nodes and two killed, three relays remain, which is what a write needs. Two spare relay nodes (seven in total) let Ray bring all five relays back after two node failures without anyone starting a container. Measured: the full topology (head, seven relay nodes, two clients) runs on one Windows laptop with Docker Desktop, and the ten containers reach "every relay READY" in about 40 s from cold, image already built.
+
+### 2.1 The same cluster at the runtime level
+
+The diagram above shows our components. This one shows the Ray machinery each
+of them depends on, which is what [`middleware-dependency-map.md`](middleware-dependency-map.md)
+§1 lists as phase 2's work. Solid arrows are data-path calls, dotted ones
+are control-plane traffic.
+
+```
+ HEAD container ──────────────────────────────────────────────────────────────┐
+ │  GCS  ── node table (membership) · actor table (name → worker address)      │
+ │       ── health-checks every raylet; declares a node dead after ~30 s       │
+ │       ── reschedules a lost actor onto a node with a free relay_slot        │
+ │  raylet (offers 0 CPU, no relay_slot: nothing of ours runs here)            │
+ │  dashboard :8265 · job server (runs the bootstrap)                          │
+ └───────▲───────────────────────▲──────────────────────────▲─────────────────┘
+         ┊ register, heartbeat   ┊ register, heartbeat      ┊ get_actor("relay-k")
+         ┊                       ┊                          ┊ → worker address
+ RELAY NODE ×7 ──────────────┐   ┊                  CLIENT NODE ×2 ──────────────────┐
+ │ raylet: relay_slot = 1    │◄┄┄┘                  │ raylet (0 CPU)                  │
+ │  local scheduler, plasma  │                      │ DRIVER process = our client:    │
+ │  object store (unused for │                      │  FastAPI + WebSocket, SQLite,   │
+ │  message data, see §1)    │                      │  crypto, outbox, ordering       │
+ │ WORKER process            │  actor method call   │  gateway (ray_runtime/gateway): │
+ │  = RelayActor "relay-k"   │◄━━━━━━━━━━━━━━━━━━━━━│   .store/.fetch/.ack/           │
+ │  4 concurrency groups,    │  direct worker gRPC, │   .wait_for_mail .remote()      │
+ │  each its own event loop  │  not via the head    └─────────────────────────────────┘
+ │  MailboxStore (in memory) │
+ │                           │  pull / handoff (R6, R7)
+ │                           │◄━━━━━━━━━━━━━━━━━━━━━► other RelayActors, same path
+ └───────────────────────────┘
+   2 of the 7 have no actor: spare relay_slots for Ray's re-placement
+```
+
+Four dependencies that are easy to miss in the first diagram, each a row of the
+middleware map:
+
+- **The head is on the lookup path, not the data path.** A client asks the GCS
+  for a relay's address and then calls the worker directly. That is why the
+  head is a single point of failure for *recovery and lookup*, and not for
+  calls to relays whose address is already known
+  ([ADR-0012](../decisions/0012-head-node-policy.md)).
+- **Failure detection is the GCS health check.** Its ~30 s period is the ~31 s
+  container failover we measured; a worker death is seen by the local raylet
+  at once (~1.3 s).
+- **Supervision is the GCS rescheduling the actor** (`max_restarts=-1`) onto a
+  raylet that advertises a free `relay_slot`. The new worker runs the
+  constructor again with an empty store, and our resync (R6) refills it.
+- **The plasma object store sits on every node and carries none of our
+  messages.** An object there dies with its owner, which would be the sender,
+  so envelopes travel as actor-call arguments and live in the actor's own
+  memory.
 
 ## 3. The relay actor
 
@@ -109,7 +161,7 @@ RelayActor.options(
 ).remote(i, R)
 ```
 
-Exact signatures are still to be fixed (ADR-0008, pending); the `credential` is settled: `ack` requires the recipient's signature, `fetch` and `wait_for_mail` take none ([ADR-0018](../decisions/0018-signed-acknowledgements.md)). The numbers in the decorator are starting values for the spike. The choices that are part of the design:
+The exact signatures are the ports in `core/ports.py`, recorded in [ADR-0008](../decisions/0008-relay-interface-and-envelope-format.md); the `credential` is settled: `ack` requires the recipient's signature, `fetch` and `wait_for_mail` take none ([ADR-0018](../decisions/0018-signed-acknowledgements.md)). The numbers in the decorator are the shipped values (`ray_runtime/relay_actor.py`); the spike and the container runs did not require changing them. The choices that are part of the design:
 
 - **A fixed set of logical relays.** `relay-0` to `relay-4` are names, not machines. The name is the relay's identity on the hash ring and it never changes. Which container currently runs `relay-2` is Ray's business.
 - **Supervised by Ray.** `max_restarts=-1`. If the relay's process crashes, Ray restarts it on the same node. If its node dies, Ray restarts it on any node with a free `relay_slot`. If there is none, the relay waits and starts as soon as a relay node is added.
@@ -192,7 +244,7 @@ Ray "expects to run in a safe network environment and to act upon trusted code".
 - **What holds.** Encryption and decryption happen only in client processes. A relay never receives plaintext or keys. Mailbox identifiers are opaque. Relays keep nothing after acknowledgement or expiry. Prekey bundles are signed, so a relay cannot substitute one.
 - **What we do not claim in phase 1.** That relays distrust each other, or that the design resists an attacker who controls a relay machine. Anyone inside the cluster can run code on any node.
 - **Threat model for phase 1.** Relays follow the protocol but would read anything they are given. One party operates the cluster on a private network.
-- **Measures.** Token authentication on every node; no Ray port published to the host except the dashboard; relay code never logs mailbox IDs or envelope contents, because Ray forwards worker logs to the head; relay metrics are counts only.
+- **Measures.** No Ray port published to the host except the dashboard, so the cluster is reachable only from the user-defined Docker network. Ray token authentication was planned and **not enabled**: Ray 2.60.0 does not turn it on by default and no script sets it. Any process on that network could join the cluster or call a relay, which is acceptable only because phase 1 has one trust domain; relay code never logs mailbox IDs or envelope contents, because Ray forwards worker logs to the head; relay metrics are counts only.
 
 Phase 2 removes the single trust domain along with Ray, and the stronger claim comes back into scope there.
 
@@ -207,7 +259,7 @@ Phase 2 removes the single trust domain along with Ray, and the stronger claim c
 | R5 | Ordering | Client-side vector clock and predecessor reference |
 | R6 | Duplicate suppression | Idempotent relay operations keyed by content hash; client seen-set |
 | R7 | Local history | SQLite on the client's volume |
-| R8 | Authentication and encryption | X3DH and Double Ratchet between clients; Ray token authentication for the cluster |
+| R8 | Authentication and encryption | X3DH and Double Ratchet between clients; acknowledgements signed by the recipient ([ADR-0018](../decisions/0018-signed-acknowledgements.md)). No authentication between cluster nodes in phase 1, which relies on network isolation |
 | R9 | No permanent central database | Relays hold ciphertext in memory until acknowledgement or TTL, have no history operation, and are never checkpointed; the head holds cluster metadata only |
 | | Two simultaneous failures | [`fault-tolerance.md`](fault-tolerance.md) |
 
@@ -247,7 +299,6 @@ linkchat/
     relay_actor.py RelayActor: wraps core.mailbox and core.repair
     gateway.py     RelayGateway and RelayPeers implemented with actor calls
     bootstrap.py   creates relay-0 ... relay-(R-1)
-    metrics.py     ray.util.metrics
   client_app/      FastAPI, WebSocket, static React build
 ```
 
@@ -283,10 +334,14 @@ Step 9 is more than two failures, and it is there to show R9 and R7, not fault t
 
 ## 14. Open items
 
-- The spike list in the research note, section 12. Items 1 to 6 decide whether this design stands as written.
-- [ADR-0011](../decisions/0011-relays-as-ray-supervised-actors.md), [ADR-0004](../decisions/0004-discovery-through-ray.md) and [ADR-0005](../decisions/0005-three-copies-before-sent.md) are proposed and need the team's acceptance.
-- ADR-0006: TTL, and what the sender sees when a message expires undelivered.
-- ADR-0007: mailbox identifiers, the invitation format, and the credential for `fetch` and `ack`.
-- ADR-0008: the relay actor interface and the envelope format.
-- Resolved: adopt a cryptography library ([ADR-0009](../decisions/0009-adopt-a-cryptography-library.md)); the library itself still has to be verified before code depends on it. Scope cuts are [ADR-0014](../decisions/0014-phase-1-scope-cuts.md).
-- Ray version to pin, and base image.
+All the items this section once listed are closed (2026-11-28):
+
+- **The spike** (research note, section 12): answered by measurement. The design stands as written; see [ADR-0011](../decisions/0011-relays-as-ray-supervised-actors.md) *Accepted*.
+- **ADRs 0004, 0005, 0011:** accepted, with the evidence recorded in each.
+- **TTL and what the sender sees:** [ADR-0006](../decisions/0006-message-ttl-and-expiry.md). Seven days; `not_delivered` means never confirmed, and a `sent` message that expires uncollected stays `sent`.
+- **Mailbox identifiers and the credential:** [ADR-0007](../decisions/0007-mailbox-identifiers.md) and [ADR-0018](../decisions/0018-signed-acknowledgements.md). The invitation format is still a plain UserId pasted between users.
+- **The relay interface and the envelope format:** [ADR-0008](../decisions/0008-relay-interface-and-envelope-format.md).
+- **The cryptography library:** adopted ([ADR-0009](../decisions/0009-adopt-a-cryptography-library.md)), with licence and maintenance checked; `X3DH==1.3.0` and `DoubleRatchet==1.3.0`, pinned exactly. Scope cuts are [ADR-0014](../decisions/0014-phase-1-scope-cuts.md).
+- **Ray version and base image:** `ray[default]>=2.60,<3` (2.60.0 in the lock), on `python:3.12-slim`.
+
+Still open, for phase 2: everything in [`../planning/phase-plan.md`](../planning/phase-plan.md) §2.
