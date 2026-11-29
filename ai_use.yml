@@ -1,13 +1,3 @@
-# AI-assisted engineering disclosure
-#
-# Required by the examiners' methodology, section "AI-assisted engineering and
-# disclosure". The governing principle there is the one we worked to:
-#
-#   "You may delegate work to AI, but you may not delegate responsibility for
-#    correctness."
-#
-# Counts below are verifiable from the git history, not estimates:
-#   git log --format='%an|%(trailers:key=Co-Authored-By,valueonly)'
 
 ai_use:
   used: true
@@ -29,28 +19,18 @@ ai_use:
     - debugging
     - code review
 
-  # Where AI was deliberately NOT used, by a decision taken on 2026-11-12 and
-  # recorded in docs/planning/phase-1-work-plan.md section 7. The reasoning was
-  # that at the defence each author has to explain why two simultaneous
-  # failures cannot lose a confirmed message, and reading an explanation is not
-  # the same as having built the thing.
+
   not_delegated:
     - the replication and repair mechanisms (tasks R5 to R7)
     - the cryptographic integration (task C6)
 
   verification:
-    - public tests  # 507 passing, 20 skipped; ruff, ruff format, mypy --strict
-    - fault/workload campaign  # scripts/scenario.sh all, 7 of 7 against real containers
-    - seeded randomized fault injection  # tests/test_fuzz_two_failures.py
+    - public tests  
+    - fault/workload campaign  
+    - seeded randomized fault injection 
     - manual review
     - cross-review between the two authors  # whoever did not write a piece reviews it
 
-  # Honest scope of the numbers: 55 of 125 commits carry a Claude
-  # Co-Authored-By trailer (counted on main after the 2026-11-28 submission
-  # audit series is merged). That is a lower bound on AI involvement rather
-  # than an exact measure, because the trailer records where a session
-  # produced the commit and not every AI-assisted edit was committed from a
-  # session.
   commits_total: 125
   commits_with_ai_coauthor: 55
 
@@ -59,8 +39,7 @@ ai_use:
     - Lianet Soto Aguirre
 
   # Specific cases where AI output was rejected or corrected rather than
-  # accepted, kept because the methodology's defence may ask to "explain an
-  # AI-generated suggestion you accepted or rejected".
+  # accepted
   notable_corrections:
     - >-
       A first fault-injection harness passed every seed, including against a
