@@ -1,6 +1,6 @@
 # ADR-0005: Three copies on three relays before a message counts as sent
 
-**Status:** proposed, pending team review · **Date:** 2026-11-11
+**Status:** accepted 2026-11-28, implemented and verified (see *Accepted* below) · **Date:** 2026-11-11
 **Applies to:** phase 1 · **Amends:** [ADR-0001](0001-two-tier-relay-overlay-architecture.md) (which had "write to 3, acknowledge at 2")
 
 ## Context
@@ -42,5 +42,29 @@ Option 1.
 
 ## Still open
 
-- The client's per-call timeout, from the spike.
+- Resolved on 2026-11-28: the client's per-call timeout is 5 s
+  (`DEFAULT_CALL_TIMEOUT_S` in `ray_runtime/gateway.py`). It is well above a
+  healthy call and well below the ~31 s Ray takes to declare a node dead, so a
+  dead primary is covered by a stand-in long before Ray notices it.
 - Resolved on 2026-11-12: periodic digest comparison is deferred from phase 1 ([ADR-0014](0014-phase-1-scope-cuts.md)). It costs promptness of deletion, not the two-failure guarantee.
+
+## Accepted, 2026-11-28
+
+Implemented in `core/replication.py` with `RELAY_COUNT = 5` and
+`WRITE_COPIES = 3` (`core/constants.py`), and verified three ways:
+
+- **Unit:** `tests/test_three_copy_send.py`: two primaries down falls through
+  to stand-ins, three down stays `pending`, and resending is idempotent.
+- **Randomized:** `tests/test_fuzz_two_failures.py`: 40 seeded scenarios, with
+  two relays down together in 405 of 960 rounds; 820 of 820 confirmed messages
+  were delivered exactly once. The harness caught a planted durability bug at
+  seed 21, so it is known to be able to fail.
+- **Containers:** `scripts/scenario.sh all`, 7 of 7 on 2026-11-28, covering two
+  nodes, two processes, and one of each
+  ([`../experiments/runs/2026-11-28-scenario-all.log`](../experiments/runs/2026-11-28-scenario-all.log)).
+
+The review of 2026-11-25 found one way repair could still destroy a confirmed
+message under two failures and fixed it
+([`../guides/2026-11-25-review-and-durability-fixes.md`](../guides/2026-11-25-review-and-durability-fixes.md)).
+The rule in this ADR was sound; the defect was in how a resyncing relay
+treated hinted records.

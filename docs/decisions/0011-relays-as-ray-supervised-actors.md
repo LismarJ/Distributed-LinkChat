@@ -1,6 +1,6 @@
 # ADR-0011: Relays are a fixed set of named actors supervised by Ray; clients are Ray drivers
 
-**Status:** proposed, pending team review and the spike · **Date:** 2026-11-11 (second version)
+**Status:** accepted 2026-11-28, after the spike and the container runs (see *Accepted* below) · **Date:** 2026-11-11 (second version)
 **Replaces:** the draft "relays as pinned actors" of the same day, which was never accepted
 **Applies to:** phase 1 · **Amends:** [ADR-0001](0001-two-tier-relay-overlay-architecture.md) · **Follows from:** [ADR-0010](0010-build-phase-1-on-ray.md)
 
@@ -58,3 +58,25 @@ Option 1.
 - Every client is a full Ray node, which costs memory. To be measured.
 - This design depends on Ray behaviours we have read about and not yet seen: restart on another node with a custom resource, waiting when no node has room, handles across restarts. If the spike contradicts any of them, this ADR is revisited before any more is built on it.
 - None of this survives into phase 2 as mechanism. Without Ray nobody restarts a relay, and placement must follow a changing membership ([`../planning/phase-plan.md`](../planning/phase-plan.md)).
+
+## Accepted, 2026-11-28
+
+Every Ray behaviour this design assumed was measured, and all of them held.
+The full record is [`../experiments/2026-11-26-phase-1-initial-experiments.md`](../experiments/2026-11-26-phase-1-initial-experiments.md).
+
+| Assumed | Observed |
+|---|---|
+| A relay whose container dies restarts on a node with a free `relay_slot` | **Yes**, onto a spare node, three times out of three. ~31 s, set by Ray's node health check |
+| A relay whose process dies restarts in place | **Yes**, ~1.3 s |
+| A restarted relay comes back empty | **Yes**; it reports `SYNCING`, pulls from peers (R6), then `READY` |
+| Handles survive a restart | Not reliably. The gateway drops a handle on any failure and looks the name up again ([ADR-0004](0004-discovery-through-ray.md)) |
+| Every client as a full Ray node fits in memory | **Yes**: head, seven relay nodes and two clients run on one laptop, every relay `READY` about 40 s after the containers start |
+
+One behaviour was not assumed and cost us a bug: each concurrency group is its
+own event loop in its own thread, so a parked `wait_for_mail` was never woken
+(experiment E4). It is fixed, and it changes nothing in this decision.
+
+As built: `max_task_retries=2`, `num_cpus=0`, `resources={"relay_slot": 1}`,
+`lifetime="detached"`, `max_restarts=-1`, concurrency groups `client` 256,
+`waiters` 1000, `repair` 16, `report` 16 (`ray_runtime/relay_actor.py`).
+Verified end to end by `scripts/scenario.sh all`, 7 of 7 on 2026-11-28.

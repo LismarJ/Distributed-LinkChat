@@ -1,6 +1,6 @@
 # ADR-0015: How the end-to-end cryptography is used
 
-**Status:** accepted for phase 1, pending team review · **Date:** 2026-11-24
+**Status:** accepted for phase 1 (team review closed 2026-11-28; implemented in `core/crypto/`) · **Date:** 2026-11-24
 **Applies to:** both phases · **Follows from:** [ADR-0009](0009-adopt-a-cryptography-library.md) (adopt a library), [ADR-0007](0007-mailbox-identifiers.md) (mailboxes) · **Settles:** [`fault-tolerance.md`](../design/fault-tolerance.md) case 14
 
 ## Context

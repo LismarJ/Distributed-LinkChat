@@ -1,6 +1,6 @@
 # ADR-0004: Discovery and liveness come from Ray; clients keep no membership view
 
-**Status:** proposed, pending the spike · **Date:** 2026-11-11 (second version; replaces the draft "membership from Ray" of the same day, which was never accepted)
+**Status:** accepted 2026-11-28, after the spike and the container runs (see *Accepted* below) · **Date:** 2026-11-11 (second version; replaces the draft "membership from Ray" of the same day, which was never accepted)
 **Applies to:** phase 1 only · **Follows from:** [ADR-0010](0010-build-phase-1-on-ray.md)
 
 ## Context
@@ -31,3 +31,21 @@ We do not call `ray.nodes()` or the `ray.util.state` Python SDK from application
 
 - Whether a handle obtained once keeps working after the actor restarts, or must be looked up again by name.
 - How long a call to a killed relay takes to fail, and with which exception.
+
+## Accepted, 2026-11-28
+
+Both questions were answered by measurement, and neither changed the decision.
+
+- **Handles across a restart.** The gateway caches one handle per relay and
+  drops it on any failure, so the next call looks the name up again
+  (`ray_runtime/gateway.py`). One surprise: between a kill and the restart
+  being registered, `ray.get_actor` raises a plain `ValueError`, not a Ray
+  exception. The lookup was moved inside the error mapping so it surfaces as
+  `RelayUnreachable`.
+- **How a call to a killed relay fails.** Within the gateway's own per-call
+  timeout (5 s), as `RelayUnreachable` or `RelayGone`. The caller never waits
+  for Ray's verdict, which takes ~31 s for a dead node and ~1.3 s for a dead
+  worker process ([`../experiments/2026-11-26-phase-1-initial-experiments.md`](../experiments/2026-11-26-phase-1-initial-experiments.md), E2).
+
+Verified end to end by `scripts/scenario.sh all`, 7 of 7 on 2026-11-28
+([`../experiments/runs/2026-11-28-scenario-all.log`](../experiments/runs/2026-11-28-scenario-all.log)).

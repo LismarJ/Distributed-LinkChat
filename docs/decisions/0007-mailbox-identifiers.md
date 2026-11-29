@@ -1,6 +1,6 @@
 # ADR-0007: One mailbox per direction of each conversation
 
-**Status:** accepted for phase 1, pending team review · **Date:** 2026-11-19
+**Status:** accepted for phase 1 (team review closed 2026-11-28; implemented in `core/client/mailbox_ids.py`) · **Date:** 2026-11-19
 **Applies to:** phase 1 · **Leaves open:** the invitation format (the access credential was settled by [ADR-0018](0018-signed-acknowledgements.md))
 
 ## Context
