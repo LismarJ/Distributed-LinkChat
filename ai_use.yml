@@ -19,6 +19,7 @@ ai_use:
     - Claude Opus 5
     - Claude Sonnet 5
     - Claude Fable 5.2
+    - Claude Opus 5.5
 
   activities:
     - architecture discussion
@@ -44,12 +45,14 @@ ai_use:
     - manual review
     - cross-review between the two authors  # whoever did not write a piece reviews it
 
-  # Honest scope of the numbers: 41 of 111 commits carry a Claude
-  # Co-Authored-By trailer. That is a lower bound on AI involvement rather than
-  # an exact measure, because the trailer records where a session produced the
-  # commit and not every AI-assisted edit was committed from a session.
-  commits_total: 111
-  commits_with_ai_coauthor: 41
+  # Honest scope of the numbers: 55 of 125 commits carry a Claude
+  # Co-Authored-By trailer (counted on main after the 2026-11-28 submission
+  # audit series is merged). That is a lower bound on AI involvement rather
+  # than an exact measure, because the trailer records where a session
+  # produced the commit and not every AI-assisted edit was committed from a
+  # session.
+  commits_total: 125
+  commits_with_ai_coauthor: 55
 
   authors:
     - Jocdan Lismar López Mantecón
