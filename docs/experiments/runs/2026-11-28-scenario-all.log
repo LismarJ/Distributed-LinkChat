@@ -1,0 +1,90 @@
+# scripts/scenario.sh all — 2026-11-29T03:03:40Z — main @ b78b48f — image rebuilt same run
+
+=== two-nodes ===
+  - recipient holds 67 message(s) before this run
+  - sending: scenario two-nodes-030345-106
+  - killing containers together: linkchat-relay-0 linkchat-relay-1
+  - delivered exactly once
+  - the sender reports 'sent' (three relays confirmed)
+  - the earlier 67 message(s) are unchanged and in order
+  - restarting linkchat-relay-0
+  - restarting linkchat-relay-1
+  - all five relays are READY again
+PASS two-nodes
+
+=== two-processes ===
+  - recipient holds 68 message(s) before this run
+  - sending: scenario two-processes-030411-106
+  - killing actor processes together: linkchat-relay-2 linkchat-relay-3
+  - delivered exactly once
+  - the sender reports 'sent' (three relays confirmed)
+  - the earlier 68 message(s) are unchanged and in order
+  - all five relays are READY again
+PASS two-processes
+
+=== one-of-each ===
+  - recipient holds 69 message(s) before this run
+  - sending: scenario one-of-each-030418-106
+  - killing container linkchat-relay-0 and actor process in linkchat-relay-1
+  - delivered exactly once
+  - the sender reports 'sent' (three relays confirmed)
+  - the earlier 69 message(s) are unchanged and in order
+  - restarting linkchat-relay-0
+  - all five relays are READY again
+PASS one-of-each
+
+=== send-while-down ===
+  - recipient holds 70 message(s) before this run
+  - killing containers together: linkchat-relay-2 linkchat-relay-3
+  - sending with two relays down: scenario send-while-down-030440-106
+  - delivered exactly once
+  - the sender reports 'sent' (three relays confirmed)
+  - the earlier 70 message(s) are unchanged and in order
+  - restarting linkchat-relay-2
+  - restarting linkchat-relay-3
+  - all five relays are READY again
+PASS send-while-down
+
+=== client-mid-send ===
+  - recipient holds 71 message(s) before this run
+  - queueing durably, then killing linkchat-client-0 and linkchat-relay-0 together
+  - restarting the sender so its outbox can finish the send
+  - delivered exactly once
+  - the sender reports 'sent' (three relays confirmed)
+  - the earlier 71 message(s) are unchanged and in order
+  - restarting linkchat-relay-0
+  - all five relays are READY again
+PASS client-mid-send
+
+=== recipient-offline ===
+  - recipient holds 72 message(s) before this run
+  - stopping linkchat-client-1, then sending while it is down
+  - sent while the recipient was down: scenario recipient-offline-030532-106
+  - restarting linkchat-client-1 so it can collect its mail
+  - delivered exactly once
+  - the sender reports 'sent' (three relays confirmed)
+  - the earlier 72 message(s) are unchanged and in order
+  - all five relays are READY again
+PASS recipient-offline
+
+=== wipe-all-relays ===
+  - recipient holds 73 message(s), sender holds 73
+  - wiping every relay at once: linkchat-relay-0 linkchat-relay-3 linkchat-relay-4 linkchat-relay-5 linkchat-relay-6
+  - restarting linkchat-relay-0
+  - restarting linkchat-relay-3
+  - restarting linkchat-relay-4
+  - restarting linkchat-relay-5
+  - restarting linkchat-relay-6
+  - all five relays are READY again
+  - both histories are identical after every relay was wiped
+PASS wipe-all-relays
+
+=== summary ===
+PASS two-nodes
+PASS two-processes
+PASS one-of-each
+PASS send-while-down
+PASS client-mid-send
+PASS recipient-offline
+PASS wipe-all-relays
+EXIT=0 TOTAL_SECONDS=155

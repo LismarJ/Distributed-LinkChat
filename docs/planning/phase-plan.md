@@ -8,8 +8,10 @@ three things this document had wrong. It defines **three** graded phases, not
 two. It weights them **15 / 50 / 35**, so phase 1 is the smallest. And it says
 the native implementation "should normally use Go", which this plan had assumed
 would be Python. The audit is
-[`methodology-compliance.md`](methodology-compliance.md); the Go question is
-section 1.2 there and is the project's largest open risk.
+[`methodology-compliance.md`](methodology-compliance.md).
+
+**Revision of 2026-11-28.** The Go question is closed: the examiners allowed
+Python for the whole project ([ADR-0019](../decisions/0019-python-for-every-phase.md)).
 
 ---
 
@@ -19,7 +21,7 @@ section 1.2 there and is the project's largest open risk.
 |---|---|---|---|
 | Weight | **15%** | **50%** | **35%** |
 | Date | **2026-12-01** (submission) | **2027-01-01** (architecture report) | Final examination (oral, individual) |
-| Platform | Ray and Python. Use every Ray feature that applies naturally; do not reimplement what Ray offers | No Ray. Everything redesigned and implemented by us. **"Normally Go"** — unresolved, see the audit | Both, side by side |
+| Platform | Ray and Python. Use every Ray feature that applies naturally; do not reimplement what Ray offers | No Ray. Everything redesigned and implemented by us, **in Python**, with the examiners' permission ([ADR-0019](../decisions/0019-python-for-every-phase.md)) | Both, side by side |
 | Delivers | Working prototype, architecture diagram, behavioural contract, middleware dependency map, initial experiment | The native system and a five-section architecture report | Fault/workload campaign, guarantee analysis, Ray/native comparison, individual defence |
 | Failures to tolerate | Any two elements at once | Any two, with **no exempt component** | Demonstrated under the campaign |
 | Partitions | Not required | **Required** | Tested |
@@ -49,7 +51,7 @@ Phase 1 hands a list of jobs to Ray. In phase 2 each one becomes ours.
 | Bringing a failed relay back | `max_restarts` | Nobody does. A dead relay is gone and a new container is a new relay. Placement must follow membership | Session's swarms, `research/04` |
 | Retrying calls | `max_task_retries` | Our own retry with backoff | Matrix's transaction queues, `research/02` |
 | Concurrency inside a relay | Async actor, concurrency groups | Plain asyncio with our own limits | |
-| Access control between nodes | Token authentication | Signed requests between nodes | Matrix request signing, `research/02` |
+| Access control between nodes | None enabled; network isolation only (Ray token auth not turned on) | Signed requests between nodes | Matrix request signing, `research/02` |
 | Observability | Dashboard, state CLI, metrics | Our own status endpoint and overlay view | |
 
 And the assumptions phase 1 is allowed to make stop holding:
@@ -145,14 +147,6 @@ The methodology of 2026-11-26 answered three of the four we had open.
 | Is any element guaranteed not to fail in phase 2, as the head is in phase 1? | **No.** No exemption is given, and phase 2 has no head by design |
 | Is each delivery a live defence, a submission, or both? | Parts 1 and 2 are **submissions**; part 3 is the **individual oral defence** |
 | Is the written deliverable expected in Spanish? | **Still open.** [ADR-0003](../decisions/0003-english-for-all-documentation.md) records English as our working choice |
+| May phase 2 be Python rather than the methodology's default of Go? | **Yes**, for the whole project (2026-11-28, [ADR-0019](../decisions/0019-python-for-every-phase.md)) |
 
-Still to ask, and the more urgent of the two:
-
-- **May phase 2 be Python rather than Go?** The methodology says Go is the
-  normal choice and that another language needs a strong domain reason. Ours is
-  the cryptography ([ADR-0009](../decisions/0009-adopt-a-cryptography-library.md)):
-  the X3DH and Double Ratchet libraries we adopted are Python, and rewriting in
-  Go reinstates the exact schedule risk that decision retired. The methodology's
-  own rule is to ask first and that silence means no, so this needs sending,
-  not deciding. [`methodology-compliance.md`](methodology-compliance.md) §1.2.
-- Spanish or English for the written deliverable, as above.
+Still to ask: Spanish or English for the written deliverable, as above.

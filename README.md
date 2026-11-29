@@ -11,8 +11,11 @@ that tension.
 
 ## State
 
-Phase 1 is due **2026-12-01** and is built on Ray. Phase 2 is due
-**2027-01-01** and removes Ray entirely.
+The examiners grade three phases. Phase 1 (15%) is due **2026-12-01** and is
+built on Ray. Phase 2 (50%) removes Ray entirely; its architecture report is
+due **2027-01-01**. Phase 3 (35%) is the fault campaign, the Ray/native
+comparison and the individual oral defence. Every phase is in Python, with the
+examiners' permission ([ADR-0019](docs/decisions/0019-python-for-every-phase.md)).
 
 Phase 1 is implemented and verified on real containers: encryption, ordering,
 local history, replicated writes, sync-on-restart, hinted handoff, the browser
@@ -21,7 +24,10 @@ passed, 20 skipped — the skips need `fork`/`SIGKILL` and run on Linux CI and
 in the containers). `scripts/scenario.sh all` passes 7 for 7 against real
 Docker containers, including every two-simultaneous-failure case the
 examiners added and a full wipe of every relay with both clients keeping
-their history. See
+their history; the latest run, on a fresh build of `main`, is committed at
+[`docs/experiments/runs/2026-11-28-scenario-all.log`](docs/experiments/runs/2026-11-28-scenario-all.log).
+The readiness audit for the submission is
+[`docs/planning/methodology-compliance.md`](docs/planning/methodology-compliance.md) §0. See
 [`docs/guides/2026-11-25-review-and-durability-fixes.md`](docs/guides/2026-11-25-review-and-durability-fixes.md)
 for the measured recovery times and
 [`docs/planning/phase-1-work-plan.md`](docs/planning/phase-1-work-plan.md)
@@ -125,6 +131,47 @@ scripts/kill-nodes.sh linkchat-relay-1 linkchat-relay-3   # two at once
 scripts/kill-relay-process.sh linkchat-relay-0            # process, not node
 scripts/down.sh
 ```
+
+## Configuration
+
+Every deployment value is an environment variable with a default, so the
+topology changes without editing a script.
+
+<!-- AUTO-GENERATED: from scripts/env.sh, scripts/up.sh, scripts/scenario.sh,
+     scripts/kill-relay-process.sh, docker/entrypoint.sh and
+     src/linkchat/client_app/__main__.py. Regenerate with /update-docs. -->
+| Variable | Default | Read by | Purpose |
+|---|---|---|---|
+| `LINKCHAT_IMAGE` | `linkchat:dev` | every script (`env.sh`) | Image all three roles run |
+| `LINKCHAT_NETWORK` | `linkchat-net` | every script | User-defined Docker network; containers find each other by name |
+| `LINKCHAT_HEAD_NAME` | `linkchat-head` | every script | Head container name, the only address configured anywhere |
+| `LINKCHAT_RELAY_PREFIX` | `linkchat-relay` | every script | Relay node container names, `-0` upwards |
+| `LINKCHAT_CLIENT_PREFIX` | `linkchat-client` | every script | Client container names, `-0` upwards |
+| `LINKCHAT_RELAY_NODES` | `7` | every script | Relay node containers: five for relays, two spare for Ray's re-placement |
+| `LINKCHAT_DASHBOARD_PORT` | `8265` | every script | Ray dashboard on the host |
+| `LINKCHAT_CLIENT_BASE_PORT` | `8100` | every script | Client *i*'s UI is on this port plus *i* |
+| `LINKCHAT_SHM_SIZE` | `1g` | every script | `--shm-size` per container, for Ray's object store |
+| `LINKCHAT_OBJECT_STORE_MEMORY` | `134217728` | every script | Ray object store size per node, in bytes |
+| `LINKCHAT_CLIENTS` | `2` | `up.sh` | Client containers to start |
+| `LINKCHAT_HEAD_TIMEOUT_S` | `120` | `up.sh` | Wait for the head to answer |
+| `LINKCHAT_NODE_TIMEOUT_S` | `120` | `up.sh` | Wait for every node to join |
+| `LINKCHAT_RELAY_TIMEOUT_S` | `180` | `up.sh` | Wait for all five relays to be `READY` |
+| `LINKCHAT_CLIENT_TIMEOUT_S` | `120` | `up.sh` | Wait for each client's API |
+| `LINKCHAT_POLL_INTERVAL_S` | `2` | `up.sh` | Polling interval for those waits |
+| `LINKCHAT_SENDER_INDEX` | `0` | `scenario.sh` | Which client sends in a scenario |
+| `LINKCHAT_RECIPIENT_INDEX` | `1` | `scenario.sh` | Which client receives |
+| `LINKCHAT_DELIVER_TIMEOUT_S` | `90` | `scenario.sh` | Wait for delivery before a scenario fails |
+| `LINKCHAT_HEAL_TIMEOUT_S` | `150` | `scenario.sh` | Wait for every relay to be `READY` again |
+| `LINKCHAT_ACTOR_PATTERN` | `ray::RelayActor` | `scenario.sh`, `kill-relay-process.sh` | Process name matched when killing a relay's worker |
+| `LINKCHAT_HEAD_HOST` | `linkchat-head` | `docker/entrypoint.sh` | Head address a node joins |
+| `LINKCHAT_HEAD_PORT` | `6379` | `docker/entrypoint.sh` | Head GCS port |
+| `LINKCHAT_DATA_DIR` | `data` | client process | Client's SQLite history directory (a Docker volume in containers) |
+| `LINKCHAT_PORT` | `8000` | client process | Client's HTTP port inside its container |
+<!-- END AUTO-GENERATED -->
+
+For UI work without Ray or Docker, `python scripts/dev_ui.py` runs several
+real clients over in-process fake relays (`--clients alice,bob`, `--port`,
+`--ttl`); see its docstring.
 
 ## The spike, and what it answered
 

@@ -4,14 +4,14 @@ Project: **P08 · Mensajería segura descentralizada** — Sistemas Distribuidos
 
 Every conclusion, insight and decision in this project is written down here rather than left in conversation.
 
-## Current state (2026-11-27)
+## Current state (2026-11-28)
 
 The examiners have split the project into three graded phases (15% / 50% / 35%); the weights and the full requirement-by-requirement audit are in [`planning/methodology-compliance.md`](planning/methodology-compliance.md):
 
 | | Phase 1 — 15% | Phase 2 — 50% | Phase 3 — 35% |
 |---|---|---|---|
 | Date | **2026-12-01** (submission) | **2027-01-01** (architecture report) | Final examination (oral, individual) |
-| Platform | Ray and Python; use what Ray offers, do not reimplement it | No Ray; everything ours. **"Normally Go"** — unresolved | Both, compared |
+| Platform | Ray and Python; use what Ray offers, do not reimplement it | No Ray; everything ours. **Python**, with the examiners' permission ([ADR-0019](decisions/0019-python-for-every-phase.md)) | Both, compared |
 | Must survive | Any two elements failing at once (the head node is never killed) | Any two, with no exempt component, and network partitions as well | Demonstrated under a fault campaign |
 
 Phase 1 is built, reviewed and verified. `scripts/check.sh` is green (507
@@ -31,10 +31,10 @@ for the measured numbers.
 **The three things that are not code.** Ranked in
 [`planning/methodology-compliance.md`](planning/methodology-compliance.md) §9:
 the submission is a **GitHub issue** that must exist for the project to count
-as submitted; the methodology says phase 2 "should normally use **Go**", which
-our phase 2 strategy had assumed would be Python, and that question belongs
-with the instructors rather than with us; and **phase 3 is 35% of the mark and
-was unplanned** until this week.
+as submitted; and **phase 3 is 35% of the mark**. The third, the methodology's
+"phase 2 should normally use Go", was settled on 2026-11-28: the examiners
+allowed Python for the whole project
+([ADR-0019](decisions/0019-python-for-every-phase.md)).
 
 **Where to start reading:** [`planning/phase-1-work-plan.md`](planning/phase-1-work-plan.md) for what to do next, [`design/ray-architecture.md`](design/ray-architecture.md) for the phase 1 design, [`design/fault-tolerance.md`](design/fault-tolerance.md) for failures, edge cases and tradeoffs, [`planning/phase-plan.md`](planning/phase-plan.md) for how the three phases relate, and [`design/behavioral-contract.md`](design/behavioral-contract.md) for the frozen contract both implementations are measured against.
 
@@ -72,7 +72,7 @@ The notes below are the sources the reports are built from; they keep the full d
 
 | Doc | What it covers |
 |---|---|
-| [`design/behavioral-contract.md`](design/behavioral-contract.md) | **The frozen contract.** Every externally visible operation and outcome, the four delivery states, the seven guarantees and the six things deliberately not promised. Names no Ray concept, so it should survive the redesign unchanged |
+| [`design/behavioral-contract.md`](design/behavioral-contract.md) | **The frozen contract.** Every externally visible operation and outcome, the four delivery states, the seven guarantees and the seven things deliberately not promised. Names no Ray concept, so it should survive the redesign unchanged |
 | [`design/middleware-dependency-map.md`](design/middleware-dependency-map.md) | **What Ray does for us, and what we already do.** 13 requirements Ray provides and the question each poses for the native redesign, 14 that are already ours, and the five failure semantics we measured rather than assumed |
 | [`design/ray-architecture.md`](design/ray-architecture.md) | **The phase 1 design.** Five named relay actors supervised by Ray, the fixed ring, send/receive/forget, repair, the client, security claims, design patterns, code structure, the demonstration |
 | [`design/fault-tolerance.md`](design/fault-tolerance.md) | The fault model, why three copies and no majority, element-by-element and pair analysis, eighteen edge cases, what each decision gains and loses, how each claim is tested |
@@ -83,6 +83,7 @@ The notes below are the sources the reports are built from; they keep the full d
 
 | Doc | What it covers |
 |---|---|
+| [`experiments/runs/2026-11-28-scenario-all.log`](experiments/runs/2026-11-28-scenario-all.log) | Raw evidence: `scripts/scenario.sh all` on a fresh build of `main`, 7 of 7 PASS in 155 s. The first committed container run; later runs go in the same folder |
 | [`experiments/2026-11-26-phase-1-initial-experiments.md`](experiments/2026-11-26-phase-1-initial-experiments.md) | The methodology's required initial experiment, as four records in its format: two relay containers killed together; failover timing (container ~31 s versus worker process ~1.3 s); every relay wiped at once; and the concurrency experiment that found `wait_for_mail` silently inert because each Ray concurrency group is its own event loop |
 
 ## Guides
@@ -91,6 +92,7 @@ Step-by-step walkthroughs for contributors, including commit series explanations
 
 | Doc | What it covers |
 |---|---|
+| [`guides/2026-11-28-submission-audit-commit-series.md`](guides/2026-11-28-submission-audit-commit-series.md) | The six commits of the phase 1 submission audit: every phase 1 ADR settled (0006, 0008 and 0019 written), the `not_delivered` and cluster-authentication corrections, the runtime diagram, Report 2 brought to the submission, and the first committed container run |
 | [`guides/2026-11-27-methodology-compliance-commit-series.md`](guides/2026-11-27-methodology-compliance-commit-series.md) | The seven commits that added all five required phase 1 artifacts, the AI-use disclosure, and the revised three-phase plan — with per-commit rationale written for a first-time reader |
 | [`guides/2026-11-25-commit-series-walkthrough.md`](guides/2026-11-25-commit-series-walkthrough.md) | The six commits that added the React UI, signed acks, frontend improvements and bug fixes — same format |
 | [`guides/2026-11-25-review-and-durability-fixes.md`](guides/2026-11-25-review-and-durability-fixes.md) | The code review that found three defects in the graded mechanisms, and the fixes |
@@ -105,22 +107,24 @@ ADRs live in [`decisions/`](decisions/), numbered, in the form *context → opti
 | [0001](decisions/0001-two-tier-relay-overlay-architecture.md) | Two-tier relay architecture with replicated, expiring, opaquely addressed mailboxes (option C) | Accepted, amended for the two phases |
 | [0002](decisions/0002-python-backend-react-frontend.md) | Python backend, React frontend | Accepted, amended |
 | [0003](decisions/0003-english-for-all-documentation.md) | English for all documentation | Accepted |
-| [0004](decisions/0004-discovery-through-ray.md) | Phase 1: discovery and liveness come from Ray; clients keep no membership view | Proposed |
-| [0005](decisions/0005-three-copies-before-sent.md) | Phase 1: three copies on three relays before a message counts as sent; five relays | Proposed |
+| [0004](decisions/0004-discovery-through-ray.md) | Phase 1: discovery and liveness come from Ray; clients keep no membership view | Accepted 2026-11-28, after measurement |
+| [0005](decisions/0005-three-copies-before-sent.md) | Phase 1: three copies on three relays before a message counts as sent; five relays | Accepted 2026-11-28, after measurement |
+| [0006](decisions/0006-message-ttl-and-expiry.md) | Seven-day TTL; tombstones outlive records; `not_delivered` means never confirmed, and a `sent` message that expires uncollected stays `sent` | Accepted for phase 1 |
 | [0007](decisions/0007-mailbox-identifiers.md) | One mailbox per direction of each conversation, derived from the two user ids | Accepted for phase 1 |
+| [0008](decisions/0008-relay-interface-and-envelope-format.md) | The relay interface (the ports in `core/ports.py`) and the fixed 4 090-byte envelope with a content-hash id | Accepted |
 | [0009](decisions/0009-adopt-a-cryptography-library.md) | Adopt an existing library for X3DH and the Double Ratchet; do not write them ourselves | Accepted |
 | [0010](decisions/0010-build-phase-1-on-ray.md) | Phase 1 is built on Ray, using what Ray offers | Accepted (examiners) |
-| [0011](decisions/0011-relays-as-ray-supervised-actors.md) | Phase 1: relays are a fixed set of named actors supervised by Ray; clients are Ray drivers | Proposed |
+| [0011](decisions/0011-relays-as-ray-supervised-actors.md) | Phase 1: relays are a fixed set of named actors supervised by Ray; clients are Ray drivers | Accepted 2026-11-28, after measurement |
 | [0012](decisions/0012-head-node-policy.md) | Phase 1: one head node, not made fault tolerant | Accepted (examiners' scope) |
 | [0013](decisions/0013-ray-free-core-for-phase-2.md) | Application logic lives in a core that does not import Ray | Accepted |
-
 | [0014](decisions/0014-phase-1-scope-cuts.md) | Phase 1 scope: optional features deferred, and no direct client-to-client path | Accepted |
 | [0015](decisions/0015-how-the-cryptography-is-used.md) | How X3DH and the Double Ratchet are used: no one-time prekeys, bundles bound to the UserId, a fixed 4090-byte envelope, ratchet state stored with each message | Accepted for phase 1 |
 | [0016](decisions/0016-plain-browser-ui-without-a-build-step.md) | A plain HTML/JS browser UI with no build step | Superseded by 0017 |
 | [0017](decisions/0017-react-ui-with-a-committed-build.md) | The browser UI is React + TypeScript, built in development and committed; the API lives under `/api` | Accepted |
 | [0018](decisions/0018-signed-acknowledgements.md) | Only a mailbox's recipient may acknowledge it: acks carry an Ed25519 signature; reads stay open | Accepted |
+| [0019](decisions/0019-python-for-every-phase.md) | Python for every phase, with the examiners' permission, instead of the methodology's default of Go | Accepted (examiners) |
 
-Pending: 0006 TTL and expiry behaviour · 0008 relay interface and envelope format.
+No number is pending. 0006 and 0008 were reserved early and written on 2026-11-28 to record what had been built.
 
 ## Specs
 

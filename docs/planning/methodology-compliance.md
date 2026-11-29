@@ -1,8 +1,178 @@
 # Compliance with the examiners' methodology
 
-**Status:** first audit · **Date:** 2026-11-26 · **Five days to the phase 1 submission**
+**Status:** second audit · **Dates:** 2026-11-26 (first), 2026-11-28 (second) · **Three days to the phase 1 submission**
 **Source:** *Final Project Methodology — Distributed Systems 2026*, MatCom
 **Re-run:** before each of the three submissions
+
+**Read §0 first.** It is the 2026-11-28 re-audit and replaces the action list
+and verdict of the first audit (§§9–10), which are kept below as the record of
+what was found on 2026-11-26.
+
+---
+
+## 0. Second audit — 2026-11-28
+
+The methodology was re-read in full against the repository, and everything
+that could be verified by running it was run, rather than taken from the
+first audit.
+
+### 0.1 What was verified today, by running it
+
+| Check | Result | Evidence |
+|---|---|---|
+| `scripts/check.sh` (ruff, ruff format, mypy --strict, pytest) | **Green.** 507 passed, 20 skipped (the `fork`/`SIGKILL` cases, Linux only) | Run on `main` @ `b78b48f` |
+| Image rebuilt from the `main` tip | **Yes.** The image on the machine was from 2026-11-26 01:22 UTC and **predated** the last merges (signed acks, bundle checks); it was rebuilt so the run below tests the code being submitted | `scripts/up.sh --build` |
+| Cluster from the README instructions | **Up**: head, seven relay nodes, two clients; every relay `READY` about 40 s after the containers start | `scripts/up.sh` output |
+| Level-two fault tolerance, all three shapes, plus four more | **7 of 7 PASS** in 155 s: `two-nodes`, `two-processes`, `one-of-each`, `send-while-down`, `client-mid-send`, `recipient-offline`, `wipe-all-relays` | [`../experiments/runs/2026-11-28-scenario-all.log`](../experiments/runs/2026-11-28-scenario-all.log), the **first committed container evidence** (first audit, action 8) |
+| `docs/research-and-design`, the only remote branch with commits not on `main` | **Nothing lost.** All nine commits are on `main` as equivalent patches (`git cherry` shows none outstanding); the branch is safe to delete | `git cherry main origin/docs/research-and-design` |
+
+### 0.2 What changed since the first audit
+
+- **The Go question is closed.** The examiners allowed Python for the whole
+  project ([ADR-0019](../decisions/0019-python-for-every-phase.md)). The
+  largest risk of the first audit is gone, and ADR-0013's Ray-free core pays
+  off as designed. **Archive the examiners' reply** in the repository or
+  record who gave it and when; the methodology's rule is that unrecorded
+  permission is no permission.
+- **Phase 3 is planned** in [`phase-plan.md`](phase-plan.md) §6.
+- **Artifact 2 is strengthened.** The methodology asks the diagram to show
+  "the important Ray/runtime components on which those components depend".
+  The existing diagram showed only the head's GCS. A runtime-level diagram is
+  now in [`../design/ray-architecture.md`](../design/ray-architecture.md) §2.1:
+  raylets, worker processes, the direct actor-call path that bypasses the
+  head, the GCS health check behind the ~31 s failover, and the plasma store
+  we deliberately do not use.
+
+### 0.3 The five phase 1 artifacts, re-read against the methodology's wording
+
+| # | Artifact | Verdict | Note |
+|---|---|---|---|
+| 1 | Working Ray prototype, "genuine distributed execution over multiple workers/processes" | **Meets it.** Ten containers, five relay actors on separate nodes, verified today | — |
+| 2 | Diagram: logical components and the Ray/runtime components they depend on | **Meets it** since §2.1 was added today | — |
+| 3 | Behavioural/API contract with no Ray internals | **Meets it.** No actor, node, task or `ObjectRef` appears; §6 checks this explicitly | — |
+| 4 | Middleware dependency map in the requirement / mechanism / question shape | **Meets it**, and adds a provisional-answer column and the observed-versus-assumed table | — |
+| 5 | At least one controlled failure, concurrency or workload experiment | **Exceeds it.** Four records in the methodology's ten-field format | Its "logs not committed" caveat is now answered by the run log above |
+
+Exit gate: all five questions are answerable from written, measured evidence
+(unchanged from §3).
+
+### 0.4 What is not ready, ranked by what it costs if left
+
+**Blocking, in the sense that the submission is not complete without it**
+
+1. **The GitHub submission issue.** Topic, every member's full name **and
+   class group**, and the repository link. The methodology is explicit: the
+   project "counts as submitted once your team opens a GitHub issue". It could
+   not be checked from here (the GitHub CLI is not logged in, by our own rule).
+   **Still unverified after two audits.** Five minutes, binary, and worth more
+   than everything else on this list.
+2. **Commit and push today's changes**, so the submitted repository contains
+   ADR-0019, the §2.1 diagram and the run log. Refresh the counts in
+   [`../../ai_use.yml`](../../ai_use.yml) in that commit: it says 111 commits
+   and 41 with an AI co-author, and `main` now has 119 and 49. The disclosure
+   is graded (Phase 3, "reproducibility, report and disclosure") and should
+   not be visibly stale.
+
+**Will be read by a grader and currently contradicts the submission**
+
+3. **Report 2 is dated 2026-11-11 and describes a design that is not yet
+   built.** Its §9 says phase 2's failure requirement is "not yet stated", §14
+   still calls the cluster size "the first thing we measure", and §15 says
+   "the design rests on Ray behaviour we have read about and not yet run" and
+   lists ADRs 0004, 0005 and 0011 as waiting for the spike. Every one of those
+   was answered between 2026-11-24 and 2026-11-28. A grader scoring
+   "architecture and middleware dependency analysis" (5%) who opens the report
+   first sees an unverified plan. **Cheapest fix:** a dated banner at the top
+   of Report 2 pointing to the five artifact documents as the current phase 1
+   record, plus correcting §§9, 14 and 15.
+4. **Three load-bearing ADRs still read "proposed, pending the spike":**
+   [0004](../decisions/0004-discovery-through-ray.md),
+   [0005](../decisions/0005-three-copies-before-sent.md),
+   [0011](../decisions/0011-relays-as-ray-supervised-actors.md). They are the
+   discovery, durability and supervision decisions the submitted system is
+   built on, implemented and measured. Accepting them is the team's call, not
+   an audit's, but leaving them "proposed" says the design is undecided.
+   ADR-0006 (TTL) and ADR-0008 (relay interface, envelope format) are still
+   listed as "pending" although both are implemented (`core/mailbox.py`,
+   `core/crypto/wire.py`); write them or drop them from the pending list.
+   [`../design/ray-architecture.md`](../design/ray-architecture.md) §14 "Open
+   items" is stale in the same way.
+
+**Not required for 1 December, but cheapest now**
+
+5. **Rehearsal (gate G5).** The runbook still reads "to be rehearsed" and no
+   rehearsal is recorded. Note what the methodology actually says: part 1 is
+   a **submission** ("submit a working implementation"), and the oral defence
+   is part 3. So the live demonstration is not what 1 December grades; a
+   grader running it from the README is. That path was verified today. The
+   rehearsal still matters, but as defence preparation, where each author
+   presents the other's track.
+6. **Phase 1 numbers for the phase 3 comparison**, while the Ray cluster is
+   alive: send latency percentiles under a concurrent multi-client workload,
+   and a mechanism and dependency count. Startup (~40 s to every relay `READY`)
+   and recovery (~31 s node, ~1.3 s process) are measured.
+7. **Tag the submitted commit** (for example `phase-1-submission`), so phase 3
+   can rebuild exactly what was submitted.
+
+**Carried to phase 2/3, unchanged:** structured logs; container-level delay,
+loss and overload (F3, F4, F16, F17); a concurrent multi-client workload;
+partitions (F5–F7); and whether the written deliverable must be in Spanish.
+
+### 0.5 Verdict
+
+**Phase 1 is ready to submit on the technical side.** The prototype is real,
+distributed, and verified today on a fresh build of the code being submitted:
+all checks are green and all seven failure scenarios pass, including every
+two-failure shape the methodology names. All five artifacts exist and meet the
+methodology's wording.
+
+**The submission is not complete** until the GitHub issue exists (item 1) and
+today's changes are pushed (item 2). Before 1 December the written material
+should also stop contradicting the system (items 3 and 4), because a grader
+reads it alongside the code. None of these is code work; together they are
+about half a day.
+
+### 0.6 Resolved the same day
+
+- **Item 3, Report 2:** brought to the submission state. A banner points to
+  the five artifact documents; §9 has the three phases; §§11, 12 and 14
+  carry the measured numbers; §15 is a complete, accepted decision index.
+  Report 1's revision note and its ADR-0005 reference were updated with it.
+- **Item 4, the ADRs:** 0004, 0005 and 0011 are accepted, each with an
+  *Accepted* section holding the measurements that settled it. 0007 and 0015
+  no longer say "pending team review". **0006** (TTL and expiry) and **0008**
+  (relay interface and envelope format) are written. Nothing is pending.
+  `ray-architecture.md` §14 and the `ray_runtime` docstrings that said
+  "pre-spike, not run against Ray" are corrected.
+- **A finding the ADR work surfaced.** The frozen behavioural contract said a
+  message that expires uncollected becomes `not_delivered` and "the sender is
+  told". The code has never done that: `not_delivered` means the TTL passed
+  *before* three relays confirmed (`core/client/outbox.py`), and a `sent`
+  message that expires uncollected stays `sent`. Telling the sender would need
+  a delivery receipt, which is out of phase 1. The contract, `fault-tolerance.md`,
+  `technology-stack.md` and Report 2 now say what the system does. The
+  contract records the change under its own change control. No guarantee in
+  the contract's §4 changed.
+- **A second finding: Ray token authentication was never enabled.** Five
+  documents, including the middleware dependency map (artifact 4) and
+  Report 2, said the cluster used it. No script, Dockerfile or entrypoint sets
+  `RAY_AUTH_MODE`, and on Ray 2.60.0 it is off by default (it becomes the
+  default in 2.61). The phase 1 cluster has **no authentication between
+  nodes** and relies on the isolated Docker network, with only the client
+  ports and the dashboard published. Every document now says that. It is a
+  limit to state at the defence before being asked. Enabling it the day
+  before submission would change the image and every container's start-up
+  for a property phase 1 does not claim, so it is not done.
+- **Configuration is documented.** The root README has a generated table of
+  every `LINKCHAT_*` variable, its default and the script that reads it. The
+  methodology's baseline asks for "configurable deployment parameters".
+
+Items 1, 2, 5, 6 and 7 of §0.4 remain open, and item 1 is still the one that
+decides whether the project counts as submitted.
+
+---
+
+## Record of the first audit, 2026-11-26
 
 The methodology was read in full on 2026-11-26 and audited against the
 repository. Until that day **no document in this project referenced it**: the
@@ -34,6 +204,10 @@ Two consequences worth internalising:
   tenth is each author defending the system alone.
 
 ### 1.2 Phase 2 "should normally use Go"
+
+> **Resolved 2026-11-28:** the examiners allowed Python for the whole project
+> ([ADR-0019](../decisions/0019-python-for-every-phase.md)). Kept below as the
+> reasoning that was put to them.
 
 > "The core implementation should normally use Go for native services. Another
 > language may be justified when the project domain has a strong reason, but
