@@ -5,11 +5,10 @@ section 3. Everything about *what* is kept and for how long lives in
 `linkchat.core.mailbox` (R2); this file only exposes that store as actor methods,
 runs the background loops, and tracks the SYNCING/READY lifecycle.
 
-**Status: pre-spike (2026-11-15).** The decorator numbers and the assumption
-that Ray restarts a dead actor onto a spare node are exactly what gate G1 checks
-(the S4 spike). Nothing here has run against Ray. If the spike disproves the
-restart assumption, ADR-0011 changes and so does this file. Signatures are still
-subject to ADR-0007 (the `credential`) and ADR-0008 (the actor interface).
+**Written pre-spike (2026-11-15); verified since.** The assumption that Ray
+restarts a dead actor onto a spare node held on real containers, and ADR-0011
+is accepted on that evidence. The signatures follow the ports recorded in
+ADR-0008, and the `credential` is the signed ack of ADR-0018.
 
 **Wired in 2026-11-24.** The repair *orchestration* now runs here, over the
 Ray-free mechanisms in `linkchat.core.repair`:

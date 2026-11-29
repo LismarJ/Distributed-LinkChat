@@ -44,9 +44,8 @@ DEFAULT_MAX_RECORDS_PER_MAILBOX = 1_000
 """Provisional. Caps how much one recipient's absence can cost a relay.
 
 A sender hitting this keeps the message in its outbox and retries, so the
-message is delayed rather than lost. The real number belongs with the TTL in
-ADR-0006, which is pending: the two trade against each other, since a longer
-TTL means more records per mailbox for the same traffic.
+message is delayed rather than lost. It trades against the TTL of ADR-0006:
+a longer TTL means more records per mailbox for the same traffic.
 """
 
 DEFAULT_MAX_RECORDS_TOTAL = 50_000
@@ -64,8 +63,10 @@ A tombstone has to outlive every record it could have to suppress. When a
 client acknowledges an envelope on the two primaries it can reach, the third
 never learns, and the tombstone on the others must still be there if a late
 copy shows up. Since periodic digest comparison is deferred (ADR-0014), nothing
-actively spreads tombstones, so they are kept comfortably longer than the
-longest record TTL. Settle it with ADR-0006.
+actively spreads tombstones, so a tombstone must outlive the record it guards.
+The client's message TTL is defined as this same value (ADR-0006), and a
+tombstone is written at acknowledgement, after the record was sent, so it
+always expires later than the record.
 """
 
 

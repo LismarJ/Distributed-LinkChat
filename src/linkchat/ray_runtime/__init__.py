@@ -4,9 +4,9 @@ This is the package phase 2 deletes (ADR-0013). Everything that imports Ray
 lives here: the relay actor, the gateway and directory built on actor calls,
 the bootstrap script and the metrics.
 
-Holds the scaffolding of tasks R3 (`relay_actor.py`, `bootstrap.py`) and R4
-(`gateway.py`), written pre-spike on 2026-11-15: not yet run against Ray, and
-subject to rework if the spike (gate G1) disproves the restart assumption. Still
-to come: the repair orchestration (R5-R7), the supervised loops and metrics
-(R8, R9).
+Holds tasks R3 (`relay_actor.py`, `bootstrap.py`) and R4 (`gateway.py`),
+written pre-spike on 2026-11-15 and since verified on real containers: the
+restart assumption held (ADR-0011, accepted 2026-11-28). The repair
+orchestration (R5-R7) and the supervised loops (R8) run in `relay_actor.py`;
+counters are exposed through `status()` rather than Ray metrics (R9).
 """

@@ -8,7 +8,8 @@ Relay nodes may be started before or after this, in any order. An actor created
 before a node with a free `relay_slot` exists simply waits for one (that waiting
 is a spike item, G1).
 
-**Status: pre-spike (2026-11-15).** Not run against Ray.
+**Written pre-spike (2026-11-15); verified since** by `scripts/up.sh`, which
+submits it as a Ray job on every cluster start.
 """
 
 from __future__ import annotations

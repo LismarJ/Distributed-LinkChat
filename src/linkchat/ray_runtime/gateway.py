@@ -15,10 +15,11 @@ Two jobs beyond forwarding calls:
   `RelayError` family (`ports.py`); they must never see a `ray.exceptions` type,
   or a Ray detail would have leaked across the boundary phase 2 depends on.
 
-**Status: pre-spike (2026-11-15).** Not run against Ray. Whether an actor handle
-survives a restart, and which exception a caller sees first when a relay is
-being replaced, are spike items (G1); the mapping below encodes the documented
-behaviour and is where a wrong guess will show up.
+**Written pre-spike (2026-11-15); verified since.** Both spike questions were
+answered by measurement (ADR-0004, accepted 2026-11-28): a cached handle is
+dropped on any failure and the name looked up again, and between a kill and
+the restart being registered `ray.get_actor` raises a plain `ValueError`,
+which is why the lookup sits inside the error mapping below.
 """
 
 from __future__ import annotations
