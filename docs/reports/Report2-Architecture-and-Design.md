@@ -1,9 +1,11 @@
 # Report 2: Architecture and Design
 
 **Project:** P08 · Mensajería segura descentralizada, Sistemas Distribuidos 2026, Universidad de La Habana, Facultad de Matemática y Computación
-**For:** the development team · **Date:** 2026-11-11
+**For:** the development team and the examiners · **Date:** 2026-11-11 · **Revised:** 2026-11-28, for the phase 1 submission
 
-> **How this report is organised (revised 2026-11-11).** The project has two phases. Phase 1 (due 2026-12-01) is built on Ray and must survive any two simultaneous failures. Phase 2 (due 2027-01-01) removes Ray and must also survive network partitions.
+> **State at the phase 1 submission (2026-11-28).** Phase 1 is built and verified. Every Ray behaviour this report once listed as "read about, not yet run" has been measured, and the design stood as written. All checks pass (507 tests), and all seven container fault scenarios pass, including the three two-failure shapes the methodology names ([run log](../experiments/runs/2026-11-28-scenario-all.log)). The methodology's five phase 1 artifacts are separate documents, and they are the authoritative record: the [architecture diagram](../design/ray-architecture.md) (§2 and §2.1), the [behavioural contract](../design/behavioral-contract.md), the [middleware dependency map](../design/middleware-dependency-map.md), and the [initial experiments](../experiments/2026-11-26-phase-1-initial-experiments.md). This report is the argument that connects them. Sections 9 to 15 were brought up to date on 2026-11-28.
+>
+> **How this report is organised (revised 2026-11-11 and 2026-11-28).** The examiners' methodology defines three graded phases. Phase 1 (15%, due 2026-12-01) is built on Ray and must survive any two simultaneous failures. Phase 2 (50%, report due 2027-01-01) removes Ray and must also survive network partitions. Phase 3 (35%) is a fault campaign, a Ray/native comparison and an individual oral defence of the native system.
 >
 > - **Sections 1 to 7** compare five architectures and were written before the examiners set those rules. The comparison and its conclusion stand. Where section 4 describes option C's mechanisms (gossip membership, a write quorum of two, mutually distrusting relays, the option D fallback), read it as the form option C takes in phase 2.
 > - **Sections 8 to 15** were rewritten on 2026-11-11: the decision, the two phases, the phase 1 design on Ray, the failure analysis, the tradeoffs, the outline of phase 2, and the stack.
@@ -186,17 +188,17 @@ What sections 2 to 7 could not know is that the examiners would split the projec
 
 ---
 
-## 9. Two phases, two sets of rules
+## 9. Three phases, and the rules for each
 
-On 2026-11-11 the examiners clarified what is expected. The full list is in [`../research/00-problem-analysis.md`](../research/00-problem-analysis.md) section 6.
+On 2026-11-11 the examiners clarified what is expected; the full list is in [`../research/00-problem-analysis.md`](../research/00-problem-analysis.md) section 6. Their written *Final Project Methodology*, read on 2026-11-26, added the third phase and the weights. The audit against it is [`../planning/methodology-compliance.md`](../planning/methodology-compliance.md).
 
-| | Phase 1 | Phase 2 |
-|---|---|---|
-| Delivery | 2026-12-01 | 2027-01-01 |
-| Platform | Ray and Python. Use every Ray feature that applies naturally; do not reimplement what Ray offers | No Ray. Everything redesigned and implemented by us |
-| Failures | Any two elements at the same time must not affect the system | Not yet stated |
-| Partitions | Not required | Required |
-| Head node | Never killed | Does not exist |
+| | Phase 1 (15%) | Phase 2 (50%) | Phase 3 (35%) |
+|---|---|---|---|
+| Delivery | 2026-12-01, submission | 2027-01-01, architecture report | Final examination, individual oral defence |
+| Platform | Ray and Python. Use every Ray feature that applies naturally; do not reimplement what Ray offers | No Ray. Everything redesigned and implemented by us, in Python, with the examiners' permission ([ADR-0019](../decisions/0019-python-for-every-phase.md)) | Both, compared |
+| Failures | Any two elements at the same time must not affect the system | Any two, with **no exempt component** | Demonstrated under a fault campaign |
+| Partitions | Not required | Required | Tested |
+| Head node | Never killed | Does not exist | — |
 
 They also said what they are looking for beyond working software: that we think through the cases and edge cases, accept that distributed systems have problems nothing solves completely, and can say what each decision gains and what it costs.
 
@@ -242,7 +244,7 @@ Each container is started with its own `docker run`; there is no Compose. The on
 | Restarting a failed relay, moving it off a dead node | Deleting on acknowledgement and on expiry |
 | Retrying a call that arrived during a restart | Ordering messages and removing duplicates |
 | At most one relay per node | Identity, encryption, local history |
-| Access control for the cluster; dashboard and metrics | |
+| Dashboard and node/actor views (cluster access control is available in Ray but not enabled; see §14.2) | |
 
 Nothing in the right-hand column exists in Ray, so building it is not reimplementing Ray. We went through Ray's features one by one to check this in both directions. Several that look relevant turn out to be wrong for us. The clearest example is Ray's shared object store: an object in it dies with the process that created it, which would be the sender, so a message stored that way would vanish when the sender went offline. The same goes for Ray's documented recipe for restoring an actor's state from a checkpoint on shared storage: that checkpoint would be a durable store of every mailbox, which is what R9 forbids. The full table is in the research note, section 10.
 
@@ -276,10 +278,12 @@ The analysis is [`../design/fault-tolerance.md`](../design/fault-tolerance.md). 
 | Two primaries of the same mailbox | The third holds every confirmed message; stand-ins take new ones | Nothing |
 | A background job inside a relay | A wrapper restarts it; if it keeps failing the relay exits and Ray restarts it | Nothing |
 | A client | The user restarts it; the outbox resumes and unacknowledged mail is fetched again | That user is offline meanwhile |
-| The head | Out of scope; not recovered | The cluster stops; local history survives |
+| The head | Out of scope; not recovered | Relays cannot be looked up or restarted; local history survives |
 | Three holders of one message at once | Nothing | That undelivered message is lost |
 
 The last two rows are the limits, and we state them without softening.
+
+**Measured, not assumed.** A relay whose container is killed is back on a spare node in ~31 s, set by Ray's node health check. A relay whose process is killed is back in ~1.3 s. Clients do not wait for either: each call has a 5 s timeout and an unreachable primary is covered by a stand-in. Every row above marked "Nothing" is exercised by `scripts/scenario.sh all`, which passed 7 of 7 against real containers on 2026-11-28, and by a seeded fuzz test in which 820 of 820 confirmed messages arrived exactly once with two relays down together in 405 of 960 rounds. The records are in [`../experiments/2026-11-26-phase-1-initial-experiments.md`](../experiments/2026-11-26-phase-1-initial-experiments.md).
 
 ---
 
@@ -290,8 +294,8 @@ The examiners asked for this kind of reasoning explicitly, so it has its own doc
 - **A call fails and we cannot tell whether it ran.** Ray says so itself. We never try to find out: every relay operation can be repeated safely because envelopes are named by their content.
 - **The acknowledgement is lost.** The relay keeps the envelope until it expires and offers it again; the client recognises it and discards it. So "deleted on acknowledgement" is a best effort, and "deleted at expiry" is the guarantee.
 - **A relay is slow, not dead.** The client's timeout treats it as dead and uses a stand-in. A short timeout means fast failover and more false alarms; a long one means the opposite. There is no right value, only a chosen one.
-- **A message expires before the recipient comes back.** "Deliver to offline users" and "do not become an archive" collide here, and no mechanism satisfies both without limit. We pick a time-to-live, and the sender is told the message was not delivered.
-- **Two senders get the same one-time prekey.** Preventing it would need relays to agree on every read, which is the consensus we chose not to build. We accept a slightly weaker first message in that case.
+- **A message expires before the recipient comes back.** "Deliver to offline users" and "do not become an archive" collide here, and no mechanism satisfies both without limit. We pick a time-to-live of seven days ([ADR-0006](../decisions/0006-message-ttl-and-expiry.md)). A message that never reached three relays in that time shows `not_delivered`. One that did reach them and then expired uncollected stays `sent`: telling the sender would need a delivery receipt, and receipts are out of phase 1.
+- **Two senders could be handed the same one-time prekey.** Preventing it would need relays to agree on every read, which is the consensus we chose not to build. So we use no one-time prekeys at all ([ADR-0015](../decisions/0015-how-the-cryptography-is-used.md)), and accept weaker forward secrecy for the first message of a session.
 
 | Decision | Gains | Loses |
 |---|---|---|
@@ -313,7 +317,7 @@ Phase 2 removes Ray, so every row in the left-hand column of section 10.3 become
 
 It also removes the assumption that made phase 1 simple. With partitions, a relay that does not answer may be running on the other side, and "three copies, no majority" is no longer safe as stated. Our direction is to stay available on both sides and merge afterwards. That is safe for this system because an envelope never changes and is named by its content, so two sides can only ever hold different sets of envelopes, never different versions of one, and merging two sets is a union. Deletions are the one thing that needs care. This argument has to be worked out in full at the start of phase 2.
 
-To make the move cheap, all application logic is written in a package that does not import Ray and reaches relays only through a small set of interfaces ([ADR-0013](../decisions/0013-ray-free-core-for-phase-2.md)). Cryptography, the client, the mailbox store, the web UI and the tests carry over. The plan and schedule for both phases are in [`../planning/phase-plan.md`](../planning/phase-plan.md).
+To make the move cheap, all application logic is written in a package that does not import Ray and reaches relays only through a small set of interfaces ([ADR-0013](../decisions/0013-ray-free-core-for-phase-2.md), [ADR-0008](../decisions/0008-relay-interface-and-envelope-format.md)). A test fails the build if that package ever imports Ray. Cryptography, the client, the mailbox store, the web UI and the tests carry over, and because phase 2 stays in Python ([ADR-0019](../decisions/0019-python-for-every-phase.md)) they carry over unchanged. [`../design/middleware-dependency-map.md`](../design/middleware-dependency-map.md) counts the work: 13 requirements Ray provides today, all of which phase 2 must build, and 14 that are already ours. The plan and schedule for all three phases are in [`../planning/phase-plan.md`](../planning/phase-plan.md).
 
 ---
 
@@ -323,27 +327,27 @@ To make the move cheap, all application logic is written in a package that does 
 
 ### 14.1 Why Python
 
-The comparison in the design study rated Go ahead on container size and startup, and Elixir as a natural fit given WhatsApp's lineage. The team chose Python and React on familiarity and speed. For phase 1 the question is closed from outside: the examiners require Ray and Python.
+The comparison in the design study rated Go ahead on container size and startup, and Elixir as a natural fit given WhatsApp's lineage. The team chose Python and React on familiarity and speed. For phase 1 the question is closed from outside: the examiners require Ray and Python. For phase 2 the methodology's default is Go, and the examiners allowed Python for the whole project ([ADR-0019](../decisions/0019-python-for-every-phase.md)). The condition is that no framework hides a distributed mechanism: phase 2 uses plain asyncio sockets with our own membership, failure detection and retries.
 
 ### 14.2 Phase 1
 
 | Concern | Choice |
 |---|---|
-| Distributed runtime | Ray (`ray[default]`), one pinned 2.6x release |
+| Distributed runtime | Ray (`ray[default]>=2.60,<3`; 2.60.0 in the lockfile) on `python:3.12-slim` |
 | Relay | Async Ray actor: named, detached, restarted by Ray without limit, one per node through a custom resource |
 | Discovery, liveness, supervision, calls | Ray |
 | Replication, repair, expiry | Ours |
 | Client server | FastAPI and Uvicorn in the client process |
-| Cryptography | PyNaCl and `cryptography` for the primitives; X3DH and the Double Ratchet from an adopted library, not written by us ([ADR-0009](../decisions/0009-adopt-a-cryptography-library.md)) |
+| Cryptography | PyNaCl and `cryptography` for the primitives; X3DH and the Double Ratchet from an adopted library (`X3DH==1.3.0`, `DoubleRatchet==1.3.0`), not written by us ([ADR-0009](../decisions/0009-adopt-a-cryptography-library.md), [ADR-0015](../decisions/0015-how-the-cryptography-is-used.md)) |
 | Client storage | SQLite on a Docker volume |
 | Relay storage | Memory only |
-| Cluster access | Ray token authentication |
-| Observability | Ray dashboard, state CLI, application metrics |
+| Cluster access | None enabled; the cluster is isolated on a user-defined Docker network with only client ports and the dashboard published. Ray token authentication was planned and not turned on (it is default only from Ray 2.61) |
+| Observability | Ray dashboard and state CLI for nodes and actors; our own relay `status()` counters, shown in the client's relay panel (`GET /api/relays`) |
 | Frontend | React 18, TypeScript, Vite |
 | Tooling | `uv`, `ruff`, `mypy --strict` on the core, `pytest` |
 | Containers | One image, three roles (head, relay node, client); one Docker network; one `docker run` per container; shell scripts |
 
-A Ray node is much heavier than a bare Python process, so the memory figures in ADR-0002 (40 to 70 MB per container) do not apply to phase 1. The target of about ten Ray nodes on one laptop is the first thing we measure.
+A Ray node is much heavier than a bare Python process, so the memory figures in ADR-0002 (40 to 70 MB per container) do not apply to phase 1. Measured: the ten-container topology runs on one laptop with Docker Desktop, every relay reaches `READY` about 40 s after the containers start, and the image is 475 MiB.
 
 ### 14.3 Phase 2
 
@@ -351,20 +355,25 @@ Ray is replaced by plain asyncio processes: TCP with our own framing between nod
 
 ---
 
-## 15. Decisions still open
+## 15. Decisions
 
-Recorded so far: [ADR-0001](../decisions/0001-two-tier-relay-overlay-architecture.md) architecture, [0002](../decisions/0002-python-backend-react-frontend.md) stack, [0003](../decisions/0003-english-for-all-documentation.md) language of the documents, [0009](../decisions/0009-adopt-a-cryptography-library.md) adopt a cryptography library, [0010](../decisions/0010-build-phase-1-on-ray.md) Ray for phase 1, [0012](../decisions/0012-head-node-policy.md) head node, [0013](../decisions/0013-ray-free-core-for-phase-2.md) Ray-free core, [0014](../decisions/0014-phase-1-scope-cuts.md) phase 1 scope.
+Every decision phase 1 rests on is recorded and accepted as of 2026-11-28. The index, with one line each, is [`../README.md`](../README.md#decisions).
 
-**Proposed, waiting for the team and the spike:** [0004](../decisions/0004-discovery-through-ray.md) discovery through Ray, [0005](../decisions/0005-three-copies-before-sent.md) three copies before `sent`, [0011](../decisions/0011-relays-as-ray-supervised-actors.md) relays as Ray-supervised actors.
+| Area | ADRs |
+|---|---|
+| Architecture and stack | [0001](../decisions/0001-two-tier-relay-overlay-architecture.md) two-tier relay overlay · [0002](../decisions/0002-python-backend-react-frontend.md) Python and React · [0003](../decisions/0003-english-for-all-documentation.md) English documents · [0019](../decisions/0019-python-for-every-phase.md) Python for every phase |
+| Phase 1 on Ray | [0010](../decisions/0010-build-phase-1-on-ray.md) Ray for phase 1 · [0004](../decisions/0004-discovery-through-ray.md) discovery through Ray · [0011](../decisions/0011-relays-as-ray-supervised-actors.md) relays as Ray-supervised actors · [0012](../decisions/0012-head-node-policy.md) the head node |
+| Durability and expiry | [0005](../decisions/0005-three-copies-before-sent.md) three copies before `sent` · [0006](../decisions/0006-message-ttl-and-expiry.md) seven-day TTL and what the sender sees |
+| Interfaces and data | [0013](../decisions/0013-ray-free-core-for-phase-2.md) Ray-free core · [0008](../decisions/0008-relay-interface-and-envelope-format.md) relay interface and the 4 090-byte envelope · [0007](../decisions/0007-mailbox-identifiers.md) one mailbox per direction |
+| Security | [0009](../decisions/0009-adopt-a-cryptography-library.md) adopt a cryptography library · [0015](../decisions/0015-how-the-cryptography-is-used.md) how it is used · [0018](../decisions/0018-signed-acknowledgements.md) signed acknowledgements |
+| Scope and UI | [0014](../decisions/0014-phase-1-scope-cuts.md) phase 1 scope cuts · [0017](../decisions/0017-react-ui-with-a-committed-build.md) React UI with a committed build (superseding [0016](../decisions/0016-plain-browser-ui-without-a-build-step.md)) |
 
-**Not yet written:**
+ADRs 0004, 0005 and 0011 were proposed on 2026-11-11, pending a spike of Ray's behaviour. Each now has an *Accepted* section with the measurements that settled it. ADRs 0006 and 0008 were reserved early and written on 2026-11-28 to record what had been built.
 
-1. Message time-to-live, and what the sender sees when a message expires undelivered. → ADR-0006.
-2. Mailbox identifiers: one per conversation or one per direction; the invitation format; what proves a client may read or delete from a mailbox. → ADR-0007.
-3. The relay's interface and the envelope format. → ADR-0008.
+**Still open:** the invitation format beyond pasting a UserId; and whether the written deliverable must be in Spanish ([ADR-0003](../decisions/0003-english-for-all-documentation.md) records English).
 
 **What the team settled on 2026-11-12.** The cryptography is adopted rather than written, because a ratchet built from a specification in three weeks is the one part of this project where plausible and correct look identical from the outside, and because the graded content is the distributed-systems design. The optional features are out of phase 1 rather than half-built: periodic digest comparison between relays, several padding size classes, streaming delivery, read receipts, and any direct path between two clients who are both online. That last one is worth naming at the defense with its reason, since in phase 1 a client is a Ray driver that nothing can call into, so a direct path would need either a per-client actor that Ray restarts empty or sockets of our own that phase 1 forbids, and presence is a guess that is wrong exactly when it matters. The consequence is a property rather than a gap: every message in phase 1 goes through the relay tier, without exception.
 
-**The design rests on Ray behaviour we have read about and not yet run.** The first three days of phase 1 are a spike: does a relay restart on a spare node as documented, how long does it take, what does a caller see meanwhile, and how many Ray nodes fit on the laptop. If the answers differ from the documentation, ADR-0011 is revisited before anything else is built on it.
+**The Ray behaviour the design rested on has been measured.** The spike asked whether a relay restarts on a spare node as documented, how long it takes, what a caller sees meanwhile, and how many Ray nodes fit on the laptop. A relay is re-placed onto a spare node (three times out of three) in ~31 s, or restarted in place in ~1.3 s if only its process died. A caller sees our own `RelayUnreachable` within its 5 s timeout. The full ten-container topology fits on one laptop. ADR-0011 stood unchanged. One behaviour was not anticipated and cost a silent bug: each Ray concurrency group is its own event loop in its own thread, so waking a parked reader needs a thread-safe call ([experiment E4](../experiments/2026-11-26-phase-1-initial-experiments.md)).
 
-**Questions for the examiners:** whether phase 2 keeps the two-failure requirement; whether anything in phase 2 is guaranteed not to fail; whether the written deliverable must be in Spanish.
+**Questions for the examiners, answered:** phase 2 keeps the two-failure requirement, and nothing in it is exempt from failure. Phase 2 may be Python. Still open: whether the written deliverable must be in Spanish.

@@ -3,6 +3,8 @@
 **Project:** P08 · Mensajería segura descentralizada, Sistemas Distribuidos 2026, Universidad de La Habana, Facultad de Matemática y Computación
 **For:** the development team · **Date:** 2026-11-11
 
+> **Revised 2026-11-28.** The examiners' written methodology later made this three graded phases (15/50/35), the third being a fault campaign, a Ray/native comparison and an individual defence; and they allowed Python for every phase ([ADR-0019](../decisions/0019-python-for-every-phase.md)). The current plan is [`../planning/phase-plan.md`](../planning/phase-plan.md). The note of 2026-11-11 below still describes how sections 1 to 9 relate.
+>
 > **Revised 2026-11-11.** Sections 1 to 8 were written from the brief alone. The examiners have since split the project into two phases: phase 1 on Ray, tolerating two simultaneous failures (due 2026-12-01), and phase 2 without Ray, tolerating partitions (due 2027-01-01). **Section 9** covers Ray and says which statements in sections 7 and 8 change. Where an earlier section mentions a three-month timeline, gossip discovery or a write quorum of two, section 9 has the current position.
 
 ---
@@ -625,7 +627,7 @@ A majority quorum, which section 7.4 also discusses, is not needed in phase 1. M
 ### 9.7 What this does to section 8
 
 - **8.3, the architecture:** unchanged in shape. The words "gossip-maintained overlay" describe phase 2. In phase 1 the relays are Ray actors and Ray maintains the overlay.
-- **8.5, parameters:** the SWIM intervals belong to phase 2. Replica count and write rule are now proposed in [ADR-0005](../decisions/0005-three-copies-before-sent.md): three copies, all confirmed, five relays.
+- **8.5, parameters:** the SWIM intervals belong to phase 2. Replica count and write rule are settled in [ADR-0005](../decisions/0005-three-copies-before-sent.md), accepted 2026-11-28 after verification on real containers: three copies, all confirmed, five relays.
 - **8.5, "does a relay persist to disk at all":** no. Memory only, with three copies as the durability mechanism.
 - **8.5, "how does a client learn the overlay membership":** in phase 1 it does not need to; relays are found by name. The question returns in phase 2.
 - **8.5, "a threat model, stated once":** for phase 1, relays that follow the protocol but would read what they store; one operator; a private network.
