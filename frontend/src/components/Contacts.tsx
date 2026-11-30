@@ -1,6 +1,7 @@
 import { type FormEvent, useId, useRef, useState } from "react";
-import { ApiError, USER_ID, api } from "../api";
-import { displayName } from "../storage";
+import { ApiError, api } from "../api";
+import { formatInvite, parseInvite, shortCode } from "../invite";
+import { displayName, useMyName } from "../storage";
 import { Avatar, AvatarPicker } from "./Avatar";
 
 interface Props {
@@ -37,7 +38,7 @@ export function Contacts(props: Props) {
                   <Avatar userId={peer} name={names[peer]} photo={photos[peer]} />
                   <span className="contact-text">
                     <span className="contact-name">{displayName(peer, names)}</span>
-                    <span className="contact-id">{peer.slice(0, 16)}…</span>
+                    {!names[peer] && <span className="code-chip">{shortCode(peer)}</span>}
                   </span>
                   {unread.has(peer) && (
                     <span className="unread">
@@ -55,7 +56,7 @@ export function Contacts(props: Props) {
   );
 }
 
-/** You: your photo (local) and your ID, which is your invitation. */
+/** You: your name and photo, and your invite, copied in one click. */
 function Profile({
   me,
   photo,
@@ -65,44 +66,115 @@ function Profile({
   photo?: string;
   onPhoto: Props["onPhoto"];
 }) {
+  const nameId = useId();
+  const [myName, setMyName] = useMyName();
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState("");
   const [note, setNote] = useState("");
+  const [showCode, setShowCode] = useState(false);
   const idRef = useRef<HTMLElement>(null);
+  const invite = me ? formatInvite(me, myName) : "";
 
   const copy = async () => {
     if (!me) return;
     try {
-      await navigator.clipboard.writeText(me);
+      await navigator.clipboard.writeText(invite);
       setNote("Copied! Send it to whoever wants to write to you.");
     } catch {
-      // No clipboard outside a secure context: select it for Ctrl+C instead.
-      const range = document.createRange();
-      if (idRef.current) range.selectNodeContents(idRef.current);
-      window.getSelection()?.removeAllRanges();
-      window.getSelection()?.addRange(range);
-      setNote("Selected: copy it with Ctrl+C.");
+      // No clipboard outside a secure context: reveal the invite for manual copying.
+      if (!showCode) {
+        setShowCode(true);
+        setNote("Invite shown. Select it and copy it manually.");
+      } else {
+        const range = document.createRange();
+        if (idRef.current) range.selectNodeContents(idRef.current);
+        window.getSelection()?.removeAllRanges();
+        window.getSelection()?.addRange(range);
+        setNote("Selected: copy it with Ctrl+C.");
+      }
     }
     window.setTimeout(() => setNote(""), 3500);
+  };
+
+  const startEditing = () => {
+    setDraft(myName);
+    setEditing(true);
+  };
+  const saveName = (event: FormEvent) => {
+    event.preventDefault();
+    setMyName(draft);
+    setEditing(false);
   };
 
   return (
     <section className="profile" aria-labelledby="profile-title">
       <div className="profile-row">
         {me ? (
-          <AvatarPicker userId={me} name="You" photo={photo} whose="your photo" onPhoto={(p) => onPhoto(me, p)} />
+          <AvatarPicker
+            userId={me}
+            name={myName || "You"}
+            photo={photo}
+            self
+            whose="your photo"
+            onPhoto={(p) => onPhoto(me, p)}
+          />
         ) : (
           <span className="avatar avatar-md avatar-loading" aria-hidden="true" />
         )}
         <div className="profile-text">
-          <h2 id="profile-title">You</h2>
-          <p className="muted small">Your ID is your invitation</p>
+          <h2 id="profile-title">{myName || "You"}</h2>
+          {!editing && (
+            <button type="button" className="link-button" onClick={startEditing}>
+              {myName ? "Change your name" : "Set your name"}
+            </button>
+          )}
         </div>
       </div>
-      <code className="user-id" ref={idRef}>
-        {me ?? "…"}
-      </code>
-      <button type="button" className="primary" onClick={copy} disabled={!me}>
-        Copy my ID
-      </button>
+      {editing && (
+        <form className="name-form" onSubmit={saveName}>
+          <label htmlFor={nameId}>Your name</label>
+          <input
+            id={nameId}
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            maxLength={40}
+            autoComplete="nickname"
+            autoFocus
+          />
+          <div className="name-actions">
+            <button type="submit" className="primary">
+              Save
+            </button>
+            <button type="button" onClick={() => setEditing(false)}>
+              Cancel
+            </button>
+          </div>
+        </form>
+      )}
+      <p className="muted small">
+        {myName
+          ? "Your invite carries your name, so people know who it is from."
+          : "Share your invite so people can start a chat with you."}
+      </p>
+      {showCode && (
+        <code className="user-id" ref={idRef}>
+          {invite || "…"}
+        </code>
+      )}
+      <div className="invite-actions">
+        <button type="button" className="primary" onClick={copy} disabled={!me}>
+          Copy invite
+        </button>
+        <button
+          type="button"
+          className="link-button"
+          aria-expanded={showCode}
+          onClick={() => setShowCode((visible) => !visible)}
+          disabled={!me}
+        >
+          {showCode ? "Hide invite" : "Show invite"}
+        </button>
+      </div>
       <p className="note" role="status">
         {note}
       </p>
@@ -121,34 +193,45 @@ function NewChat({
 }) {
   const id = useId();
   const details = useRef<HTMLDetailsElement>(null);
-  const [userId, setUserId] = useState("");
+  const [invite, setInvite] = useState("");
   const [nickname, setNickname] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  // The name taken from the last invite pasted, until the user types their own.
+  const suggested = useRef("");
+
+  const onInvite = (text: string) => {
+    setInvite(text);
+    const { name } = parseInvite(text);
+    // Fill the name from the invite, but never over one the user typed.
+    if (nickname === "" || nickname === suggested.current) setNickname(name);
+    suggested.current = name;
+  };
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    const candidate = userId.trim().toLowerCase();
-    if (!USER_ID.test(candidate)) {
-      setError("An ID is 64 characters: digits 0 to 9 and letters a to f.");
+    const { code } = parseInvite(invite);
+    if (!code) {
+      setError("That does not contain an invite code: 64 characters, 0 to 9 and a to f.");
       return;
     }
-    if (candidate === me) {
-      setError("That is your own ID.");
+    if (code === me) {
+      setError("That is your own invite.");
       return;
     }
     setBusy(true);
     try {
-      await api.addContact(candidate);
-      onAdded(candidate, nickname);
-      setUserId("");
+      await api.addContact(code);
+      onAdded(code, nickname);
+      setInvite("");
       setNickname("");
+      suggested.current = "";
       setError("");
       if (details.current) details.current.open = false;
     } catch (e) {
       setError(
         e instanceof ApiError && e.status === 422
-          ? "That ID is not valid."
+          ? "That invite code is not valid."
           : "Could not add it: your client is not answering.",
       );
     } finally {
@@ -162,15 +245,16 @@ function NewChat({
         <span aria-hidden="true">＋</span> New chat
       </summary>
       <form onSubmit={submit} noValidate>
-        <label htmlFor={`${id}-uid`}>Your contact's ID</label>
+        <label htmlFor={`${id}-uid`}>Their invite</label>
         <p className="hint" id={`${id}-hint`}>
-          Ask them for it another way (in person, by email…): they see it in their LinkChat, under “You”.
+          Paste the invite they sent you (in person, by email…). If it carries their name,
+          it fills the name below.
         </p>
         <input
           id={`${id}-uid`}
           className="mono"
-          value={userId}
-          onChange={(e) => setUserId(e.target.value)}
+          value={invite}
+          onChange={(e) => onInvite(e.target.value)}
           aria-describedby={`${id}-hint ${id}-error`}
           aria-invalid={error ? "true" : undefined}
           autoComplete="off"
@@ -178,7 +262,7 @@ function NewChat({
           spellCheck={false}
           required
         />
-        <label htmlFor={`${id}-nick`}>Name (optional, only for you)</label>
+        <label htmlFor={`${id}-nick`}>Name (only for you)</label>
         <input
           id={`${id}-nick`}
           value={nickname}

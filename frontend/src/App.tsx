@@ -112,6 +112,7 @@ export function App() {
 
   // Forget a remembered conversation whose contact this client no longer has.
   const shown = selected && contacts.includes(selected) ? selected : null;
+  const peerName = shown ? displayName(shown, names) : null;
 
   return (
     <div
@@ -135,6 +136,7 @@ export function App() {
         {shown ? (
           <Conversation
             peer={shown}
+            peerName={peerName ?? ""}
             conversation={conversation}
             names={names}
             photos={photos}
@@ -149,7 +151,7 @@ export function App() {
         {relaysOpen && (
           <RelayPanel
             peer={shown}
-            peerName={shown ? displayName(shown, names) : null}
+            peerName={peerName}
             onClose={toggleRelays}
           />
         )}

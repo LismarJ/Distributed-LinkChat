@@ -37,9 +37,24 @@ export function useNicknames() {
   return [names, rename] as const;
 }
 
-/** How a contact is shown: its nickname, or the start of its UserId. */
+export const UNNAMED = "New contact";
+
+/** How a contact is shown: your nickname for them, or "New contact". */
 export function displayName(userId: string, names: Record<string, string>): string {
-  return names[userId] ?? `${userId.slice(0, 8)}…`;
+  return names[userId] ?? UNNAMED;
+}
+
+/** The name you chose for yourself, sent inside your invite. Kept in this browser. */
+export function useMyName() {
+  const [name, setName] = useState<string>(() => load("linkchat.myname", ""));
+
+  const update = useCallback((next: string) => {
+    const trimmed = next.trim();
+    setName(trimmed);
+    save("linkchat.myname", trimmed);
+  }, []);
+
+  return [name, update] as const;
 }
 
 /** Local photos for contacts (and yourself), as small data URLs. Never sent anywhere. */

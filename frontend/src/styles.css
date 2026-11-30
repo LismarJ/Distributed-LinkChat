@@ -343,6 +343,10 @@ textarea:focus {
   font-size: 1.15rem;
 }
 
+.avatar-self {
+  background-image: var(--brand-grad);
+}
+
 .avatar-loading {
   background: var(--line);
 }
@@ -426,8 +430,16 @@ textarea:focus {
   gap: 0.75rem;
 }
 
+.profile-text {
+  display: grid;
+  justify-items: start;
+  gap: 0.1rem;
+  min-width: 0;
+}
+
 .profile-text h2 {
   font-size: 1.05rem;
+  overflow-wrap: anywhere;
 }
 
 .profile .user-id {
@@ -440,6 +452,17 @@ textarea:focus {
   border: 1px dashed var(--line-strong);
   overflow-wrap: anywhere;
   user-select: all;
+}
+
+.invite-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.6rem 0.9rem;
+}
+
+.invite-actions .primary {
+  flex: 1;
 }
 
 .note {
@@ -491,17 +514,11 @@ textarea:focus {
   white-space: nowrap;
 }
 
-.contact-id {
-  font-family: var(--mono);
-  font-size: 0.72rem;
-  color: var(--muted);
-}
-
 .unread {
   width: 0.7rem;
   height: 0.7rem;
   border-radius: 50%;
-  background: var(--brand-grad);
+  background: var(--brand-1);
   flex: none;
 }
 
@@ -597,11 +614,53 @@ textarea:focus {
   font-size: 1.1rem;
 }
 
-.title .user-id {
+/* The gradient is kept for what is yours and what to press: your bubbles and the
+   primary button. Small marks (dots, badges, steps, send) use the flat brand. */
+
+.contact-info {
   flex-basis: 100%;
-  font-size: 0.7rem;
-  color: var(--muted);
+  display: grid;
+  gap: 0.35rem;
+  margin-top: 0.4rem;
+  padding: 0.6rem 0.75rem;
+  border-radius: 12px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  font-size: 0.85rem;
+}
+
+.contact-info .user-id {
+  font-size: 0.72rem;
   overflow-wrap: anywhere;
+  user-select: all;
+}
+
+/* A contact you have not named yet: a short piece of their code, quietly. */
+.code-chip {
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  color: var(--muted);
+  letter-spacing: 0.04em;
+}
+
+.name-form {
+  display: grid;
+  gap: 0.4rem;
+}
+
+.name-form label {
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.name-actions {
+  display: flex;
+  gap: 0.5rem;
+}
+
+/* With the info panel open the title grows: keep the avatar beside its top. */
+.conversation-head:has(.contact-info) {
+  align-items: flex-start;
 }
 
 .rename {
@@ -756,13 +815,13 @@ textarea:focus {
   border: none;
   display: grid;
   place-items: center;
-  background: var(--brand-grad);
+  background: var(--brand-1);
   color: #fff;
   box-shadow: var(--shadow-sm);
 }
 
 .send:hover:not(:disabled) {
-  background: var(--brand-grad);
+  background: var(--brand-2);
   box-shadow: var(--shadow-md);
 }
 
@@ -827,7 +886,7 @@ textarea:focus {
   width: 1.9rem;
   height: 1.9rem;
   border-radius: 50%;
-  background: var(--brand-grad);
+  background: var(--brand-1);
   color: #fff;
   font-weight: 700;
   font-size: 0.9rem;
@@ -937,7 +996,7 @@ textarea:focus {
 .badge {
   padding: 0.05rem 0.5rem;
   border-radius: 999px;
-  background: var(--brand-grad);
+  background: var(--brand-1);
   color: #fff;
   font-size: 0.68rem;
   font-weight: 700;
@@ -1047,13 +1106,6 @@ textarea:focus {
 
   .conversation-head .avatar-picker .link-button {
     display: none;
-  }
-
-  .title .user-id {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    overflow-wrap: normal;
   }
 
   .bubble {
