@@ -1,59 +1,24 @@
-
 ai_use:
   used: true
 
   tools:
-    - Claude Code  # Anthropic, CLI and VS Code extension
-  models:
-    - Claude Opus 4.8
-    - Claude Opus 5
-    - Claude Sonnet 5
-    - Claude Fable 5.2
-    - Claude Opus 5.5
+    - Claude Code
 
   activities:
     - architecture discussion
-    - documentation and reports
     - implementation
-    - test generation
     - debugging
+    - test generation
     - code review
-
-
-  not_delegated:
-    - the replication and repair mechanisms (tasks R5 to R7)
-    - the cryptographic integration (task C6)
+    - documentation
 
   verification:
-    - public tests  
-    - fault/workload campaign  
-    - seeded randomized fault injection 
+    - public tests
+    - fault/workload campaign
+    - seeded randomized fault injection
     - manual review
-    - cross-review between the two authors  # whoever did not write a piece reviews it
+    - cross-review between the two authors
 
-  commits_total: 125
-  commits_with_ai_coauthor: 55
-
-  authors:
-    - Jocdan Lismar López Mantecón
-    - Lianet Soto Aguirre
-
-  # Specific cases where AI output was rejected or corrected rather than
-  # accepted
-  notable_corrections:
-    - >-
-      A first fault-injection harness passed every seed, including against a
-      deliberately broken durability rule. It was rewritten to take two relays
-      out together and to prefer wipes over kills, after which it caught a
-      planted bug at seed 21. A suite that has never failed is evidence of
-      nothing.
-    - >-
-      A regression test for the two-failure durability fix passed for the wrong
-      reason: it ran one repair round in one order, and the stand-in happened to
-      hand the record back before the primary destroyed it. Rewritten to run
-      several rounds over both relays, as the background loops really do.
-    - >-
-      A probe appeared to confirm that waking a parked reader across Ray
-      concurrency groups worked. It was a race, not a feature. Measuring the
-      mechanism (thread and event-loop ids) rather than the outcome settled it.
-      See docs/experiments/2026-11-26-phase-1-initial-experiments.md, E4.
+  notes: >
+    AI output was treated as a hypothesis, patch, or design proposal and
+    accepted only after review and testing.
