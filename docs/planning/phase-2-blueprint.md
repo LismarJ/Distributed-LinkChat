@@ -1,6 +1,6 @@
 # Phase 2 blueprint: building the native LinkChat
 
-**Status:** plan, pending team review at step S0 · **Written:** 2026-12-21 · **Revised:** 2026-12-21, after an adversarial review (§8), and again with the team's answers: two people, every day, due at the end of 1 January · **Due:** end of 2027-01-01
+**Status:** plan, decisions accepted 2026-12-21 · **Written:** 2026-12-21 · **Revised:** 2026-12-21, after an adversarial review (§8), and again with the team's answers: two people, every day, due at the end of 1 January · **Due:** the report at the end of 2027-01-01, the system at the first oral defence on **2027-02-01** (§4)
 **For:** the team (two developers, A1), working with Claude Code
 **Executes:** [Report 3, the phase 2 SDD](../reports/Report3-Native-Software-Design-Document.md) and [ADR-0020](../decisions/0020-ap-sloppy-quorum-under-partitions.md) to [ADR-0031](../decisions/0031-retire-the-ray-runtime.md)
 **Supersedes:** the day windows of [`phase-plan.md`](phase-plan.md) §5, all of whose early dates have passed
@@ -25,7 +25,8 @@ ones still missing.
 | A4 | The ADRs are accepted as proposed | — | **Done 2026-12-21**: all twelve accepted, and the contract amended |
 | Q1 | Team size and availability | — | **Answered**: two people, every day |
 | Q2 | The methodology's five report section headings | — | **Answered**: [`methodology-phase-2-report-template.md`](methodology-phase-2-report-template.md); the report is drafted as [Report 4](../reports/Report4-Phase-2-Architecture-Report.md) |
-| Q3 | The deadline, and the submission mechanism | Whether the submission is a GitHub issue again | **Deadline answered: end of 1 January.** The mechanism is still to be confirmed (phase 1's was a GitHub issue) |
+| Q3 | The deadlines, and the submission mechanism | Whether the submission is a GitHub issue again | **Answered:** the report by the end of 1 January; the first oral defence on 1 February 2027. The report may be in English. The mechanism for part 2 is still to be confirmed (part 1's was a GitHub issue) |
+| Q14 | Who is available, and how much, between 2 and 31 January (other exams?) | The January half of §4 | **Open**, team |
 | Q7 | Whether a client keeps its published port after a network move | S6's partition demo | S6, first hour |
 | Q9 | Memory per relay without Ray | Relay count | S4 |
 | Q10 | Which commit is the phase 1 submission | — | **Decided: `3887ae9`**, the last commit on `main` on 1 December (10:46 −04:00). Everything after it is from 21 December and changes only docs; today's merge re-applies the 30 November UI work, so its code is identical to `3887ae9`'s |
@@ -104,6 +105,35 @@ S3 ‖ S4 (S4's end-to-end part waits for S3), S5 ‖ S5f and S6.
 
 ## 4. Budget
 
+### Two deadlines, not one (revised 2026-12-21)
+
+The first oral defence is on **1 February 2027**. The methodology asks for the
+*report* on 1 January and for the running system at the defence, so the build
+has six weeks and not eleven days.
+
+| By | What must be true |
+|---|---|
+| **1 January** | Report 4 is submitted. Its status paragraph says plainly what is built and what is not |
+| **17 January** | Feature freeze: S1 to S7 merged, TLS (S2b), and X3 and X2 if chosen |
+| **25 January** | The phase 3 campaign is run and recorded: every scenario, the measurements, and the comparison with Ray (S9) |
+| **31 January** | At least three full rehearsals. Each of you defends the whole system alone, including the other's part |
+| **1 February** | First oral defence |
+
+What this changes:
+- **Keep the December order and dates below as targets.** Starting early is
+  what leaves January for the campaign and the defence, which are 35% of the
+  mark. A step that slips past 1 January continues. It is not cut.
+- **The cut list (§5) is now judged at the feature freeze**, not in December.
+- **X3 and X2 both fit** in January (§5a). X1 is still not built.
+- **S8 splits.** Only its report and submission tasks belong to 1 January. The
+  rest (documents as built, the audit, the cross-explanation) moves to
+  January.
+- **The January dates are a proposal.** Your availability in January is not
+  known (Q14).
+
+### The December steps
+
+
 | Step | Owner | Person-days | Calendar |
 |---|---|---|---|
 | S0 | Both | 0.25 each | 22 Dec morning |
@@ -150,6 +180,10 @@ already drafted, so S8 updates it rather than writing it.
   If not, both developers work on it (§7).
 
 ## 5. The cut list, in order
+
+**Since 2026-12-21 nothing is cut in December.** With the defence on
+1 February, use this list only if a step is still not merged at the feature
+freeze on 17 January (§4).
 
 Cut from the top as soon as a decision point shows the schedule slipping.
 Each cut keeps a correctness argument intact, and each is written up as a
@@ -205,12 +239,10 @@ and S5 (§4). Dev B's do not.
 - Spare time is never spent in advance: a candidate starts only once the step
   it depends on is merged.
 
-**The honest capacity:**
-- With both developers at the planned 10.5 days against about 11, there is
-  room for about **one** candidate, not three.
-- **Recommendation:** at S0, decide to build X3 if S3 is merged by the end of
-  26 December, and X2 if S5 is merged by the end of 28 December. Whatever is
-  not built stays a stated limit. X1 is not built.
+**Capacity, revised 2026-12-21.** The defence on 1 February removes the limit
+of one candidate. **Recommendation:** build X3, then X2, after S5 is merged and
+before the feature freeze on 17 January. Whatever is not built stays a stated
+limit. X1 is not built.
 
 ---
 

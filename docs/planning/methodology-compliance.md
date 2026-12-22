@@ -399,7 +399,7 @@ answers three.
 | Does phase 2 keep the two-failure requirement? | **Yes.** "For both oral defenses" — it applies to the native system |
 | Is any element guaranteed not to fail in phase 2? | **No exemption is given.** Phase 1's head exemption does not carry over, and phase 2 has no head by design |
 | Is each delivery a live defence, a submission, or both? | Parts 1 and 2 are **submissions**; part 3 is the **oral defence**, individually, at the official exam timetable |
-| Is the written deliverable expected in Spanish? | **Still open.** The methodology does not say. [ADR-0003](../decisions/0003-english-for-all-documentation.md) records English; the course site is bilingual, which is weak evidence either way. Worth asking alongside the Go question |
+| Is the written deliverable expected in Spanish? | **No, English is accepted** (answered 2026-12-21; [ADR-0003](../decisions/0003-english-for-all-documentation.md)) |
 
 ## 9. Ranked actions
 

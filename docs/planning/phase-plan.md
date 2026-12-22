@@ -20,7 +20,7 @@ Python for the whole project ([ADR-0019](../decisions/0019-python-for-every-phas
 | | Phase 1 | Phase 2 | Phase 3 |
 |---|---|---|---|
 | Weight | **15%** | **50%** | **35%** |
-| Date | **2026-12-01** (submission) | **2027-01-01** (architecture report) | Final examination (oral, individual) |
+| Date | **2026-12-01** (submission) | **2027-01-01** (architecture report; the system itself is defended in phase 3) | First oral defence **2027-02-01**, individual |
 | Platform | Ray and Python. Use every Ray feature that applies naturally; do not reimplement what Ray offers | No Ray. Everything redesigned and implemented by us, **in Python**, with the examiners' permission ([ADR-0019](../decisions/0019-python-for-every-phase.md)) | Both, side by side |
 | Delivers | Working prototype, architecture diagram, behavioural contract, middleware dependency map, initial experiment | The native system and a five-section architecture report | Fault/workload campaign, guarantee analysis, Ray/native comparison, individual defence |
 | Failures to tolerate | Any two elements at once | Any two, with **no exempt component** | Demonstrated under the campaign |
@@ -148,7 +148,7 @@ The methodology of 2026-11-26 answered three of the four we had open.
 | Does phase 2 keep the two-failure requirement? | **Yes**, and for the oral defence of the native system |
 | Is any element guaranteed not to fail in phase 2, as the head is in phase 1? | **No.** No exemption is given, and phase 2 has no head by design |
 | Is each delivery a live defence, a submission, or both? | Parts 1 and 2 are **submissions**; part 3 is the **individual oral defence** |
-| Is the written deliverable expected in Spanish? | **Still open.** [ADR-0003](../decisions/0003-english-for-all-documentation.md) records English as our working choice |
+| Is the written deliverable expected in Spanish? | **No, English is accepted** (2026-12-21) |
 | May phase 2 be Python rather than the methodology's default of Go? | **Yes**, for the whole project (2026-11-28, [ADR-0019](../decisions/0019-python-for-every-phase.md)) |
 
-Still to ask: Spanish or English for the written deliverable, as above.
+Every question above is answered.

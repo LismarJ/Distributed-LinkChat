@@ -213,7 +213,7 @@ phase 1 issue was **never verified to exist**.
 | # | Action | Who | By |
 |---|---|---|---|
 | 1 | ~~Verify the phase 1 GitHub issue exists (finding 6)~~ **Confirmed by the team, 2026-12-21** | Team | Done |
-| 2 | Ask the instructors in writing: (a) Docker DNS and the restart policy (finding 4); (b) the date of the first oral defence, and whether the native code must be in the repository by 1 January (finding 1); (c) whether the report must be in Spanish (SDD Q5). Archive the replies | Team | 22 Dec |
+| 2 | Ask the instructors in writing about Docker DNS and the restart policy (finding 4), and archive the reply. **Answered 2026-12-21:** the first oral defence is on 1 February 2027, and the report may be in English | Team | 22 Dec |
 | 3 | Until (2a) is answered: plan for static addresses and no restart policy (finding 4) | Dev A, Dev B | S0 |
 | 4 | Report 4: ~~justify Python (finding 3)~~ done; add depth paragraphs to the core component profiles (finding 2); make the restart policy and Docker DNS explicitly conditional on the answer to (2a) | Either | Before S8 |
 | 5 | Blueprint: ~~X1 to the lowest priority, F18 covered by `churn-same-names` (finding 5)~~ done: X1 designed, not built; relabel S8's "as built" as the goal for 1 January, with the build allowed to continue to the defence (finding 1) | Either | S0 |

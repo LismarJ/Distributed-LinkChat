@@ -1500,7 +1500,7 @@ measured.
 |---|---|---|---|---|
 | F18 (churn) is graded in phase 3, and new relay identities are unsupported without X1 | Low (revised 2026-12-21): the campaign uses only disclosed scenarios, and the methodology warns against inventing elements to satisfy one | An examiner asks how to add a relay | `churn-same-names` covers the churn our design has; X1 is designed (§7.2) and explained in the defence, not built | — |
 | An outsider blocks a mailbox by filling it (P25) | Low in a demo; real in a deployment | Availability, not loss | X3 (recipient deletes junk), and the limit stated; secret-derived mailbox ids named as the fix | — |
-| Eleven days are not enough | Medium: about 10.5 person-days of work against about 11 available each, with every day from 22 December to 1 January worked, and the slack placed inside S3 and S5 | Phase 2 incomplete | A strict cut order (blueprint §5), with TLS first; three decision points (end of 23, 27 and 29 December); 1 January as the buffer | S2a not merged by the end of 23 Dec; S3 not merged by the end of 26 Dec |
+| The build is not finished in time | Low to medium (revised 2026-12-21): the report is due on 1 January, but the system is defended on 1 February | A weak campaign or defence, which are 35% of the mark | December dates kept as targets; feature freeze on 17 January; the last two weeks for the campaign and rehearsals (blueprint §4) | S5 not merged by 10 January |
 | Anti-entropy has a subtle durability bug | Medium | Graded guarantee false | Pure functions, a seeded fuzz with a planted bug, a dedicated reviewer | Fuzz fails |
 | Docker Desktop port publishing breaks when a client container changes networks | Unknown | The partition demo loses a client UI | Check on S6's first day; fallback: partition clients with the transport table | Spike result |
 | False suspicion under laptop load | Medium | Data movement, slower sends | Hysteresis; no blocking work on the loop; tune in S7 | `probe.unreachable` with no kill |
@@ -1583,9 +1583,9 @@ blocks a step, which is named.
 |---|---|---|---|---|
 | Q1 | ~~Two or three team members, and availability?~~ **Answered 2026-12-21:** two people, every day | — | — | Closed |
 | Q2 | ~~The headings of the five-section architecture report~~ **Answered 2026-12-21:** [`../planning/methodology-phase-2-report-template.md`](../planning/methodology-phase-2-report-template.md); the report is [Report 4](Report4-Phase-2-Architecture-Report.md) | — | — | Closed |
-| Q3 | Due at the start or the end of 1 January? **Answered: the end.** Submitted again as a GitHub issue? Still open | S8's last task | Team / examiners | 31 Dec |
+| Q3 | Deadlines **answered**: the report by the end of 1 January 2027, the first oral defence on 1 February 2027. Is part 2 submitted again through a GitHub issue? Still open | S8's last task | Team / examiners | 31 Dec |
 | Q4 | Are Docker's restart policy and DNS acceptable as infrastructure? | Nothing (§7.1); the wording of the defence | Examiners | Before the defence |
-| Q5 | Spanish or English deliverable | S8 | Examiners | Open since 2026-11-10 |
+| Q5 | ~~Spanish or English deliverable~~ **Answered 2026-12-21: English is accepted** | — | — | Closed |
 | Q6 | Must relays be treated as mutually distrusting? | Whether signed tombstones become required | Examiners | Before the defence |
 | Q7 | Does a container keep its published port after `docker network disconnect` from the network the port was published on and a connect to another? | The partition demo with a client UI on each side | Dev B, S6 day 1 | 27 Dec |
 | Q8 | If prekey rotation is ever added, what carries the version? | Nothing in phase 2 | — | Later |
