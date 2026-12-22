@@ -42,7 +42,12 @@ Hazards from the council, built into the scripts and code:
 - Every call has a timeout. After a disconnect, *new* connections fail fast,
   because the name stops resolving or the host becomes unreachable. A
   connection already open, such as a parked `wait`, can hang instead.
-- Names are re-resolved on every connect, because IPs change.
+- Names are re-resolved on every connect, because IPs change. *(Amended
+  2026-12-21: with fixed addresses, [ADR-0021](0021-static-relay-roster.md),
+  `partition.sh` attaches each relay to the second network with its second
+  fixed address, `docker network connect --ip`, which the roster also lists.
+  A call to an address that no longer exists may take the full timeout to
+  fail.)*
 - Client containers are placed in the partition groups deliberately.
 
 ## Alternatives considered

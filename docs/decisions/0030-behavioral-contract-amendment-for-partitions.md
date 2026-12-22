@@ -21,7 +21,7 @@ of whether the change was forced by removing Ray. A change forced that way is
 
 ## Decision
 
-Apply these five changes once this ADR is accepted (blueprint step S0), with a
+Apply these six changes once this ADR is accepted (blueprint step S0), with a
 dated entry in the contract's §7:
 
 1. **§4, new guarantee 8, partitions.** "During a network partition, a user
@@ -54,6 +54,16 @@ dated entry in the contract's §7:
 
    This correction is not forced by removing Ray. It is a phase 1 inaccuracy,
    like the 2026-11-28 correction of `not_delivered`.
+
+6. **§4 guarantee 4, ordering (a correction, added while writing Report 4).**
+   "Both clients display the same order for the same conversation" is true when
+   both hold the same messages. After a message is permanently lost, the
+   recipient releases what followed it with a gap marker, and may place it
+   differently from the sender. Shown by running `core/client/ordering.py`:
+   with Alice's first message lost, Alice sees `b1 a1 b2 a2 b3` and Bob sees
+   `b1 b2 b3 a2`. Add: "for the messages both clients hold, unless a message
+   was permanently lost, in which case the gap is marked". Not forced by
+   removing Ray.
 
 **Unchanged:** the meaning of `sent`, the four delivery states, every route,
 and the relay view's states (`ready`, `syncing`, `unreachable`).
