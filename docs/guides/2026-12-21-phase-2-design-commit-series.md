@@ -327,14 +327,16 @@ proves nothing.
 
 **At S0, on 22 December, both developers:**
 1. Read SDD §5.1, §6, §7.8 and §10.1 together (about 40 minutes).
-2. Accept, amend or reject each of ADR-0020 to ADR-0031.
+2. ~~Accept, amend or reject each of ADR-0020 to ADR-0031.~~ Done on
+   2026-12-21: all accepted. Raise any objection now, before code depends on
+   them.
 3. Write your names next to Dev A and Dev B in the blueprint.
 4. Tag the phase 1 commit:
    `git tag -a phase-1-submission 3887ae9 -m "Phase 1 as submitted, 2026-12-01"`,
    then push the tag.
 5. Decide candidates X1, X2 and X3.
-6. If ADR-0030 is accepted, apply its six changes to the behavioural
-   contract.
+6. ~~Apply ADR-0030's six changes to the behavioural contract.~~ Done on
+   2026-12-21.
 
 **Still open** (SDD Appendix A):
 - whether the phase 2 submission is again a GitHub issue;

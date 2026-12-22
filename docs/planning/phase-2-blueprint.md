@@ -22,7 +22,7 @@ ones still missing.
 | A1 | **Two developers (confirmed by the team, 2026-12-21)**: Dev A (relay track) and Dev B (client and infrastructure track), as in phase 1. Which person takes which track is still to be written in §3 at S0 | Re-split §3 | S0 |
 | A2 | **Both available every day from 22 to 31 December, and on 1 January until the deadline at the end of that day** (team, 2026-12-21): about 10.5 to 11 person-days each | If someone is away, the cut list (§5) applies earlier | Answered |
 | A3 | No phase 2 code exists today (verified from git, 2026-12-21) | — | — |
-| A4 | The ADRs are accepted as proposed. A rejected ADR changes the steps that cite it | Re-plan the affected steps | S0 |
+| A4 | The ADRs are accepted as proposed | — | **Done 2026-12-21**: all twelve accepted, and the contract amended |
 | Q1 | Team size and availability | — | **Answered**: two people, every day |
 | Q2 | The methodology's five report section headings | — | **Answered**: [`methodology-phase-2-report-template.md`](methodology-phase-2-report-template.md); the report is drafted as [Report 4](../reports/Report4-Phase-2-Architecture-Report.md) |
 | Q3 | The deadline, and the submission mechanism | Whether the submission is a GitHub issue again | **Deadline answered: end of 1 January.** The mechanism is still to be confirmed (phase 1's was a GitHub issue) |
@@ -220,7 +220,11 @@ and S5 (§4). Dev B's do not.
 
 **Owner:** both · **When:** 22 Dec, morning · **Depends on:** nothing · **Model:** —
 
-**Context.** Twelve ADRs (0020 to 0031) are *proposed*. Nothing should be
+**Done on 2026-12-21:** tasks 5 and 7, and the decisions in task 1 (all twelve
+ADRs accepted). **Still to do:** the joint reading, the names, the tag, the
+freeze of ports and protocol, and the candidates X2 and X3.
+
+**Context.** Twelve ADRs (0020 to 0031) were *proposed*. Nothing should be
 built on an ADR the team has not accepted. Phase 1 froze `core/ports.py` at a
 shared gate (G0) so that two tracks could work in parallel without talking;
 phase 2 needs the same for the port changes, the wire protocol and the
@@ -241,15 +245,14 @@ in-process test addressing. The Ray system must be tagged before S1 deletes it
    - the roster entry format `name` or `name=host:port`, with the transport
      taking an injected resolver (SDD §7.2), so that the in-process tests
      run seven relays on localhost.
-5. If ADR-0030 is accepted, apply its four changes to
-   [`../design/behavioral-contract.md`](../design/behavioral-contract.md) with a
+5. **Done 2026-12-21.** ADR-0030's six changes are in
+   [`../design/behavioral-contract.md`](../design/behavioral-contract.md), with a
    dated §7 entry.
 6. Decide the candidate additions X1, X2 and X3 (§5a). For each one chosen,
    write a short ADR (0032 onwards) recording the decision. For each one not
    chosen, confirm that the SDD states it as a limit.
-7. ADR-0005, ADR-0013 and ADR-0014 already carry "Phase 2 (proposed
-   2026-12-21)" lines. Change "proposed" to "accepted", or remove the line, to
-   match task 1.
+7. **Done 2026-12-21.** ADR-0005, ADR-0013 and ADR-0014 point to their
+   accepted successors.
 
 **Exit criteria.**
 - Every ADR from 0020 to 0031 is accepted or rejected, and owners are named.

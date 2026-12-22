@@ -1,9 +1,9 @@
 # Report 3: Software Design Document for the native LinkChat (phase 2)
 
-**Status:** proposed design, pending team review · **Date:** 2026-12-21
+**Status:** accepted design · **Date:** 2026-12-21
 **Phase:** 2, the Ray-free system, due 2027-01-01 · **Weight:** 50% of the mark
 **Audience:** the two developers who build it, and the examiners who grade it.
-**Decisions:** [ADR-0020](../decisions/0020-ap-sloppy-quorum-under-partitions.md) to [ADR-0031](../decisions/0031-retire-the-ray-runtime.md), all *proposed*
+**Decisions:** [ADR-0020](../decisions/0020-ap-sloppy-quorum-under-partitions.md) to [ADR-0031](../decisions/0031-retire-the-ray-runtime.md), all accepted 2026-12-21
 **Execution plan:** [`../planning/phase-2-blueprint.md`](../planning/phase-2-blueprint.md)
 **Submission report:** [Report 4](Report4-Phase-2-Architecture-Report.md) presents this design in the methodology's five-section template ([`../planning/methodology-phase-2-report-template.md`](../planning/methodology-phase-2-report-template.md)), with the seventeen required decisions answered
 **Supporting records:** [`../research/08-native-runtime-options.md`](../research/08-native-runtime-options.md) (option comparisons with verified sources) · [`../design/phase-2-council-2026-12-21.md`](../design/phase-2-council-2026-12-21.md) (the council on the four close decisions)
@@ -356,7 +356,7 @@ The methodology's decision table shape: requirement, what Ray did, the native
 candidates, the one selected, and its trade-off. The full comparison of each
 row, with sources, is in the ADR and in
 [`../research/08-native-runtime-options.md`](../research/08-native-runtime-options.md).
-Every one is **proposed** until the team accepts it (blueprint step S0).
+All were accepted on 2026-12-21.
 
 | ADR | Requirement | Ray, phase 1 | Native candidates | Selected | Trade-off accepted |
 |---|---|---|---|---|---|

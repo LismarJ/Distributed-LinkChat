@@ -36,8 +36,8 @@ as submitted; and **phase 3 is 35% of the mark**. The third, the methodology's
 allowed Python for the whole project
 ([ADR-0019](decisions/0019-python-for-every-phase.md)).
 
-**Phase 2, from 2026-12-21.** The native design is written and **proposed**,
-pending the team's review at blueprint step S0. Start with
+**Phase 2, from 2026-12-21.** The native design is written, and its twelve
+decisions were **accepted** the same day. Start with
 [`reports/Report3-Native-Software-Design-Document.md`](reports/Report3-Native-Software-Design-Document.md)
 (the SDD: one invariant, twelve decisions, the partition argument, every
 assumption and open question), then
@@ -145,18 +145,18 @@ ADRs live in [`decisions/`](decisions/), numbered, in the form *context → opti
 | [0017](decisions/0017-react-ui-with-a-committed-build.md) | The browser UI is React + TypeScript, built in development and committed; the API lives under `/api` | Accepted |
 | [0018](decisions/0018-signed-acknowledgements.md) | Only a mailbox's recipient may acknowledge it: acks carry an Ed25519 signature; reads stay open | Accepted |
 | [0019](decisions/0019-python-for-every-phase.md) | Python for every phase, with the examiners' permission, instead of the methodology's default of Go | Accepted (examiners) |
-| [0020](decisions/0020-ap-sloppy-quorum-under-partitions.md) | Phase 2: AP under partitions. Three distinct relays, sloppy quorum, merge by union; a side with fewer than three relays stays `pending` | Proposed |
-| [0021](decisions/0021-static-relay-roster.md) | Phase 2: a static relay roster, names resolved on every connect, roster fingerprint (council) | Proposed |
-| [0022](decisions/0022-all-to-all-reachability-probing.md) | Phase 2: failure detection by all-to-all probing, local views only, never gossiped (council) | Proposed |
-| [0023](decisions/0023-asyncio-tcp-wire-protocol.md) | Phase 2: asyncio TCP, length-prefixed msgpack, one request per connection | Proposed |
-| [0024](decisions/0024-repair-converges-to-the-target-set.md) | Phase 2: anti-entropy converges records onto the target set; a copy is dropped only after three epoch-tagged confirmations | Proposed |
-| [0025](decisions/0025-seven-relays-and-read-every-reachable-relay.md) | Phase 2: seven relays; readers ask every relay they can reach | Proposed |
-| [0026](decisions/0026-no-relay-supervisor-boot-epochs.md) | Phase 2: no supervisor of ours; a restarted relay is a new empty incarnation with a boot epoch (council) | Proposed |
-| [0027](decisions/0027-mutual-tls-between-relays.md) | Phase 2: mutual TLS between relays, server-auth TLS from clients | Proposed |
-| [0028](decisions/0028-structured-logs-and-inspection.md) | Phase 2: JSON-lines logs, a richer `status`, `linkchat inspect` | Proposed |
-| [0029](decisions/0029-fault-injection-transport-and-docker-networks.md) | Phase 2: faults injected in our transport for tests, Docker networks for graded partitions (council) | Proposed |
-| [0030](decisions/0030-behavioral-contract-amendment-for-partitions.md) | Phase 2: amend the behavioural contract for partitions (forced by E8, not by removing Ray) | Proposed |
-| [0031](decisions/0031-retire-the-ray-runtime.md) | Measure the Ray system, tag it, then remove it from `main` | Proposed |
+| [0020](decisions/0020-ap-sloppy-quorum-under-partitions.md) | Phase 2: AP under partitions. Three distinct relays, sloppy quorum, merge by union; a side with fewer than three relays stays `pending` | Accepted 2026-12-21 |
+| [0021](decisions/0021-static-relay-roster.md) | Phase 2: a static relay roster with fixed addresses, and a roster fingerprint (council) | Accepted 2026-12-21 |
+| [0022](decisions/0022-all-to-all-reachability-probing.md) | Phase 2: failure detection by all-to-all probing, local views only, never gossiped (council) | Accepted 2026-12-21 |
+| [0023](decisions/0023-asyncio-tcp-wire-protocol.md) | Phase 2: asyncio TCP, length-prefixed msgpack, one request per connection | Accepted 2026-12-21 |
+| [0024](decisions/0024-repair-converges-to-the-target-set.md) | Phase 2: anti-entropy converges records onto the target set; a copy is dropped only after three epoch-tagged confirmations | Accepted 2026-12-21 |
+| [0025](decisions/0025-seven-relays-and-read-every-reachable-relay.md) | Phase 2: seven relays; readers ask every relay they can reach | Accepted 2026-12-21 |
+| [0026](decisions/0026-no-relay-supervisor-boot-epochs.md) | Phase 2: no supervisor of ours; a restarted relay is a new empty incarnation with a boot epoch (council) | Accepted 2026-12-21 |
+| [0027](decisions/0027-mutual-tls-between-relays.md) | Phase 2: mutual TLS between relays, server-auth TLS from clients | Accepted 2026-12-21 |
+| [0028](decisions/0028-structured-logs-and-inspection.md) | Phase 2: JSON-lines logs, a richer `status`, `linkchat inspect` | Accepted 2026-12-21 |
+| [0029](decisions/0029-fault-injection-transport-and-docker-networks.md) | Phase 2: faults injected in our transport for tests, Docker networks for graded partitions (council) | Accepted 2026-12-21 |
+| [0030](decisions/0030-behavioral-contract-amendment-for-partitions.md) | Phase 2: amend the behavioural contract for partitions (forced by E8, not by removing Ray) | Accepted 2026-12-21 |
+| [0031](decisions/0031-retire-the-ray-runtime.md) | Measure the Ray system, tag it, then remove it from `main` | Accepted 2026-12-21 |
 
 
 
