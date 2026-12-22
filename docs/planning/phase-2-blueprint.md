@@ -1,0 +1,869 @@
+# Phase 2 blueprint: building the native LinkChat
+
+**Status:** plan, pending team review at step S0 · **Written:** 2026-12-21 · **Revised:** 2026-12-21, after an adversarial review (§8), and again with the team's answers: two people, every day, due at the end of 1 January · **Due:** end of 2027-01-01
+**For:** the team (two developers, A1), working with Claude Code
+**Executes:** [Report 3, the phase 2 SDD](../reports/Report3-Native-Software-Design-Document.md) and [ADR-0020](../decisions/0020-ap-sloppy-quorum-under-partitions.md) to [ADR-0031](../decisions/0031-retire-the-ray-runtime.md)
+**Supersedes:** the day windows of [`phase-plan.md`](phase-plan.md) §5, all of whose early dates have passed
+
+Each step below is one pull request, written so that either developer, or a
+coding agent, can pick it up cold. It carries its own context, tasks,
+verification commands, exit criteria and rollback. Read §1 to §5 once; after
+that, each step stands alone.
+
+---
+
+## 1. Assumptions and open questions for this plan
+
+Nothing here is guessed. These are the facts the schedule rests on, and the
+ones still missing.
+
+| # | Assumption or question | Effect if wrong | Settled at |
+|---|---|---|---|
+| A1 | **Two developers (confirmed by the team, 2026-12-21)**: Dev A (relay track) and Dev B (client and infrastructure track), as in phase 1. Which person takes which track is still to be written in §3 at S0 | Re-split §3 | S0 |
+| A2 | **Both available every day from 22 to 31 December, and on 1 January until the deadline at the end of that day** (team, 2026-12-21): about 10.5 to 11 person-days each | If someone is away, the cut list (§5) applies earlier | Answered |
+| A3 | No phase 2 code exists today (verified from git, 2026-12-21) | — | — |
+| A4 | The ADRs are accepted as proposed. A rejected ADR changes the steps that cite it | Re-plan the affected steps | S0 |
+| Q1 | Team size and availability | — | **Answered**: two people, every day |
+| Q2 | The methodology's five report section headings | — | **Answered**: [`methodology-phase-2-report-template.md`](methodology-phase-2-report-template.md); the report is drafted as [Report 4](../reports/Report4-Phase-2-Architecture-Report.md) |
+| Q3 | The deadline, and the submission mechanism | Whether the submission is a GitHub issue again | **Deadline answered: end of 1 January.** The mechanism is still to be confirmed (phase 1's was a GitHub issue) |
+| Q7 | Whether a client keeps its published port after a network move | S6's partition demo | S6, first hour |
+| Q9 | Memory per relay without Ray | Relay count | S4 |
+| Q10 | Which commit is the phase 1 submission | — | **Decided: `3887ae9`**, the last commit on `main` on 1 December (10:46 −04:00). Everything after it is from 21 December and changes only docs; today's merge re-applies the 30 November UI work, so its code is identical to `3887ae9`'s |
+
+## 2. Rules that hold for every step
+
+**Invariants, checked at the end of every step:**
+
+1. `scripts/check.sh` is green (ruff, ruff format, `mypy --strict`, pytest).
+2. Nothing under `linkchat.core` imports Ray or opens a socket.
+   `tests/test_core_is_ray_free.py` is extended to `socket` and `asyncio.open_connection`.
+3. Nothing under `linkchat.native` imports Ray. Only `linkchat/native/transport.py` opens connections.
+4. The client API tests (`tests/test_client_api.py`) pass. They are the
+   behavioural contract in executable form. **The only change allowed in them
+   is replacing `RELAY_COUNT` / `RELAY_NAMES` with the default roster**, in
+   S1.
+
+**Branches and pull requests.** One branch per step, named
+`feat/p2-<step>-<slug>` (for example `feat/p2-s1-roster-placement`).
+Conventional commits. The team opens pull requests by hand. The developer who
+did *not* write a step reviews it, which is also how each author learns the
+other's mechanisms for the individual phase 3 defence.
+
+**Graded mechanisms are written by their owner.** Phase 1's rule (the headers
+of `core/replication.py` and `core/repair.py`) still applies. The bodies of
+`target_set`, the drop rule, the anti-entropy plan and the read path are
+written by the developer who will defend them. Agents may write tests,
+plumbing and scripts.
+
+**Model tier for agent help.** *Strongest* for S1 and S5, where the subtle
+correctness lives, and for S7's analysis; *default* elsewhere.
+
+## 3. The split, and the dependency graph
+
+| | Dev A, relay track | Dev B, client and infrastructure track |
+|---|---|---|
+| Owns | Core placement and repair, the relay node, reachability, anti-entropy | The transport, the client directory, image and scripts, the fake transport's partitions, fault injection, the workload and measurements, TLS if there is time |
+| Steps | S1, S3, S5 | S2a, S4, S2b, S5f, S6, S9 |
+| Defends at phase 3 | Why two failures plus a partition lose nothing (C1, C2, C4, C6; the rank argument) | What is on the wire, who may call what, how faults were injected and measured |
+| Shared | S0, S7, S8, and reviewing each other's steps |
+
+```
+ 22 Dec AM        ┌────────────────────┐
+                  │ S0 decide, freeze, │  both
+                  │ tag 3887ae9        │
+                  └───┬────────────┬───┘
+                      │            │
+  22–23 Dec  ┌────────▼───────┐ ┌──▼──────────────────────┐
+             │ S1 roster,     │ │ S2a wire, transport,    │  ◄─ critical path
+             │ read-all, Ray  │ │ server, fault table     │
+             │ removed   (A)  │ │ (plain TCP)        (B)  │
+             └────────┬───────┘ └──┬──────────────┬───────┘
+                      │            │              │
+  24–26 Dec  ┌────────▼────────────▼───┐   ┌──────▼─────────────────┐
+             │ S3 relay node: probes,  │   │ S4 client directory,   │ 24–25 (B)
+             │ epochs, startup pull (A)│──►│ image, scripts     (B) │
+             └────────┬────────────────┘   │ S2b TLS            (B) │ 26
+                      │                    └──────┬─────────────────┘
+  27–29 Dec  ┌────────▼────────────────┐   ┌──────▼─────────────────┐
+             │ S5 anti-entropy, drop   │◄──│ S5f fake link matrix   │ 27 AM (B)
+             │ rule, partition fuzz (A)│   │ S4 end-to-end with S3  │ 27 PM (B)
+             └────────┬────────────────┘   │ S6 partitions, scripts,│ 28–29 (B)
+                      │                    │ scenarios, workload    │
+                      │                    └──────┬─────────────────┘
+  30–31 Dec  ┌────────▼───────────────────────────▼────┐
+             │ S7 integrate, tune, measure      (both) │  S9 Ray baseline from
+             └────────────────────┬────────────────────┘  the tag, 31 AM (B)
+  31 Dec –   ┌────────────────────▼────────────────────┐
+  1 Jan      │ S8 contract, docs, report, submit (both)│  end of 1 Jan: deadline
+             └─────────────────────────────────────────┘
+```
+
+**Critical path:** S0 → S2a and S1 → S3 → S5 → S7 → S8. S2a is on it,
+because the relay node is built on the transport. **Parallel pairs:** S1 ‖ S2a,
+S3 ‖ S4 (S4's end-to-end part waits for S3), S5 ‖ S5f and S6.
+
+## 4. Budget
+
+| Step | Owner | Person-days | Calendar |
+|---|---|---|---|
+| S0 | Both | 0.25 each | 22 Dec morning |
+| S1 | A | 1.75 | 22–23 Dec |
+| S2a | B | 1.75 | 22–23 Dec |
+| S3 | A | 3.0 | 24–26 Dec |
+| S4 | B | 2.5 | 24–25 Dec, and the end-to-end on 27 Dec afternoon |
+| S2b (TLS) | B | 1.0 | 26 Dec |
+| S5f | B | 0.5 | 27 Dec morning |
+| S5 | A | 3.0 | 27–29 Dec |
+| S6 | B | 2.0 | 28–29 Dec |
+| S7 | A 1.5, B 1.0 | — | 30 Dec, and 31 Dec morning for Dev A |
+| S9 (Ray baseline) | B | 0.5 | 31 Dec morning |
+| S8 | Both | 1.0 each | 31 Dec afternoon, 1 Jan morning |
+| **Total** | | **A ≈ 10.5, B ≈ 10.5** | against about 11 available each (A2) |
+
+**Checked arithmetic** (the second review found B's total stated wrongly):
+- A = 0.25 + 1.75 + 3.0 + 3.0 + 1.5 + 1.0 = **10.5**.
+- B = 0.25 + 1.75 + 2.5 + 1.0 + 0.5 + 2.0 + 1.0 + 0.5 + 1.0 = **10.5**.
+
+**The required fixes** of SDD §7.14 fit inside steps already budgeted:
+- `wait` semantics in S3, whose 3 days hold an estimate of about 2.75;
+- the content-hash checks and tombstone caps in S4, whose 2.5 days hold an
+  estimate of about 2.
+
+**Equal in days, not in kind.** Dev A carries the critical path and the
+subtlest correctness (S3, S5), with about half a day to a day of real slack
+inside them. Dev B has more, broader steps with no slack inside them.
+
+**The buffer is the rest of 1 January**, before the deadline at the end of
+that day. The slack is placed inside the two critical steps: S3 and S5 have
+3 days each against estimates of 2 to 2.5. The relay node and anti-entropy
+are where a surprise is most likely and costs most. The Ray baseline is back
+inside phase 2 (S9), measured from the tag
+([ADR-0031](../decisions/0031-retire-the-ray-runtime.md)). Report 4 is
+already drafted, so S8 updates it rather than writing it.
+
+**Decision points:**
+- **End of 23 December:** are S1 and S2a merged? If not, drop S2b (cut 1)
+  and give its day to the critical path.
+- **End of 27 December:** do S3 and S4 run end to end? If not, take cuts 2
+  to 5, and S6 builds only the graded partition scenarios.
+- **End of 29 December:** is S5's fuzz green, with the planted bug caught?
+  If not, both developers work on it (§7).
+
+## 5. The cut list, in order
+
+Cut from the top as soon as a decision point shows the schedule slipping.
+Each cut keeps a correctness argument intact, and each is written up as a
+stated limit, not hidden.
+
+1. **TLS (S2b, scheduled 26 December) → plain TCP** on the isolated network, phase 1's threat model stated, F20 tested at the fake-transport level ([ADR-0027](../decisions/0027-mutual-tls-between-relays.md)).
+2. **Bundles in anti-entropy → publish to every relay only** (phase 1's mechanism, with seven relays).
+3. **Park on the client's target set → park on its first member only** (phase 1's behaviour; the 25 s timeout bounds the delay).
+4. **`slow-and-lossy` at container level → fake-transport level only** (as in phase 1).
+5. **`linkchat inspect` → `status.sh` only.**
+6. **The restart-policy demonstration** (a process killed and restarted quickly). Correctness never depended on it.
+7. **Latency percentiles (native in S7, Ray in S9) → phase 3**, measured side by side from the tag.
+
+**Never cut:** anti-entropy with the drop rule, read-every-relay, boot epochs,
+the partition scenarios (F5, F6, F7), the churn scenario under the same names
+(F18), the two-failure scenarios, the partition fuzz with its planted-bug
+check, and the contract amendment.
+
+## 5a. Candidate additions, and the spare-time rule
+
+An honest audit on 2026-12-21 found three things the design left out under
+time pressure, or did not analyse at all (SDD §7.2, §7.12, P23, P25). Each is
+a **candidate**: built only if the team decides so at S0 and there is time.
+Each one not built stays a stated limit.
+
+| # | Addition | What it closes | Owner | Effort | Depends on |
+|---|---|---|---|---|---|
+| **X1** | **Two-roster transition** (redesigned after the second review), and the `churn-new-relay` scenario:<ul><li>certificates for the union of both rosters;</li><li>pass 1 restarts every relay with `NEXT_RELAYS`, so it accepts every peer operation from either fingerprint;</li><li>pass 2 switches each relay to the new roster;</li><li>confirmations count across fingerprints (sound in the union order);</li><li>the fingerprint hashes the sorted names;</li><li>`roster-change.sh` waits for convergence between restarts, and aborts after 120 s (SDD §7.2)</li></ul> | F18 churn with *new* relay identities, which the phase 3 campaign likely includes | Dev A | 1.5–2 d | **S5 merged** |
+| **X2** | **Signed tombstones.** Keep each ack's credential with its tombstones; anti-entropy carries it; the receiver runs `check_ack` before applying (SDD §7.12) | A malicious member relay deleting mail early (P19); makes ADR-0018 hold between relays | Dev A or B | 0.5–1 d | S5 |
+| **X3** | **The recipient deletes junk** (corrected after the second review). Acknowledge envelopes with a forged X3DH header, or that have failed **AEAD authentication only** against every session with the sender for at least 10 minutes over at least three rounds. Other errors never count. Log `junk_deleted` (SDD §7.12) | An outsider filling a mailbox to block delivery (P25), partly: the attacker can refill | Dev A | 0.5 d | S3 and S4's required fixes (tombstone caps, `wait` semantics) |
+
+**Priorities, if there is room** (the capacity paragraph below says there is
+room for about one):
+1. **X1.** F18 is a methodology scenario, and part of the 35% campaign.
+2. **X3.** Small, and the `mailbox-spam` scenario needs it to show recovery.
+3. **X2.** Its limit is the easiest to state, because the threat model
+   already excludes Byzantine relays.
+
+The required fixes of SDD §7.14 are **not** candidates: they are built in S3
+and S4 regardless.
+
+**The spare-time rule.** Dev A's estimates sit below the days given to S3
+and S5 (§4). Dev B's do not.
+- Time Dev A saves in **S3** goes to **X3** (small, and its prerequisites
+  land in S3 and S4).
+- Time Dev A saves in **S5** goes to **X1**, which depends on S5.
+- Dev B has no slack, so no candidate is assigned to Dev B. If Dev B finishes
+  early anyway, that time goes to reviewing S5, then to X2.
+- Spare time is never spent in advance: a candidate starts only once the step
+  it depends on is merged.
+
+**The honest capacity:**
+- With both developers at the planned 10.5 days against about 11, there is
+  room for about **one** candidate, not three.
+- X1 (1.5 to 2 days) fits only if S3 and S5 come in near their estimates.
+  Even then it uses part of 1 January.
+- **Recommendation:** decide at S0 to build X1 if S5 is merged by the end of
+  28 December, and X3 if S3 is merged by the end of 26 December. Keep X2 as a
+  stated limit.
+
+---
+
+## 6. The steps
+
+### S0 — Decide, freeze, tag
+
+**Owner:** both · **When:** 22 Dec, morning · **Depends on:** nothing · **Model:** —
+
+**Context.** Twelve ADRs (0020 to 0031) are *proposed*. Nothing should be
+built on an ADR the team has not accepted. Phase 1 froze `core/ports.py` at a
+shared gate (G0) so that two tracks could work in parallel without talking;
+phase 2 needs the same for the port changes, the wire protocol and the
+in-process test addressing. The Ray system must be tagged before S1 deletes it
+([ADR-0031](../decisions/0031-retire-the-ray-runtime.md)).
+
+**Tasks.**
+1. Read SDD §5.1, §6, §7.8 and §10.1 together (about 40 minutes). Accept,
+   amend or reject each of ADR-0020 to ADR-0031; set each status line.
+2. Write the two names next to Dev A and Dev B in §3. Confirm the submission
+   mechanism (Q3).
+3. Tag the phase 1 submission at the commit decided in §1 (Q10):
+   `git tag -a phase-1-submission 3887ae9 -m "Phase 1 as submitted, 2026-12-01"`,
+   then push the tag.
+4. Freeze, as written or amended in the SDD first:
+   - the port changes (SDD §8.1);
+   - the wire protocol (SDD §8.2);
+   - the roster entry format `name` or `name=host:port`, with the transport
+     taking an injected resolver (SDD §7.2), so that the in-process tests
+     run seven relays on localhost.
+5. If ADR-0030 is accepted, apply its four changes to
+   [`../design/behavioral-contract.md`](../design/behavioral-contract.md) with a
+   dated §7 entry.
+6. Decide the candidate additions X1, X2 and X3 (§5a). For each one chosen,
+   write a short ADR (0032 onwards) recording the decision. For each one not
+   chosen, confirm that the SDD states it as a limit.
+7. ADR-0005, ADR-0013 and ADR-0014 already carry "Phase 2 (proposed
+   2026-12-21)" lines. Change "proposed" to "accepted", or remove the line, to
+   match task 1.
+
+**Exit criteria.**
+- Every ADR from 0020 to 0031 is accepted or rejected, and owners are named.
+- X1, X2 and X3 are each decided (§5a).
+- The tag exists.
+- The port, wire and addressing decisions are frozen.
+- The contract is amended, or explicitly not.
+
+**Rollback.** Not applicable (decisions only).
+
+---
+
+### S1 — Core: placement over a roster, read every relay, Ray removed
+
+**Owner:** Dev A · **When:** 22–23 Dec · **Depends on:** S0 (tag, frozen ports) · **Model:** strongest
+**Parallel with:** S2a
+
+**Context.** The core assumes five fixed relay names
+(`constants.RELAY_NAMES`), and so do several modules:
+- `ring.py`;
+- `mailbox.py`, which rejects any other name (line 150);
+- `receiver.py`, whose assertion at line 30 is false at seven relays;
+- `overlay.py`;
+- six test files and `scripts/dev_ui.py`.
+
+Phase 2 places over a configured roster of seven
+([ADR-0021](../decisions/0021-static-relay-roster.md), [ADR-0025](../decisions/0025-seven-relays-and-read-every-reachable-relay.md)). The **target set**, the first three *reachable* relays of the preference list, is the central concept (SDD §7.4). The reader asks every relay (SDD §7.6). S1 also changes the APIs `ray_runtime` uses, so Ray is deleted here, after S0's tag. The client's entry point imports Ray, so it is stubbed until S4.
+
+**Tasks.**
+1. `core/roster.py`: `Roster` (names, optional `name=host:port` entries,
+   `fingerprint()` over the **sorted** names, `from_env("LINKCHAT_RELAYS")`),
+   and a default roster of seven names.
+2. `core/ring.py`: `preference_list`, `primaries`, `stand_ins`, `is_primary`
+   and `placement_fingerprint` take a roster. Add
+   `target_set(mailbox, roster, reachable) -> tuple[RelayName, ...]`. Keep
+   rendezvous hashing exactly as it is.
+3. `core/mailbox.py`: `MailboxStore(relay, roster, clock)`; remove the
+   `RELAY_NAMES` check; `share_for` and `mailboxes_not_ours` use the roster;
+   refuse `store` when `expires_at` is beyond now + TTL + grace (SDD §7.7);
+   `store` of a tombstoned id returns a `tombstoned` outcome that counts as
+   accepted (SDD §7.9).
+4. `core/replication.py`: take the roster from the directory; stop setting `hint`.
+5. `core/client/receiver.py`: delete the assertion; read every roster relay at
+   once; acknowledge to every relay that answered; park on the client's
+   target set (the first three relays of the preference list that are
+   reachable from this client) and wake on the first.
+6. `core/client/client.py`: give `DEFAULT_TTL_S` its own constant (7 days)
+   instead of `DEFAULT_TOMBSTONE_TTL_S` (line 41). Set the tombstone TTL to
+   7 days plus 5 minutes.
+7. `core/client/overlay.py`; `core/crypto/bundle.py` (`publish_bundle` takes
+   one snapshot of the names).
+8. `core/ports.py`: the changes frozen at S0 (SDD §8.1).
+9. `core/constants.py`: `MAX_FAILURES = 2`; the default roster replaces
+   `RELAY_COUNT` and `RELAY_NAMES`.
+10. Move the relay-count constants to the default roster in
+    `tests/test_client_api.py`, `test_client.py`, `test_bundle.py`,
+    `test_overlay.py`, `test_ring.py`, `test_fuzz_two_failures.py`,
+    `tests/fakes/transport.py` and `scripts/dev_ui.py`.
+11. **Remove Ray** (its own commit):
+    - delete `src/linkchat/ray_runtime/`, `tests/test_ray_runtime.py` and the
+      Ray scripts;
+    - remove `ray`, and the unused PyNaCl and aiosqlite, from
+      `pyproject.toml`; update `uv.lock`;
+    - drop the `ray.*` and `linkchat.ray_runtime.*` mypy overrides and the
+      `test_ray_runtime.py` ruff exception;
+    - update the Ray comments in `.github/workflows/ci.yml`;
+    - replace `client_app/__main__.py`'s Ray wiring with a stub that exits
+      with "no runtime wired yet (blueprint S4)".
+12. Move the loop-supervision wrapper from `ray_runtime/relay_actor.py` into a
+    new Ray-free `core/loops.py` **before** deleting the file, with its tests.
+
+**Tests to add (first, and failing before the change).**
+- `target_set` with 0 to 4 relays unreachable: always the first three
+  reachable relays in preference order.
+- Rendezvous balance at seven relays: each relay's first-primary share within
+  **1.5 percentage points** of 14.3% over 20 000 mailboxes.
+- Read-all: with two relays killed and the record on one survivor, the
+  receiver delivers it; with a record only on a stand-in, it delivers it.
+- The acknowledgement reaches every answering relay, including those that
+  never held the record, where a tombstone is written.
+- `store` of a tombstoned id is accepted (`tombstoned`); `store` with an
+  over-long `expires_at` is refused.
+
+**Verification.**
+```bash
+scripts/check.sh
+pytest -q tests/test_ring.py tests/test_receiver.py tests/test_mailbox.py tests/test_fuzz_two_failures.py tests/test_client_api.py
+```
+
+**Exit criteria.**
+- Every invariant in §2 holds.
+- The phase 1 fuzz still passes with seven relays.
+- Nothing imports Ray.
+
+**Rollback.** Revert the pull request. The Ray removal is its own commit, and
+the tag keeps the Ray system.
+
+---
+
+### S2a — Wire protocol, transport, server, fault table
+
+**Owner:** Dev B · **When:** 22–23 Dec · **Depends on:** S0 · **Model:** default
+**On the critical path:** S3 builds on it. **Parallel with:** S1
+
+**Context.** Ray carried every call. Phase 2 uses asyncio TCP, a 4-byte
+length prefix, msgpack bodies, one request per connection
+([ADR-0023](../decisions/0023-asyncio-tcp-wire-protocol.md)). The transport is
+the single chokepoint for sockets and fault injection
+([ADR-0029](../decisions/0029-fault-injection-transport-and-docker-networks.md)).
+It takes an `ssl` parameter from the start so that TLS (S2b) can be added
+without touching callers. The protocol is in SDD §8.2.
+
+**Tasks.**
+1. `linkchat/native/wire.py`: encode and decode frames (≤ 1 MiB,
+   `readexactly`); request and response schemas; validation into the core's
+   frozen dataclasses; the error-code table to and from the core's
+   exceptions.
+2. `linkchat/native/transport.py`:
+   `async def call(name, op, body, *, timeout, resolver, ssl=None) -> Any`.
+   - It resolves the name through the injected resolver (Docker DNS by
+     default, or a `name=host:port` roster entry), connects, sends one frame,
+     reads one frame and closes.
+   - A timeout or a refused connection becomes `RelayUnreachable`.
+   - It consults the fault table before connecting.
+3. `linkchat/native/faults.py`: per (caller, callee): drop, delay, duplicate.
+   Parsed from `LINKCHAT_FAULTS` at start; off when unset. No
+   administrative operation.
+4. `linkchat/native/server.py`:
+   - `start_server`, and dispatch by `op` to handlers;
+   - one semaphore per work class (client 256, waiters 1000, peer 16,
+     status 16);
+   - the responder's epoch added to every response;
+   - a hook for the peer-certificate check, active once S2b lands.
+
+**Tests to add.**
+- Codec:
+  - round trips;
+  - a truncated frame → error;
+  - an oversize frame → error;
+  - wrong field types → `bad_request`;
+  - an unknown `v` or `op` → `bad_request`.
+- Localhost: a client calls every operation's frame against a stub handler,
+  through the resolver, with roster entries `name=127.0.0.1:port`.
+- Faults:
+  - a drop → `RelayUnreachable` within the timeout;
+  - a delay longer than the timeout → `RelayUnreachable`;
+  - a duplicate reaches the handler twice.
+- Guards: only `transport.py` opens connections; `linkchat.native` never
+  imports Ray.
+
+**Verification.**
+```bash
+scripts/check.sh
+pytest -q tests/test_native_wire.py tests/test_native_transport.py
+```
+
+**Exit criteria.** A test client and server on localhost exchange every
+operation's frame; fault injection works.
+
+**Rollback.** The package is new and nothing depends on it until S3 and S4;
+revert freely.
+
+---
+
+### S3 — The relay node: lifecycle, probing, epochs, startup pull
+
+**Owner:** Dev A · **When:** 24–26 Dec · **Depends on:** S1, S2a · **Model:** default (strongest for the hysteresis and epoch tests)
+
+**Context.** A relay is now a plain process: one event loop, a `MailboxStore`,
+background loops under supervision, `SYNCING` then `READY` (SDD §7.1). While
+`SYNCING` it accepts `store` and refuses `fetch` and `wait`. It probes every
+other relay every second, with hysteresis
+([ADR-0022](../decisions/0022-all-to-all-reachability-probing.md)). It carries a
+random boot epoch in every reply ([ADR-0026](../decisions/0026-no-relay-supervisor-boot-epochs.md)).
+At start it pulls its share from **every roster peer**, bounded to 5 s and
+never fatal (SDD §7.8.1). An unreachable peer is never a loop failure.
+
+**Tasks.**
+1. **Start with the pure parts** (24 Dec): the reachability state machine
+   (3 misses, 2 hits, last epoch per peer, `on_change` callback) as a pure
+   class tested with the fake clock.
+2. `linkchat/native/reachability.py`: the probe loop around it (1 s, 0.5 s
+   timeout), with roster fingerprint checking.
+3. `linkchat/native/peers.py`: `RelayPeers` over the transport: `pull` is
+   paged; `push`, `digest` and `fetch_ids` are wired, and their logic arrives
+   in S5.
+4. `linkchat/native/relay.py`: `RelayNode` with:
+   - the client operations over `MailboxStore`, and `status` with the new
+     fields;
+   - the lifecycle;
+   - the startup pull (`core.repair.resync` over every roster peer, bounded
+     by `SYNC_DEADLINE_S`, never exiting);
+   - the TTL sweep loop under `core/loops.py`;
+   - a single-loop `wait_for_mail`.
+5. A JSON-lines log formatter ([ADR-0028](../decisions/0028-structured-logs-and-inspection.md)) and the event names.
+6. `python -m linkchat.native relay` and `python -m linkchat.native inspect`.
+7. **Required fix (SDD §7.14, item 3; latent in phase 1): `wait` returns only
+   on new mail.**
+   - `wait_for_mail` takes `known`, a digest of the ids the caller last
+     fetched from that relay. The relay returns at once only if its current
+     ids differ.
+   - The receiver backs off (1 s, doubling to 25 s) after a round that
+     committed nothing new.
+   - Test: an envelope the recipient cannot read does not make the receive
+     loop spin; count fetches over 10 s.
+
+**Tests to add.**
+- In process: seven `RelayNode`s on localhost ports (`name=host:port`
+  roster), with short test parameters.
+  - Stop one; the other six mark it unreachable within 3 s.
+  - Restart it with a new epoch; the others report `epoch_changed`.
+- The startup pull:
+  - a restarted relay receives every record of mailboxes it is a primary of,
+    from any one surviving holder, and becomes `READY`;
+  - a relay started alone becomes `READY` after the deadline and does not
+    exit.
+- An unreachable peer does not count towards `MAX_LOOP_FAILURES`.
+- A relay with a different roster is refused (`roster_mismatch`) for every
+  peer operation.
+- `wait_for_mail` wakes on a `store` to the same mailbox (phase 1's E4
+  regression, on one loop).
+- Logs never contain a 64-hex mailbox id.
+
+**Verification.**
+```bash
+scripts/check.sh
+pytest -q tests/test_native_relay.py tests/test_native_reachability.py
+```
+
+**Exit criteria.** Seven in-process relays probe each other, detect a stop
+and a restart, and refill a restarted relay.
+
+**Rollback.** Revert; S4's end-to-end waits.
+
+---
+
+### S4 — Client directory, image, scripts, first end-to-end
+
+**Owner:** Dev B · **When:** 24–25 Dec; the end-to-end on 27 Dec afternoon, once S3 is merged · **Depends on:** S2a (directory); S3 (end to end) · **Model:** default
+
+**Context.** The client reaches relays through `RelayDirectory`. Phase 2
+implements it over the transport with the static roster (SDD §5.4). S1 left
+the client's entry point stubbed; this step wires it. The image must carry no
+Ray. Containers start one by one, in any order, without Compose, under
+`--init` (SDD §5.3).
+
+**Tasks.**
+1. `linkchat/native/directory.py`: `RelayDirectory` and `RelayGateway` over
+   the transport, with a 3 s quarantine of failing relays.
+2. `client_app/__main__.py`: build the `ChatClient` with the native directory
+   and the roster from `LINKCHAT_RELAYS`, replacing S1's stub.
+3. `Dockerfile` and `docker/entrypoint.sh`: no Ray; roles `relay` and
+   `client`.
+4. `scripts/native/`:
+   - `env.sh`, `net-up.sh`;
+   - `up-relay.sh <i>`, with `--init` and an optional `--restart=on-failure`
+     toggle;
+   - `up-client.sh <i>`, `up.sh`, `down.sh`, `status.sh`;
+   - `kill-nodes.sh`, `kill-process.sh`.
+5. Measure memory per relay (`docker stats`) and record it in the SDD (Q9).
+6. **Required hardening (SDD §7.14, items 1 and 2; latent in phase 1).** In
+   `core`, so that both runtimes' code paths get it:
+   - `MailboxStore.store` and `absorb` refuse a record whose id is not
+     `BLAKE2b(envelope)`, so every relay write path (`store`, `push`, `pull`
+     results, `fetch_ids` results) is verified;
+   - the receiver drops invalid copies before merging;
+   - tombstones are capped at 2 000 per mailbox and 100 000 per relay, oldest
+     evicted first.
+
+   Tests:
+   - junk stored under a real id is refused, and the real copy is then
+     accepted;
+   - a reader given one junk and one real copy delivers the real one;
+   - 10 000 self-signed acks for made-up ids leave at most 2 000 tombstones;
+   - an evicted tombstone's record, stored again, is still shown once.
+
+**Verification.**
+```bash
+scripts/native/up.sh            # 7 relays + 2 clients, in a shuffled order
+scripts/native/status.sh        # every relay READY, every peer reachable
+scripts/native/kill-nodes.sh 2  # two relays; sending continues; nothing lost
+```
+
+**Exit criteria.** Two users exchange messages through the browser over seven
+native relays. `baseline`, `send-while-down`, `recipient-offline`,
+`two-nodes` and `two-processes` pass by hand. Redundancy is restored only
+after S5, but nothing confirmed is lost: read-all finds the surviving copy.
+
+**Rollback.** Revert; the client falls back to S1's stub.
+
+---
+
+### S5f — The fake transport's link matrix
+
+**Owner:** Dev B · **When:** 27 Dec, morning · **Depends on:** S1 · **Model:** default · **Feeds:** S5's fuzz
+
+**Context.** `tests/fakes/transport.py` injects faults per relay. A
+partition is a property of *links*, so the fake cannot express one yet.
+Building it is test infrastructure, split from S5 so that Dev A can write the
+pure repair functions at the same time.
+
+**Tasks.**
+1. A per-link reachability matrix, with:
+   - `partition(groups)`;
+   - `isolate(name)`;
+   - `bridge(name, a, b)`;
+   - `ring_of_majorities()` (Jepsen's four shapes);
+   - `asymmetric(a, b)`;
+   - `heal()`.
+2. Caller-aware directories and peers, so that a client or relay sees only
+   what it can reach.
+3. Epochs: `restart(name)` gives a new epoch and an empty store.
+4. The new peer operations (`digest`, `push`, `fetch_ids`) on the fake.
+
+**Verification.** `pytest -q tests/test_fake_transport.py`, with new tests
+for each shape.
+
+**Exit criteria.** Every shape is tested; S5 can write its fuzz against it.
+
+**Rollback.** Revert; S5's fuzz waits.
+
+---
+
+### S5 — Anti-entropy, the drop rule, and the partition fuzz
+
+**Owner:** Dev A · **When:** 27–29 Dec · **Depends on:** S3; S5f for the fuzz · **Model:** strongest · **Reviewer:** Dev B, line by line
+
+**Context.** This step is the durability guarantee
+([ADR-0024](../decisions/0024-repair-converges-to-the-target-set.md), SDD
+§7.8, proof in §10.1).
+- Every holder converges a record onto its target set using per-mailbox
+  digests.
+- A copy is dropped only when the relay is not a target, three targets have
+  confirmed within `CONFIRM_WINDOW_S` with their current epochs, and the
+  target set has been stable for `DROP_GRACE_S`.
+- Any change in reachability triggers an immediate sweep.
+- Tombstones and prekey bundles travel the same way.
+
+**Tasks.**
+1. *27 Dec, while S5f is built:*
+   - `core/mailbox.py`: `digest(mailbox)` (BLAKE2b over the sorted
+     `(envelope_id, is_tombstone)` pairs of unexpired entries) and
+     `pairs(mailbox)`;
+   - `core/repair.py`, as pure functions written by Dev A: the sweep plan,
+     the diff, the confirmation book keyed by (peer, epoch) with times, and
+     the drop rule. Retire `handoff_round`.
+2. `linkchat/native/relay.py`:
+   - the anti-entropy loop (2 s per peer, round robin, and an immediate
+     sweep on any reachability change);
+   - the `digest`, `push` and `fetch_ids` handlers;
+   - bundles exchanged with every peer;
+   - the `under_replicated` count.
+3. A new `tests/test_fuzz_partitions.py` (the phase 1 fuzz stays as it is).
+   Seeded rounds of random sends interleaved with random pairs of failures,
+   random partitions in the four shapes, and heals. **Invariants checked
+   after the final heal:**
+   - every `sent` message is delivered exactly once to its recipient;
+   - after enough rounds, every unexpired, unacknowledged record has three
+     holders;
+   - no drop ever takes a record below three holders.
+
+**The planted-bug check (mandatory).** Temporarily change the drop rule to
+drop after one confirmation. The fuzz must fail. Record the failing seed in
+the PR description, then remove the plant. Phase 1's fuzz caught a planted bug
+the same way, at seed 21.
+
+**Verification.**
+```bash
+scripts/check.sh
+pytest -q tests/test_repair.py tests/test_fuzz_partitions.py
+```
+
+**Exit criteria.**
+- The fuzz passes over at least 40 seeds, and the planted bug is caught.
+- The in-process seven-relay test shows a killed relay's share re-created on
+  the next relays: `under_replicated` back to 0.
+
+**Rollback.** Revert. The system keeps S4's guarantees (no loss under two
+failures), but without restored redundancy or partition merging, so S6's
+partition scenarios would fail. Do not ship without this step.
+
+---
+
+### S6 — Partitions, fault scripts, scenarios and the workload
+
+**Owner:** Dev B · **When:** 28–29 Dec · **Depends on:** S4 (S5 for the partition scenarios to pass) · **Model:** default
+
+**Context.** Graded partitions are real Docker network moves. Delay, loss and
+duplication come from the transport's table, set through `LINKCHAT_FAULTS` at
+container start
+([ADR-0029](../decisions/0029-fault-injection-transport-and-docker-networks.md)).
+The scenario list, with the methodology's F-ids, is SDD §12.2.
+
+**Tasks.**
+1. **First hour: answer Q7.** Start a client with `-p 8100:8000` on
+   `linkchat-net`, connect it to a second network, disconnect it from the
+   first, and check whether the browser still reaches it. Record the answer in
+   the SDD. If the port is lost, partition clients through the transport
+   table instead, and say so in the report.
+2. `scripts/native/partition.sh <group…>` and `heal.sh`:
+   - create `linkchat-side-b` if needed;
+   - connect each named container to it and disconnect it from
+     `linkchat-net`;
+   - refuse to finish if any container is attached to both.
+3. Container start options for fault rules (`LINKCHAT_FAULTS`), used by
+   `slow-and-lossy` and `duplicate-and-replay`.
+4. `scripts/native/scenario.sh <name|all>`: every scenario in SDD §12.2.
+   - Include `restart-fast`, `two-down-then-split`, and `unauthorized` (once
+     S2b exists; otherwise it moves to the fake transport).
+   - Include **`churn-same-names` (F18)**: while one client sends
+     continuously, kill and replace a relay with a fresh container under the
+     same name. **Before each kill, wait for `under_replicated` to reach 0 on
+     every relay**, since repair can take up to 30 s. Run for several minutes,
+     never with more than two down at once.
+   - Include **`mailbox-spam`**: an unauthenticated container fills one
+     mailbox to its quota on every relay. Without X3 it checks only that
+     nothing is lost; with X3, that delivery resumes.
+   - Include `churn-new-relay` only if X1 is built.
+   - Each scenario compares both clients' histories message by message (no
+     duplicates, same order) and checks the relay counters.
+5. `scripts/workload.py`: drives N clients' HTTP APIs concurrently.
+   - It records, per message, the time from the request to `state == "sent"`.
+   - It prints p50, p95, p99 and the error counts.
+   - It takes the client URLs as arguments, so that it is reused for the Ray
+     system in phase 3.
+6. Every run writes its log to `docs/experiments/runs/`.
+
+**Verification.**
+```bash
+scripts/native/scenario.sh baseline
+scripts/native/scenario.sh minority-partition
+scripts/native/scenario.sh all
+```
+
+**Exit criteria.** Every scenario exists and runs; the non-partition ones pass
+(the partition ones pass once S5 is merged).
+
+**Rollback.** Scripts only; revert freely.
+
+---
+
+### S7 — Integrate, tune, measure
+
+**Owner:** both · **When:** 30 Dec, and 31 Dec morning for Dev A · **Depends on:** S5, S6 · **Model:** strongest for analysis
+
+**Context.** The first time the whole system runs under every fault.
+
+**Tasks.**
+- **Dev A:**
+  - Run `scenario.sh all` until green; fix relay-side defects.
+  - Tune the probe and anti-entropy parameters if false suspicion appears.
+  - Measure detection time, repair time (`under_replicated` back to 0) and
+    convergence after a heal.
+  - Check whether persistent asymmetry (SDD P22) oscillates in practice.
+  - Rehearse `two-down-then-split` three times.
+- **Dev B:**
+  - Run the workload for p50, p95 and p99, unless cut 7 was taken.
+  - Measure startup to all `READY`, memory per relay and lines per
+    mechanism.
+  - Write `docs/experiments/2026-12-30-native-initial-experiments.md` in
+    the methodology's format.
+- **If S2b was cut** and everything is green before the end of 30 Dec, Dev B builds it now.
+
+**Verification.**
+```bash
+scripts/check.sh
+scripts/native/scenario.sh all   # twice, on a fresh build
+```
+
+**Exit criteria.** `scenario.sh all` passes twice in a row on a fresh build;
+the experiment record is written.
+
+**Rollback.** Not applicable; defects found here are fixed in follow-up commits.
+
+---
+
+### S8 — Contract, documents, report, submission
+
+**Owner:** both · **When:** 31 Dec afternoon, 1 Jan morning; the rest of 1 Jan is buffer before the deadline at the end of the day · **Depends on:** S7, S9 · **Model:** default
+
+**Tasks, in priority order** (the first three are the submission itself; do
+them first):
+1. The root README: one command to run the native system, the configuration
+   table, and the scenarios.
+2. Update `docs/README.md`, and `ai_use.yml` (commit counts).
+3. Tag `phase-2-submission`; submit as Q3 says.
+4. The SDD becomes "as built":
+   - the parameters from S7;
+   - which cuts were taken;
+   - unresolved items moved to its Appendix A, with owners.
+5. Bring [Report 4](../reports/Report4-Phase-2-Architecture-Report.md), the
+   phase 2 submission already drafted in the methodology's five sections, to
+   *as built*. Its §8 lists exactly what to fill in: S2b's outcome, the
+   measured numbers next to S9's Ray baseline, run-log links, and the cuts
+   taken.
+6. Add a native column to `docs/design/middleware-dependency-map.md`, mapping
+   each of the 13 Ray rows to the code that now does it.
+7. Re-run the audit in `docs/planning/methodology-compliance.md` for phase 2.
+8. **Cross-explanation rehearsal**, where phase 3's individual defence
+   starts:
+   - Dev B explains the drop rule and the rank argument, the read path and
+     epochs.
+   - Dev A explains the wire protocol, fault injection and the partition
+     scripts.
+   - Anything that cannot be explained is explained or removed.
+
+**Exit criteria.**
+- `scripts/check.sh` is green.
+- `scenario.sh all` is green on a fresh build from the tag.
+- The documents agree with the code, and the submission is made.
+
+---
+
+### S9 — The Ray baseline, from the tag
+
+**Owner:** Dev B · **When:** 31 Dec, morning · **Depends on:** S0 (tag), S6 (workload script) · **Model:** default
+
+**Context.** Phase 3's Ray/native comparison needs the Ray system's latency
+percentiles and mechanism counts, which were never measured
+([ADR-0031](../decisions/0031-retire-the-ray-runtime.md)). `main` no longer
+has Ray after S1, so the measurement runs from the `phase-1-submission` tag.
+
+**Tasks.**
+1. `git worktree add ../linkchat-phase1 phase-1-submission`, then build and
+   start the Ray cluster there with its own `scripts/up.sh`.
+2. From `main`, run `scripts/workload.py` against the Ray clients' URLs, with
+   the same parameters S7 used for the native system.
+3. Record startup time, p50, p95 and p99, and lines per mechanism, side by
+   side with S7's native numbers, in the experiment record.
+
+**Exit criteria.** The comparison table exists. If the tagged system no longer
+builds, record why, and keep November's numbers. Phase 3 retries.
+
+**Rollback.** Nothing to roll back: the worktree is separate.
+
+---
+
+### S2b — TLS
+
+**Owner:** Dev B · **When:** 26 Dec · **Depends on:** S2a, S4 · **Model:** default · **First item on the cut list** (§5)
+
+**Context.** [ADR-0027](../decisions/0027-mutual-tls-between-relays.md):
+- mutual TLS between relays, server-auth TLS from clients;
+- certificates from a cluster CA, CN = relay name;
+- the CA key never enters a container.
+
+The transport already takes an `ssl` parameter (S2a).
+
+**Tasks.**
+1. `scripts/native/certs.py`, wrapped by `certs.sh`: a CA, plus one key and
+   certificate per roster name, in `certs/<name>/`. Add `certs/` to
+   `.gitignore`.
+2. `linkchat/native/tls.py`: a server context, a peer client context and a
+   client context.
+3. Activate the server's peer-certificate check; mount the certificates in
+   `up-relay.sh` and `up-client.sh`.
+4. A pytest fixture that generates certificates for the seven test names.
+5. The `unauthorized` container scenario.
+
+**Exit criteria.**
+- Peer operations without a roster certificate get `unauthenticated`.
+- A client rejects a relay whose certificate name does not match.
+- `scenario.sh all` is still green.
+
+**Rollback.** Revert; plain TCP with the stated threat model.
+
+---
+
+## 7. Risks to the plan
+
+| Risk | Early signal | Response |
+|---|---|---|
+| The critical path slips (S2a → S3 → S5) | S2a not merged by the end of 23 Dec; S3 not merged by the end of 27 Dec | Cuts 2 to 7 in order. Dev B takes S5f earlier, or the scenario fixes |
+| The partition fuzz finds a real durability bug late | S5's fuzz red on 29 Dec | Stop feature work; both developers on it. A guarantee that fails is worse than a missing scenario |
+| Q7 is "no" (the port is lost on a network move) | S6, first hour | Partition clients through the transport table; partition relays with Docker networks |
+| S8 overruns | 31 Dec evening | Tasks 1 to 3 first; 1 January is the buffer, and the deadline is the end of that day |
+| A holiday absence | S0 | Re-split at S0; every step is written to be picked up cold |
+
+## 8. Adversarial review of this plan (2026-12-21)
+
+The blueprint skill requires an adversarial review before a plan is final. A
+strongest-model agent reviewed this plan, the SDD and the ADRs. It found the
+following, and this revision fixes each one:
+
+| Finding | Fix |
+|---|---|
+| S1 deleted Ray while `client_app/__main__.py` still imported it, so `check.sh` would be red from 23 to 27 Dec | S1 stubs the entry point (task 11), S4 wires it, and the tag moved into S0 |
+| The calendar did not fit: S2 was on the critical path but not shown, and S2 and S3 did not fit their days | S2 split into S2a (critical) and S2b (TLS, only with slack); S3 starts with pure parts; the budget recomputed to about 8.0 each, with no buffer stated; the Ray measurements moved to phase 3 |
+| S5 was far over two days | S5 split: the fake link matrix (S5f) goes to Dev B; Dev A writes the pure functions at the same time |
+| Invariant 4 was impossible: the client API tests use the relay-count constants | Invariant 4 now allows exactly that change; S1 lists every file |
+| The fault table's "admin operation" existed nowhere, and would itself be an attack surface | Environment only, at container start |
+| In-process tests had no addressing plan | `name=host:port` roster entries and an injected resolver, frozen at S0 |
+| Smaller: a fuzz file named two ways; the workload "on the tagged commit"; "±1.5%" ambiguous | A new `test_fuzz_partitions.py`; the workload lives on `main` and runs against any client URL; "percentage points" |
+
+Design findings from the same review are fixed in the SDD and the ADRs, and
+listed in SDD §4.
+
+**A second adversarial review** (the same day, after Report 4 and the
+candidate additions) found and fixed:
+- Three latent phase 1 bugs, now required fixes inside S3 and S4 (SDD §7.14):
+  - relays never verify content ids;
+  - tombstones are uncapped;
+  - `wait` spins on an unreadable envelope.
+- X1's acceptance pointed the wrong way, and its "same fingerprint only" rule
+  could deadlock it. It is redesigned as two passes, with confirmations
+  counting across fingerprints.
+- X3 would have deleted genuine messages within milliseconds. It now counts
+  AEAD failures only, over at least 10 minutes, and needs the tombstone caps
+  first.
+- Dev B's total was stated as 10.5 but summed to 11.0, because S7 was booked
+  at 1.5 days. It is corrected to 1.0, with the arithmetic shown in §4.
+- Only about one candidate fits, not three (§5a).
+
+**Later the same day, the team's answers relaxed the calendar**: two people,
+available every day, with the deadline at the end of 1 January. TLS (S2b)
+went back into the schedule as the first item on the cut list, the Ray
+baseline came back into phase 2 as S9, and the budget became about 10.5
+person-days each against about 11 (§4). The table above records the
+revision it describes.

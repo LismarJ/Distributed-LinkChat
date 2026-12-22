@@ -2,6 +2,7 @@
 
 **Status:** accepted 2026-11-28, implemented and verified (see *Accepted* below) · **Date:** 2026-11-11
 **Applies to:** phase 1 · **Amends:** [ADR-0001](0001-two-tier-relay-overlay-architecture.md) (which had "write to 3, acknowledge at 2")
+**Phase 2 (proposed 2026-12-21):** the rule survives; its "not partition-safe" caveat is answered by [ADR-0020](0020-ap-sloppy-quorum-under-partitions.md), and the relay count and read path change in [ADR-0025](0025-seven-relays-and-read-every-reachable-relay.md).
 
 ## Context
 
