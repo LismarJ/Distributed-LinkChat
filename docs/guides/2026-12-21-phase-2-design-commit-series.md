@@ -1,6 +1,6 @@
 # Guide: the phase 2 design commit series
 
-**Branch:** `docs/phase-2-native-design` · **Date:** 2026-12-21 · **Commits:** 9 (eight of design, then this guide), plus a second batch of 5 (section 8)
+**Branch:** `docs/phase-2-native-design` · **Date:** 2026-12-21 · **Commits:** 9 (eight of design, then this guide), plus a second batch of 5 (section 8) and a third of 3 (section 9)
 **Open the pull request:** https://github.com/LismarJ/Distributed-LinkChat/pull/new/docs/phase-2-native-design
 **For:** anyone on the team, including someone who has not followed the phase 2 discussion. No prior knowledge of the design is assumed; the distributed-systems ideas are explained as they come up.
 
@@ -331,9 +331,8 @@ proves nothing.
    2026-12-21: all accepted. Raise any objection now, before code depends on
    them.
 3. Write your names next to Dev A and Dev B in the blueprint.
-4. Tag the phase 1 commit:
-   `git tag -a phase-1-submission 3887ae9 -m "Phase 1 as submitted, 2026-12-01"`,
-   then push the tag.
+4. ~~Tag the phase 1 commit.~~ Done on 2026-12-21: `phase-1-submission`
+   points to `3887ae9`.
 5. Decide candidates X1, X2 and X3.
 6. ~~Apply ADR-0030's six changes to the behavioural contract.~~ Done on
    2026-12-21.
@@ -410,3 +409,35 @@ failures. Try the ordinary case with large numbers too.
 1. Why must the client read *all* the pages before deleting anything?
 2. Why is it not enough to check that a bundle's identity key belongs to Bob?
 3. In the proof in Report 4 §5.3, why may a confirmation be old?
+
+---
+
+## 9. The third batch: the decisions become official
+
+| Commit | What it does |
+|---|---|
+| `docs(decisions): accept ADR-0020 to ADR-0031` | The twelve phase 2 decisions change from "proposed" to "accepted" |
+| `docs(design): amend the behavioural contract for phase 2` | The six changes of ADR-0030 are written into the contract |
+| `docs(planning): record the accepted decisions and the submission issue` | The index, the plan and the audits say the same |
+
+**Why "accepted" matters.** An ADR is a promise to each other: from now on,
+code is written assuming it. Changing one later is still possible, with a new
+ADR that replaces it and says why.
+
+**Why we changed a "frozen" contract.** Frozen means it cannot change
+*silently*. Its section 7 asks for a dated entry and a reason. Four changes
+exist because phase 2 asks for more than phase 1 did, such as surviving
+partitions. Two correct sentences that were never true: relays do learn who
+talks to whom, and the two users can see a different order after a message is
+lost for good. Guarantees that only the native system gives are marked so,
+because the same contract also describes the Ray version.
+
+**What the tag is for.** A tag is a permanent name for one commit.
+`phase-1-submission` is the project exactly as it was on 1 December. Phase 2
+will delete Ray from `main`, and phase 3 compares both versions. To look at
+the old one without touching your work:
+
+```bash
+git fetch --tags
+git worktree add ../linkchat-phase1 phase-1-submission
+```

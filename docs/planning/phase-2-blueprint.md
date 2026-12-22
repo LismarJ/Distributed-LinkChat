@@ -220,9 +220,9 @@ and S5 (§4). Dev B's do not.
 
 **Owner:** both · **When:** 22 Dec, morning · **Depends on:** nothing · **Model:** —
 
-**Done on 2026-12-21:** tasks 5 and 7, and the decisions in task 1 (all twelve
-ADRs accepted). **Still to do:** the joint reading, the names, the tag, the
-freeze of ports and protocol, and the candidates X2 and X3.
+**Done on 2026-12-21:** tasks 3 (the tag), 5 and 7, and the decisions in
+task 1 (all twelve ADRs accepted). **Still to do:** the joint reading, the
+names, the freeze of ports and protocol, and the candidates X2 and X3.
 
 **Context.** Twelve ADRs (0020 to 0031) were *proposed*. Nothing should be
 built on an ADR the team has not accepted. Phase 1 froze `core/ports.py` at a
