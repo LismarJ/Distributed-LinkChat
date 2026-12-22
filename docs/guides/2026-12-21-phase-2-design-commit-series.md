@@ -1,6 +1,6 @@
 # Guide: the phase 2 design commit series
 
-**Branch:** `docs/phase-2-native-design` · **Date:** 2026-12-21 · **Commits:** 9 (eight of design, then this guide)
+**Branch:** `docs/phase-2-native-design` · **Date:** 2026-12-21 · **Commits:** 9 (eight of design, then this guide), plus a second batch of 5 (section 8)
 **Open the pull request:** https://github.com/LismarJ/Distributed-LinkChat/pull/new/docs/phase-2-native-design
 **For:** anyone on the team, including someone who has not followed the phase 2 discussion. No prior knowledge of the design is assumed; the distributed-systems ideas are explained as they come up.
 
@@ -285,8 +285,13 @@ docs index.
   - X2, signed tombstones;
   - X3, the recipient deleting junk.
 
-  There is room for about **one**. X1 is recommended, because the phase 3
-  test campaign probably includes "churn" (relays joining and leaving).
+  There is room for about **one**. **X1 will not be built** (revised after
+  reading the full methodology). The examiners test only the scenarios we
+  disclose, and the methodology warns against inventing parts of the design
+  just to satisfy a scenario. Our roster is fixed by design, so "churn" for
+  us means relays dying and coming back, which `churn-same-names` tests. X1
+  stays on paper, as the answer if the defence asks how you would add a
+  relay. X3, then X2, are the candidates.
 
 **Why the pointer lines:** we never silently change an accepted decision.
 Each old document gets one line saying "for phase 2, see ADR-00xx",
@@ -328,7 +333,7 @@ proves nothing.
    `git tag -a phase-1-submission 3887ae9 -m "Phase 1 as submitted, 2026-12-01"`,
    then push the tag.
 5. Decide candidates X1, X2 and X3.
-6. If ADR-0030 is accepted, apply its five changes to the behavioural
+6. If ADR-0030 is accepted, apply its six changes to the behavioural
    contract.
 
 **Still open** (SDD Appendix A):
@@ -358,3 +363,48 @@ If you can answer these, you can defend the design:
 8. Name the three phase 1 bugs from SDD §7.14, and why each matters.
 
 Answers are in Report 4 §1 and §5, and SDD §7.6, §7.8, §7.9, §7.14 and §10.1.
+
+---
+
+## 8. The second batch: the in-depth report and what it uncovered
+
+These commits came later the same day, after we read the examiners' full
+methodology and rewrote the report.
+
+| Commit | What it does | Why |
+|---|---|---|
+| `docs(reports): review Report 4 against the methodology` | Compares the first report with the methodology, line by line | It showed that 1 January asks for the *report*, and the system is defended later, at the oral exam. It also asked for each component "in depth" |
+| `docs(decisions): drop Docker DNS and restarts, correct the contract` | Amends ADR-0021, 0026, 0029 and 0030 | See below |
+| `docs(reports): rewrite Report 4 in depth` | The version to submit | Each component is explained in prose, with the reasons and what happens when it fails |
+| `docs(design): fix what the third review found` | Updates the SDD and the blueprint | So that the corrections get built, not only described |
+| `docs(guides): extend the phase 2 guide to the second batch` | This section, and the index | |
+
+**Why we stopped using two Docker features.** Docker can turn a container's
+name into its address, and can restart a container that crashes. Both are
+convenient. But finding nodes and recovering from failures are exactly what
+we are asked to build, and the methodology says that if the examiners have
+not approved such a feature, the answer is no. So each relay now has fixed
+addresses, written in our own configuration, and nothing restarts a dead
+relay except our script. If they approve, going back is easy.
+
+**What the third review found.** An independent reviewer attacked the new
+report. The main argument held: it could not find a way to lose a `sent`
+message with two failures. These were the serious problems:
+
+| Problem | In plain words | Fix |
+|---|---|---|
+| A long backlog could not be fetched | One network answer holds about 250 messages, but a mailbox may hold 1 000. Someone away for a week might never receive any of them | Answers come in pages of 128 |
+| Fake keys were accepted | Anyone could publish Bob's public identity key together with a made-up second key, and new contacts could then not write to him. **The phase 1 code does this today** | Check the signature that links the two keys |
+| Envelopes of any size were accepted | We tried 900 KB, and **the phase 1 relay stored it** | Accept exactly 4 090 bytes |
+| A test would have failed on a correct system | It counted live copies at a moment when a relay may legitimately have just crashed | Check the confirmations instead |
+| "Both users always see the same order" | Not after a message is lost for good. Running our own ordering code shows it | The contract gets a correction |
+
+**The lesson of this batch:** the first problem broke the basic promise of
+the project, without any failure, and nobody saw it while thinking about
+failures. Try the ordinary case with large numbers too.
+
+**More questions to check yourself:**
+
+1. Why must the client read *all* the pages before deleting anything?
+2. Why is it not enough to check that a bundle's identity key belongs to Bob?
+3. In the proof in Report 4 §5.3, why may a confirmation be old?
