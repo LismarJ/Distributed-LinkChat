@@ -114,6 +114,7 @@ Step-by-step walkthroughs for contributors, including commit series explanations
 
 | Doc | What it covers |
 |---|---|
+| [`guides/2026-12-21-phase-2-design-commit-series.md`](guides/2026-12-21-phase-2-design-commit-series.md) | The phase 2 design series, commit by commit, for someone new to it: the terms explained, how the design was made, what each ADR decides and why, the rank argument, what changed after the council and two reviews, the three phase 1 bugs found, what to do at S0, and questions to check your understanding |
 | [`guides/2026-12-06-project-learning-roadmap.md`](guides/2026-12-06-project-learning-roadmap.md) | A staged path through the whole project, from the brief to the cryptography and the cluster, with a checkpoint question at each stage and the defence readiness test |
 | [`guides/2026-11-25-review-and-durability-fixes.md`](guides/2026-11-25-review-and-durability-fixes.md) | The code review that found three defects in the graded mechanisms, and the fixes |
 | [`guides/2026-11-24-demonstration-runbook.md`](guides/2026-11-24-demonstration-runbook.md) | Pre-flight checklist, the seven scenarios, what to say if a grader asks about a skip, resource targets |
