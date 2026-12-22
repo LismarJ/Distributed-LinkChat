@@ -1,7 +1,8 @@
 # ADR-0021: A static relay roster, resolved by name on every connect
 
-**Status:** proposed · **Date:** 2026-12-21 · **Deciders:** council of 2026-12-21; pending team review (blueprint step S0)
+**Status:** accepted 2026-12-21 · **Date:** 2026-12-21 · **Deciders:** council of 2026-12-21; Jocdan Lismar López Mantecón, for the team
 **Applies to:** phase 2 · **Replaces, for phase 2:** [ADR-0004](0004-discovery-through-ray.md) (discovery through Ray) and [ADR-0012](0012-head-node-policy.md) (the head node) · **Challenges:** ADR-0001's "SWIM-style gossip" membership
+**Amended 2026-12-21, addresses:** the methodology forbids an infrastructure feature that performs a distributed operation unless the examiners approve it, and says that no reply means no. Until they approve Docker's DNS, **each roster entry lists the relay's fixed addresses** (`docker run --ip` on a network with a fixed subnet) and names are not resolved. A relay has one address on each of the two networks used in partition tests; the transport connects to both at once and keeps the first that answers. Everything below about names as *identity* and about placement is unchanged. "Resolved through Docker's DNS" applies only if approval arrives.
 **Inputs:** SDD [§7.2](../reports/Report3-Native-Software-Design-Document.md) · research [§2](../research/08-native-runtime-options.md) · [council Q1](../design/phase-2-council-2026-12-21.md)
 
 ## Context
@@ -88,7 +89,7 @@ removes nodes (§4.8.1).
 - Phase 1's `placement_fingerprint` idea carries over directly.
 
 ### Negative
-- No live joins, and no roster change while mail is in flight. Growing the tier means draining it first, unless the two-roster transition is built (SDD Q12: will the examiners ask for it?).
+- No live joins, and no roster change while mail is in flight. Growing the tier means draining it first, The two-roster transition is designed and deliberately not built. The methodology tests only disclosed scenarios and warns against inventing elements to satisfy one (SDD Q12, closed). It is the prepared answer if the defence asks how to add or remove a relay.
 - The methodology's "discovery" baseline is met by name resolution and probing, not by a gossip protocol. This is to be said at the defence, with the Dynamo citation.
 
 ### Risks

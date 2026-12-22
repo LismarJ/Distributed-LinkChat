@@ -2,7 +2,7 @@
 
 **Status:** accepted · **Date:** 2026-11-12 · **Deciders:** project team
 **Applies to:** phase 1 · **Relates to:** [ADR-0005](0005-three-copies-before-sent.md), [ADR-0011](0011-relays-as-ray-supervised-actors.md)
-**Phase 2 (proposed 2026-12-21):** the deferral of periodic digest comparison is reversed by [ADR-0024](0024-repair-converges-to-the-target-set.md): with partitions, divergence is normal and tombstones must cross. Decision B (no direct client-to-client path) stands.
+**Phase 2 (accepted 2026-12-21):** the deferral of periodic digest comparison is reversed by [ADR-0024](0024-repair-converges-to-the-target-set.md): with partitions, divergence is normal and tombstones must cross. Decision B (no direct client-to-client path) stands.
 
 ## Context
 

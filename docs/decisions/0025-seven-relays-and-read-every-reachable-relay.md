@@ -1,6 +1,6 @@
 # ADR-0025: Seven relays, and readers ask every relay they can reach
 
-**Status:** proposed · **Date:** 2026-12-21 · **Deciders:** pending team review (blueprint step S0)
+**Status:** accepted 2026-12-21 · **Date:** 2026-12-21 · **Deciders:** Jocdan Lismar López Mantecón, for the team
 **Applies to:** phase 2 · **Amends:** [ADR-0005](0005-three-copies-before-sent.md) (five relays; "a reader asks the first three ready relays") · **Corrects:** `core/client/receiver.py:30`
 **Inputs:** SDD [§7.6, §7.9](../reports/Report3-Native-Software-Design-Document.md) · the council (Skeptic, Critic) · the independent architect
 

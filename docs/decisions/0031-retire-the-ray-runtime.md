@@ -1,6 +1,6 @@
 # ADR-0031: Tag the Ray system now, remove it from `main` in S1, measure it from the tag
 
-**Status:** proposed · **Date:** 2026-12-21 (revised the same day after the adversarial review of the plan) · **Deciders:** pending team review (blueprint step S0)
+**Status:** accepted 2026-12-21 · **Date:** 2026-12-21 (revised the same day after the adversarial review of the plan) · **Deciders:** Jocdan Lismar López Mantecón, for the team
 **Applies to:** phase 2 and phase 3 · **Refines:** [ADR-0013](0013-ray-free-core-for-phase-2.md) ("phase 2 adds a second runtime package next to `ray_runtime` and then removes `ray_runtime`")
 **Inputs:** SDD [§3.3, §12.3](../reports/Report3-Native-Software-Design-Document.md) · [`../planning/methodology-compliance.md`](../planning/methodology-compliance.md) §1.3
 

@@ -1,6 +1,6 @@
 # ADR-0030: Amend the behavioural contract for partitions
 
-**Status:** proposed · **Date:** 2026-12-21 · **Deciders:** pending team review (blueprint step S0)
+**Status:** accepted 2026-12-21 · **Date:** 2026-12-21 · **Deciders:** Jocdan Lismar López Mantecón, for the team
 **Applies to:** phase 2 · **Amends:** [`../design/behavioral-contract.md`](../design/behavioral-contract.md) §2, §4, §5, under its own §7 change control
 **Inputs:** SDD [§11](../reports/Report3-Native-Software-Design-Document.md) · [ADR-0020](0020-ap-sloppy-quorum-under-partitions.md)
 
@@ -21,8 +21,9 @@ of whether the change was forced by removing Ray. A change forced that way is
 
 ## Decision
 
-Apply these five changes once this ADR is accepted (blueprint step S0), with a
-dated entry in the contract's §7:
+**Applied to the contract on 2026-12-21**, with a dated entry in its §7. Changes
+1 and 2 are marked there as holding for the native implementation only, since
+the same contract also measures phase 1:
 
 1. **§4, new guarantee 8, partitions.** "During a network partition, a user
    whose client can reach at least three relays can send, and messages reach
@@ -54,6 +55,16 @@ dated entry in the contract's §7:
 
    This correction is not forced by removing Ray. It is a phase 1 inaccuracy,
    like the 2026-11-28 correction of `not_delivered`.
+
+6. **§4 guarantee 4, ordering (a correction, added while writing Report 4).**
+   "Both clients display the same order for the same conversation" is true when
+   both hold the same messages. After a message is permanently lost, the
+   recipient releases what followed it with a gap marker, and may place it
+   differently from the sender. Shown by running `core/client/ordering.py`:
+   with Alice's first message lost, Alice sees `b1 a1 b2 a2 b3` and Bob sees
+   `b1 b2 b3 a2`. Add: "for the messages both clients hold, unless a message
+   was permanently lost, in which case the gap is marked". Not forced by
+   removing Ray.
 
 **Unchanged:** the meaning of `sent`, the four delivery states, every route,
 and the relay view's states (`ready`, `syncing`, `unreachable`).

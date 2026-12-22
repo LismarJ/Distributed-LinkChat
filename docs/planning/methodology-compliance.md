@@ -290,7 +290,7 @@ The methodology freezes the contract once these are answerable.
 
 | Requirement | Status |
 |---|---|
-| GitHub issue with topic, every student's full name **and class group**, and a link to the solution | **Unverified — check this first.** The project counts as submitted only once the issue exists. Nothing in the repository records it |
+| GitHub issue with topic, every student's full name **and class group**, and a link to the solution | **Confirmed by the team on 2026-12-21: the issue exists.** (It was unverified at both audits.) The project counts as submitted only once the issue exists. Nothing in the repository records it |
 | Every member contributes and can defend the whole solution individually | On track: 111 commits across two authors, with a cross-review practice recorded in the work plan |
 | Independent naming and branding; third-party marks preserved as references | **Compliant.** "LinkChat" is ours; Ray, WhatsApp, Signal, Matrix, Session, SimpleX, Briar, Jami and Tox appear only as descriptive citations in the research notes and reports |
 | Local, reproducible execution; public deterministic tests | **Compliant.** `scripts/check.sh`, `scripts/up.sh`, `scripts/scenario.sh all`, CI running the same checks |
@@ -399,7 +399,7 @@ answers three.
 | Does phase 2 keep the two-failure requirement? | **Yes.** "For both oral defenses" — it applies to the native system |
 | Is any element guaranteed not to fail in phase 2? | **No exemption is given.** Phase 1's head exemption does not carry over, and phase 2 has no head by design |
 | Is each delivery a live defence, a submission, or both? | Parts 1 and 2 are **submissions**; part 3 is the **oral defence**, individually, at the official exam timetable |
-| Is the written deliverable expected in Spanish? | **Still open.** The methodology does not say. [ADR-0003](../decisions/0003-english-for-all-documentation.md) records English; the course site is bilingual, which is weak evidence either way. Worth asking alongside the Go question |
+| Is the written deliverable expected in Spanish? | **No, English is accepted** (answered 2026-12-21; [ADR-0003](../decisions/0003-english-for-all-documentation.md)) |
 
 ## 9. Ranked actions
 

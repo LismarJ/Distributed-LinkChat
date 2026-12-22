@@ -1,6 +1,6 @@
 # ADR-0022: Failure detection by all-to-all probing, with local views only
 
-**Status:** proposed · **Date:** 2026-12-21 · **Deciders:** council of 2026-12-21 (unanimous); pending team review (blueprint step S0)
+**Status:** accepted 2026-12-21 · **Date:** 2026-12-21 · **Deciders:** council of 2026-12-21 (unanimous); Jocdan Lismar López Mantecón, for the team
 **Applies to:** phase 2 · **Replaces, for phase 2:** Ray's GCS health check ([ADR-0004](0004-discovery-through-ray.md)) · **Challenges:** "a SWIM-style failure detector" (ADR-0001, phase plan §2, middleware map)
 **Inputs:** SDD [§7.3](../reports/Report3-Native-Software-Design-Document.md) · research [§3](../research/08-native-runtime-options.md) · [council Q2](../design/phase-2-council-2026-12-21.md)
 

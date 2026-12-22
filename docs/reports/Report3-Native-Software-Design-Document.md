@@ -1,9 +1,9 @@
 # Report 3: Software Design Document for the native LinkChat (phase 2)
 
-**Status:** proposed design, pending team review · **Date:** 2026-12-21
+**Status:** accepted design · **Date:** 2026-12-21
 **Phase:** 2, the Ray-free system, due 2027-01-01 · **Weight:** 50% of the mark
 **Audience:** the two developers who build it, and the examiners who grade it.
-**Decisions:** [ADR-0020](../decisions/0020-ap-sloppy-quorum-under-partitions.md) to [ADR-0031](../decisions/0031-retire-the-ray-runtime.md), all *proposed*
+**Decisions:** [ADR-0020](../decisions/0020-ap-sloppy-quorum-under-partitions.md) to [ADR-0031](../decisions/0031-retire-the-ray-runtime.md), all accepted 2026-12-21
 **Execution plan:** [`../planning/phase-2-blueprint.md`](../planning/phase-2-blueprint.md)
 **Submission report:** [Report 4](Report4-Phase-2-Architecture-Report.md) presents this design in the methodology's five-section template ([`../planning/methodology-phase-2-report-template.md`](../planning/methodology-phase-2-report-template.md)), with the seventeen required decisions answered
 **Supporting records:** [`../research/08-native-runtime-options.md`](../research/08-native-runtime-options.md) (option comparisons with verified sources) · [`../design/phase-2-council-2026-12-21.md`](../design/phase-2-council-2026-12-21.md) (the council on the four close decisions)
@@ -356,7 +356,7 @@ The methodology's decision table shape: requirement, what Ray did, the native
 candidates, the one selected, and its trade-off. The full comparison of each
 row, with sources, is in the ADR and in
 [`../research/08-native-runtime-options.md`](../research/08-native-runtime-options.md).
-Every one is **proposed** until the team accepts it (blueprint step S0).
+All were accepted on 2026-12-21.
 
 | ADR | Requirement | Ray, phase 1 | Native candidates | Selected | Trade-off accepted |
 |---|---|---|---|---|---|
@@ -439,6 +439,11 @@ The roster is `LINKCHAT_RELAYS`, a comma-separated list of relay names, given
 to every relay and every client. The default is the seven container names
 `linkchat-relay-0` to `linkchat-relay-6`, all on port 7400.
 
+- **Amended 2026-12-21: fixed addresses until Docker's DNS is approved.** See
+  the amendment in [ADR-0021](../decisions/0021-static-relay-roster.md). For
+  the same reason the restart policy of §7.1 is not used
+  ([ADR-0026](../decisions/0026-no-relay-supervisor-boot-epochs.md)). The next
+  point applies only if approval arrives.
 - **Names, never addresses.** A name is resolved through Docker's DNS at
   every connection attempt. A container that was restarted, or reconnected to
   a network, may have a new IP. A cached address would silently point at the
@@ -1059,11 +1064,14 @@ blueprint (S1, S3, S4), not offered as a candidate.
      never acknowledges, makes the client spin: fetches without pause, for up
      to the TTL.
    - **Fix:**
-     - `wait` takes a digest of the ids the client last fetched from that relay.
-     - It returns at once only if the relay now holds something else;
-       otherwise it parks until a new store arrives or the timeout.
-     - The receiver also backs off (1 s, doubling to 25 s) after a round that
-       committed nothing new.
+     - `wait` takes a digest of the ids the client expects that relay to
+       still hold: those it returned, minus those just acknowledged.
+     - It returns at once only if the relay holds something else; otherwise
+       it parks until a new store or push arrives, or the timeout.
+     - The receiver also backs off (1 s, doubling to 25 s) when a `wait`
+       reports new mail and the next round commits nothing. A `wait` that
+       simply times out must not trigger it, or an idle mailbox would delay
+       its next message by up to 25 s.
      - This is a port change: `wait_for_mail` gains a `known` argument (§8.1).
 4. **Relays learn who talks to whom at acknowledgement time.**
    - The defect today: the ack credential carries the sender's user id in the
@@ -1077,6 +1085,35 @@ blueprint (S1, S3, S4), not offered as a candidate.
      reports. Hiding the parties would need secret-derived mailbox ids plus an
      ack credential that does not name the sender. That is designed in §7.12
      and not scheduled.
+
+**Added by the third review, 2026-12-21** (of the in-depth report). Items 6
+and 7 were reproduced by running the phase 1 code.
+
+5. **Every operation that returns records must be paged.**
+   - The defect was in this design: a response is one frame of at most 1 MiB,
+     about 250 envelopes, but a mailbox may hold 1 000. Only `pull` had a
+     cursor, so a longer backlog could never be fetched and would have expired
+     as `sent`, with no failure at all.
+   - **Fix:** `fetch` and `fetch_ids` return at most `CHUNK_RECORDS` (128)
+     records in id order, plus the last id as a cursor. The client reads every
+     page before it acknowledges. It must not fetch 128 and acknowledge to
+     make room: 128 unreadable envelopes would then block the rest.
+6. **Relays must check the envelope's size.** Phase 1's store accepts any
+   size (900 KB was stored), so the quota did not bound memory. The check of
+   item 1 becomes "exactly 4 090 bytes, and the id is their hash".
+7. **Relays and clients must verify the prekey signature in a bundle.**
+   - The defect today: `check_published_bundle` checks only that the identity
+     key hashes to the user id. That key is public, so anyone can publish it
+     with a made-up prekey, and the relay accepts it. A sender who picks that
+     bundle cannot start a session (`KeyAgreementException`, which the API does
+     not map), so the user is unreachable to new contacts. Nothing is exposed.
+   - **Fix:** `decode_bundle` also verifies the signature. The reader skips a
+     bundle that fails and tries the next relay's.
+8. **Bundles, connections and waits must be capped.** At most 10 000 bundles
+   and 1 500 connections per relay. A `wait` over its limit is refused, not
+   queued, or queued waits would use up the connections. A connection that
+   sends no complete request within 5 s is closed. An outsider can still use
+   up a whole relay's quota with invented mailboxes: a stated limit.
 
 ### 7.15 Configuration and parameters
 
@@ -1145,7 +1182,7 @@ never a partial message. msgpack is used with `raw=False` and
 | Op | Caller | Body → result | Errors |
 |---|---|---|---|
 | `store` | client | record → `stored` / `already_present` / `tombstoned` (all three are a confirmation) | `full`, `bad_request` (also when `expires_at` is beyond now + TTL + grace) |
-| `fetch` | client | mailbox → records | `syncing` |
+| `fetch` | client | mailbox, cursor → at most 128 records, next cursor | `syncing` |
 | `ack` | client | mailbox, credential, ids → removed count | `credential` |
 | `wait` | client | mailbox, timeout_s → bool | `syncing` |
 | `publish_prekeys` | client | user, bundle → ok | `bundle` |
@@ -1155,7 +1192,7 @@ never a partial message. msgpack is used with `raw=False` and
 | `pull` | relay | for_relay, cursor → records, tombstones, bundles, next cursor | `roster_mismatch` |
 | `digest` | relay | {mailbox: hash}, {user: hash} → differing pairs | `roster_mismatch` |
 | `push` | relay | records, tombstones, bundles → per-record outcomes | `roster_mismatch` |
-| `fetch_ids` | relay | mailbox, ids → records | `roster_mismatch` |
+| `fetch_ids` | relay | mailbox, ids (at most 128) → records | `roster_mismatch` |
 
 There is **no administrative operation**. The transport's fault table
 ([ADR-0029](../decisions/0029-fault-injection-transport-and-docker-networks.md))
@@ -1364,7 +1401,7 @@ the ADR (blueprint step S0).
 |---|---|---|---|
 | Unit | Pure functions: `target_set`, digests, the drop rule, the frame codec, hysteresis, the roster fingerprint | ms | S1, S2a, S3, S5 |
 | Fake transport | The core over `tests/fakes/transport.py`, extended with a **per-link reachability matrix** (partitions, asymmetric links), epochs and restarts. Its fault controller is per relay today, so it cannot express a partition yet | ms | S1, S5 |
-| Seeded fuzz | Thousands of sends with random pairs of failures, random partitions and heals. Checks that every `sent` message is delivered exactly once after the final heal, and that no relay drops below three copies by its own action | seconds | S5 |
+| Seeded fuzz | Thousands of sends with random pairs of failures, random partitions and heals. Checks that every `sent` message is delivered exactly once after the final heal, and that every drop followed confirmations from three higher-ranked relays. (Counting live copies at the moment of a drop would fail on a correct system: a target may crash after confirming) | seconds | S5 |
 | Native in-process | Real sockets on localhost (`name=host:port` roster entries), plus TLS once S2b lands: seven relays in one test process with the transport's fault table | seconds | S3, S4 |
 | Containers | `scripts/native/scenario.sh` against real containers, with `docker kill`, process kills and Docker-network partitions | minutes | S6, S7 |
 
@@ -1461,9 +1498,9 @@ measured.
 
 | Risk | Likelihood | Effect | Mitigation | Early signal |
 |---|---|---|---|---|
-| F18 (churn) is graded in phase 3, and new relay identities are unsupported without X1 | Medium | Part of the 35% campaign is weak | `churn-same-names` always; X1 as the first use of Dev A's spare time, decided at S0 | — |
+| F18 (churn) is graded in phase 3, and new relay identities are unsupported without X1 | Low (revised 2026-12-21): the campaign uses only disclosed scenarios, and the methodology warns against inventing elements to satisfy one | An examiner asks how to add a relay | `churn-same-names` covers the churn our design has; X1 is designed (§7.2) and explained in the defence, not built | — |
 | An outsider blocks a mailbox by filling it (P25) | Low in a demo; real in a deployment | Availability, not loss | X3 (recipient deletes junk), and the limit stated; secret-derived mailbox ids named as the fix | — |
-| Eleven days are not enough | Medium: about 10.5 person-days of work against about 11 available each, with every day from 22 December to 1 January worked, and the slack placed inside S3 and S5 | Phase 2 incomplete | A strict cut order (blueprint §5), with TLS first; three decision points (end of 23, 27 and 29 December); 1 January as the buffer | S2a not merged by the end of 23 Dec; S3 not merged by the end of 26 Dec |
+| The build is not finished in time | Low to medium (revised 2026-12-21): the report is due on 1 January, but the system is defended on 1 February | A weak campaign or defence, which are 35% of the mark | December dates kept as targets; feature freeze on 17 January; the last two weeks for the campaign and rehearsals (blueprint §4) | S5 not merged by 10 January |
 | Anti-entropy has a subtle durability bug | Medium | Graded guarantee false | Pure functions, a seeded fuzz with a planted bug, a dedicated reviewer | Fuzz fails |
 | Docker Desktop port publishing breaks when a client container changes networks | Unknown | The partition demo loses a client UI | Check on S6's first day; fallback: partition clients with the transport table | Spike result |
 | False suspicion under laptop load | Medium | Data movement, slower sends | Hysteresis; no blocking work on the loop; tune in S7 | `probe.unreachable` with no kill |
@@ -1546,15 +1583,15 @@ blocks a step, which is named.
 |---|---|---|---|---|
 | Q1 | ~~Two or three team members, and availability?~~ **Answered 2026-12-21:** two people, every day | — | — | Closed |
 | Q2 | ~~The headings of the five-section architecture report~~ **Answered 2026-12-21:** [`../planning/methodology-phase-2-report-template.md`](../planning/methodology-phase-2-report-template.md); the report is [Report 4](Report4-Phase-2-Architecture-Report.md) | — | — | Closed |
-| Q3 | Due at the start or the end of 1 January? **Answered: the end.** Submitted again as a GitHub issue? Still open | S8's last task | Team / examiners | 31 Dec |
+| Q3 | Deadlines **answered**: the report by the end of 1 January 2027, the first oral defence on 1 February 2027. Is part 2 submitted again through a GitHub issue? Still open | S8's last task | Team / examiners | 31 Dec |
 | Q4 | Are Docker's restart policy and DNS acceptable as infrastructure? | Nothing (§7.1); the wording of the defence | Examiners | Before the defence |
-| Q5 | Spanish or English deliverable | S8 | Examiners | Open since 2026-11-10 |
+| Q5 | ~~Spanish or English deliverable~~ **Answered 2026-12-21: English is accepted** | — | — | Closed |
 | Q6 | Must relays be treated as mutually distrusting? | Whether signed tombstones become required | Examiners | Before the defence |
 | Q7 | Does a container keep its published port after `docker network disconnect` from the network the port was published on and a connect to another? | The partition demo with a client UI on each side | Dev B, S6 day 1 | 27 Dec |
 | Q8 | If prekey rotation is ever added, what carries the version? | Nothing in phase 2 | — | Later |
 | Q9 | Real memory per relay without Ray | Relay count (A9) | S4 measurement | 26 Dec |
 | Q10 | ~~Which commit is the phase 1 submission?~~ **Decided 2026-12-21: `3887ae9`**, the last commit on `main` on 1 December. Later commits change only docs. Tagged at S0 | — | — | Closed |
-| Q12 | Will the examiners change the relay set during the defence (add or remove a relay with mail in flight)? F18 suggests the campaign will | If yes, X1 must be built | Examiners | Before the defence |
+| Q12 | ~~Will the examiners change the relay set during the defence?~~ **Answered by the methodology (2026-12-21).** Evaluation "may choose a disclosed scenario with different safe parameter values or workload data, but should not depend on a secret category of failure you had no opportunity to investigate". Projects should "not invent architectural elements merely to satisfy a predefined scenario". Our design discloses a static roster, and churn under the same names. Adding a relay is a likely "compare an alternative architecture" question, answered by the designed transition (§7.2), not by building it | X1 stays designed, not built | — | Closed |
 | Q13 | Which of the candidate additions X1 (two-roster transition), X2 (signed tombstones) and X3 (recipient deletes junk) are built? | Blueprint §5a; whether F18 with new identities and the member-relay deletion limit stay as stated limits | Team | S0, 22 Dec |
 | Q11 | Which WSL2 kernel do the team's machines run? 5.15 has no netem; 6.x has it as a module | Nothing now (netem is not used); relevant only if real kernel-level delay is wanted for phase 3 | Team | Phase 3 |
 

@@ -1,6 +1,7 @@
 # ADR-0003 — English for all documentation and the defense
 
 **Status:** accepted · **Date:** 2026-11-10 · **Deciders:** project team
+**Confirmed 2026-12-21:** the examiners accept the written report in English, so no translation is needed.
 
 ## Context
 
