@@ -10,7 +10,7 @@ The examiners have split the project into three graded phases (15% / 50% / 35%);
 
 | | Phase 1 — 15% | Phase 2 — 50% | Phase 3 — 35% |
 |---|---|---|---|
-| Date | **2026-12-01** (submission) | **2027-01-01** (architecture report) | Final examination (oral, individual) |
+| Date | **2026-12-01** (submission) | **2027-01-01** (architecture report) | First oral defence **2027-02-01** (individual) |
 | Platform | Ray and Python; use what Ray offers, do not reimplement it | No Ray; everything ours. **Python**, with the examiners' permission ([ADR-0019](decisions/0019-python-for-every-phase.md)) | Both, compared |
 | Must survive | Any two elements failing at once (the head node is never killed) | Any two, with no exempt component, and network partitions as well | Demonstrated under a fault campaign |
 
@@ -50,7 +50,8 @@ required decisions answered and the decision table. Twelve ADRs, 0020 to 0031,
 record the decisions. Three of the designer's first positions were reversed by
 a council, recorded in
 [`design/phase-2-council-2026-12-21.md`](design/phase-2-council-2026-12-21.md).
-No phase 2 code exists yet, and eleven days remain.
+No phase 2 code exists yet. The report is due on 1 January, and the system is
+defended on 1 February 2027.
 
 **Where to start reading (phase 1):** [`planning/phase-1-work-plan.md`](planning/phase-1-work-plan.md) for what to do next, [`design/ray-architecture.md`](design/ray-architecture.md) for the phase 1 design, [`design/fault-tolerance.md`](design/fault-tolerance.md) for failures, edge cases and tradeoffs, [`planning/phase-plan.md`](planning/phase-plan.md) for how the three phases relate, and [`design/behavioral-contract.md`](design/behavioral-contract.md) for the frozen contract both implementations are measured against.
 
@@ -115,7 +116,7 @@ Step-by-step walkthroughs for contributors, including commit series explanations
 
 | Doc | What it covers |
 |---|---|
-| [`guides/2026-12-21-phase-2-design-commit-series.md`](guides/2026-12-21-phase-2-design-commit-series.md) | The phase 2 design series, commit by commit, for someone new to it: the terms explained, how the design was made, what each ADR decides and why, the rank argument, what changed after the council and two reviews, the three phase 1 bugs found, what to do at S0, and questions to check your understanding |
+| [`guides/2026-12-21-phase-2-documents-guide.md`](guides/2026-12-21-phase-2-documents-guide.md) | **Start here for phase 2.** What to read and in what order, the system in one page, the vocabulary, the twelve decisions in one line each, what happens to the phase 1 code, its five known bugs, how the work is divided, and what to decide before coding |
 | [`guides/2026-12-06-project-learning-roadmap.md`](guides/2026-12-06-project-learning-roadmap.md) | A staged path through the whole project, from the brief to the cryptography and the cluster, with a checkpoint question at each stage and the defence readiness test |
 | [`guides/2026-11-25-review-and-durability-fixes.md`](guides/2026-11-25-review-and-durability-fixes.md) | The code review that found three defects in the graded mechanisms, and the fixes |
 | [`guides/2026-11-24-demonstration-runbook.md`](guides/2026-11-24-demonstration-runbook.md) | Pre-flight checklist, the seven scenarios, what to say if a grader asks about a skip, resource targets |
