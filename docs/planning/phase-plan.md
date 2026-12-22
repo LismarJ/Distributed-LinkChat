@@ -108,6 +108,8 @@ Settled on 2026-11-12 by [ADR-0014](../decisions/0014-phase-1-scope-cuts.md). Th
 
 ## 5. Phase 2 outline
 
+> **Superseded 2026-12-21** by [`phase-2-blueprint.md`](phase-2-blueprint.md), which executes the phase 2 SDD ([`../reports/Report3-Native-Software-Design-Document.md`](../reports/Report3-Native-Software-Design-Document.md)). The windows below were not used: no phase 2 work happened before 2026-12-21. They are kept as the record of the original plan.
+
 | Dates | Goal |
 |---|---|
 | Dec 2 to 6 | Phase 2 design document: replication rule under partitions, membership, failure detection, transport, message types. Decisions recorded as ADRs |
