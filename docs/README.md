@@ -1,6 +1,6 @@
 # Distributed-LinkChat — Documentation
 
-Project: **P08 · Mensajería segura descentralizada** — Sistemas Distribuidos 2026, Universidad de La Habana, Facultad de Matemática y Computación. Brief: [`../Orinetacion.pdf`](../Orinetacion.pdf).
+Project: **P08 · Mensajería segura descentralizada** — Sistemas Distribuidos 2026, Universidad de La Habana, Facultad de Matemática y Computación. Brief: [`Orientacion.pdf`](Orientacion.pdf).
 
 Every conclusion, insight and decision in this project is written down here rather than left in conversation.
 
@@ -92,9 +92,7 @@ Step-by-step walkthroughs for contributors, including commit series explanations
 
 | Doc | What it covers |
 |---|---|
-| [`guides/2026-11-28-submission-audit-commit-series.md`](guides/2026-11-28-submission-audit-commit-series.md) | The six commits of the phase 1 submission audit: every phase 1 ADR settled (0006, 0008 and 0019 written), the `not_delivered` and cluster-authentication corrections, the runtime diagram, Report 2 brought to the submission, and the first committed container run |
-| [`guides/2026-11-27-methodology-compliance-commit-series.md`](guides/2026-11-27-methodology-compliance-commit-series.md) | The seven commits that added all five required phase 1 artifacts, the AI-use disclosure, and the revised three-phase plan — with per-commit rationale written for a first-time reader |
-| [`guides/2026-11-25-commit-series-walkthrough.md`](guides/2026-11-25-commit-series-walkthrough.md) | The six commits that added the React UI, signed acks, frontend improvements and bug fixes — same format |
+| [`guides/2026-12-06-project-learning-roadmap.md`](guides/2026-12-06-project-learning-roadmap.md) | A staged path through the whole project, from the brief to the cryptography and the cluster, with a checkpoint question at each stage and the defence readiness test |
 | [`guides/2026-11-25-review-and-durability-fixes.md`](guides/2026-11-25-review-and-durability-fixes.md) | The code review that found three defects in the graded mechanisms, and the fixes |
 | [`guides/2026-11-24-demonstration-runbook.md`](guides/2026-11-24-demonstration-runbook.md) | Pre-flight checklist, the seven scenarios, what to say if a grader asks about a skip, resource targets |
 
@@ -124,11 +122,7 @@ ADRs live in [`decisions/`](decisions/), numbered, in the form *context → opti
 | [0018](decisions/0018-signed-acknowledgements.md) | Only a mailbox's recipient may acknowledge it: acks carry an Ed25519 signature; reads stay open | Accepted |
 | [0019](decisions/0019-python-for-every-phase.md) | Python for every phase, with the examiners' permission, instead of the methodology's default of Go | Accepted (examiners) |
 
-No number is pending. 0006 and 0008 were reserved early and written on 2026-11-28 to record what had been built.
 
-## Specs
-
-The agreed design document and the interface specification go in [`superpowers/specs/`](superpowers/specs/).
 
 ---
 
