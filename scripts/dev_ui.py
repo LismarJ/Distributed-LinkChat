@@ -2,11 +2,12 @@
 
     python scripts/dev_ui.py [--clients alice,bob,carol] [--port 8000]
                              [--data-dir DIR] [--ttl SECONDS] [--hold SECONDS]
-                             [--verbose]
+                             [--friends] [--verbose]
 
 Each client is the real `create_app` over a real `ChatClient`, on port 8000,
 8001, ... (from `--port`) in the order given, all on one in-process
-`FakeCluster`, all already contacts of each other. Open the built UI at
+`FakeCluster`. Like real users they start with no contacts: exchange invites in
+the UI, or pass `--friends` to have everyone know everyone. Open the built UI at
 http://localhost:800N, or point a Vite dev server at one:
 
     cd frontend && LINKCHAT_API_PORT=8001 npm run dev
@@ -247,7 +248,13 @@ class ShortTracebacks(logging.Formatter):
 
 
 async def serve(
-    names: list[str], data_dir: Path, *, port: int, ttl_s: float, hold_s: float
+    names: list[str],
+    data_dir: Path,
+    *,
+    port: int,
+    ttl_s: float,
+    hold_s: float,
+    friends: bool,
 ) -> None:
     dev = DevCluster()
     clients = {
@@ -261,10 +268,11 @@ async def serve(
         )
         for name in names
     }
-    for client in clients.values():
-        for other in clients.values():
-            if other is not client:
-                client.add_contact(other.me)
+    if friends:  # a shortcut for testing; real users exchange invites
+        for client in clients.values():
+            for other in clients.values():
+                if other is not client:
+                    client.add_contact(other.me)
 
     servers = [
         QuietServer(
@@ -325,6 +333,11 @@ def main() -> None:
         help="seconds a message waits for a missing earlier one before showing",
     )
     parser.add_argument(
+        "--friends",
+        action="store_true",
+        help="start every client with all the others as contacts (default: none)",
+    )
+    parser.add_argument(
         "--verbose", action="store_true", help="warnings too, with full tracebacks"
     )
     args = parser.parse_args()
@@ -342,7 +355,14 @@ def main() -> None:
 
     def run(data_dir: Path) -> None:
         asyncio.run(
-            serve(names, data_dir, port=args.port, ttl_s=args.ttl, hold_s=args.hold)
+            serve(
+                names,
+                data_dir,
+                port=args.port,
+                ttl_s=args.ttl,
+                hold_s=args.hold,
+                friends=args.friends,
+            )
         )
 
     if args.data_dir is not None:

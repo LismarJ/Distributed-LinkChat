@@ -1,6 +1,6 @@
 import { type FormEvent, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { Conversation as ConversationData, Message, MessageState } from "../api";
-import { displayName } from "../storage";
+import { shortCode } from "../invite";
 import { AvatarPicker } from "./Avatar";
 import { Composer } from "./Composer";
 
@@ -43,6 +43,7 @@ function dayLabel(when: Date): string {
 
 interface Props {
   peer: string;
+  peerName: string;
   conversation: ConversationData | null;
   names: Record<string, string>;
   photos: Record<string, string>;
@@ -53,7 +54,7 @@ interface Props {
 }
 
 export function Conversation(props: Props) {
-  const { peer, conversation, names, photos, onPhoto, onRename, onSent, onBack } = props;
+  const { peer, peerName, conversation, names, photos, onPhoto, onRename, onSent, onBack } = props;
   const messages = conversation?.peer === peer ? conversation.messages : null;
   const listRef = useRef<HTMLOListElement>(null);
   const stuckToBottom = useRef(true);
@@ -83,11 +84,11 @@ export function Conversation(props: Props) {
           userId={peer}
           name={names[peer]}
           photo={photos[peer]}
-          whose={`${displayName(peer, names)}'s photo`}
+          whose={`${peerName}'s photo`}
           onPhoto={(p) => onPhoto(peer, p)}
           size="lg"
         />
-        <Title peer={peer} names={names} onRename={onRename} />
+        <Title peer={peer} peerName={peerName} names={names} onRename={onRename} />
       </div>
       <ol
         className="messages"
@@ -149,9 +150,16 @@ function MessageItem({ message: m, day }: { message: Message; day: string | null
   );
 }
 
-function Title({ peer, names, onRename }: Pick<Props, "peer" | "names" | "onRename">) {
+function Title({
+  peer,
+  peerName,
+  names,
+  onRename,
+}: Pick<Props, "peer" | "peerName" | "names" | "onRename">) {
   const id = useId();
+  const infoId = useId();
   const [editing, setEditing] = useState(false);
+  const [showInfo, setShowInfo] = useState(false);
   const [draft, setDraft] = useState("");
 
   const start = () => {
@@ -183,13 +191,32 @@ function Title({ peer, names, onRename }: Pick<Props, "peer" | "names" | "onRena
         </form>
       ) : (
         <>
-          <h2 id="conversation-title">{displayName(peer, names)}</h2>
+          <h2 id="conversation-title">{peerName}</h2>
+          {!names[peer] && <span className="code-chip">{shortCode(peer)}</span>}
           <button type="button" className="link-button" onClick={start}>
             Rename
           </button>
+          <button
+            type="button"
+            className="link-button"
+            aria-expanded={showInfo}
+            aria-controls={infoId}
+            onClick={() => setShowInfo((open) => !open)}
+          >
+            {showInfo ? "Hide info" : "Info"}
+          </button>
         </>
       )}
-      <code className="user-id small">{peer}</code>
+      {showInfo && !editing && (
+        <div className="contact-info" id={infoId}>
+          <p>Their invite code:</p>
+          <code className="user-id">{peer}</code>
+          <p className="muted small">
+            To be sure who you are talking to, check that it matches the code they see
+            under “Show invite”, for example by reading the first few characters aloud.
+          </p>
+        </div>
+      )}
     </div>
   );
 }

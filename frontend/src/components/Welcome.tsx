@@ -11,13 +11,13 @@ export function Welcome({ hasContacts }: { hasContacts: boolean }) {
         </h2>
         <p className="muted">
           Nobody finds you here by chance: there is no user directory. Only people who
-          have your ID can write to you, and you can only write to people who gave you
-          theirs.
+          have your invite can write to you, and you can only write to people who gave
+          you theirs.
         </p>
         <ol className="steps">
           <li>
             <span>
-              <strong>Copy your ID</strong> with “Copy my ID”.
+              <strong>Set your name</strong> and press “Copy invite”.
             </span>
           </li>
           <li>

@@ -1,21 +1,34 @@
 import { type ChangeEvent, useId, useState } from "react";
 import { shrinkPhoto } from "../storage";
 
-/** Two hues from the UserId: the same person always gets the same colours. */
-function hues(userId: string): [number, number] {
-  const a = parseInt(userId.slice(0, 4), 16) || 0;
-  const b = parseInt(userId.slice(4, 8), 16) || 0;
-  const first = a % 360;
-  return [first, (first + 30 + (b % 60)) % 360];
+/**
+ * Eight tones of one lightness and saturation, so they sit together, with hues
+ * far enough apart to tell people apart. White initials reach 4.5:1 on each.
+ * Chosen from the code, so a person keeps their colour everywhere.
+ */
+const AVATAR_COLOURS = [
+  "#0f766e", // teal
+  "#0369a1", // sky
+  "#047857", // emerald
+  "#b45309", // amber
+  "#be123c", // rose
+  "#6d28d9", // violet
+  "#a21caf", // fuchsia
+  "#4338ca", // indigo
+] as const;
+
+function colourOf(userId: string): string {
+  const byte = parseInt(userId.slice(4, 6), 16) || 0;
+  return AVATAR_COLOURS[byte % AVATAR_COLOURS.length];
 }
 
-function initials(userId: string, name?: string): string {
+function initials(name?: string): string {
   if (name) {
     const words = name.trim().split(/\s+/).filter(Boolean);
     const letters = words.slice(0, 2).map((w) => [...w][0] ?? "");
     if (letters.join("")) return letters.join("").toUpperCase();
   }
-  return userId.slice(0, 2).toUpperCase();
+  return "?";
 }
 
 interface AvatarProps {
@@ -23,22 +36,19 @@ interface AvatarProps {
   name?: string;
   photo?: string;
   size?: "sm" | "md" | "lg";
+  /** This user's own avatar: the brand gradient instead of a contact colour. */
+  self?: boolean;
 }
 
 /** Decorative: the name is always written next to it. */
-export function Avatar({ userId, name, photo, size = "md" }: AvatarProps) {
-  const [h1, h2] = hues(userId);
+export function Avatar({ userId, name, photo, size = "md", self = false }: AvatarProps) {
   return (
     <span
-      className={`avatar avatar-${size}`}
+      className={`avatar avatar-${size}${self ? " avatar-self" : ""}`}
       aria-hidden="true"
-      style={{
-        backgroundImage: photo
-          ? undefined
-          : `linear-gradient(135deg, hsl(${h1} 62% 40%), hsl(${h2} 68% 32%))`,
-      }}
+      style={photo || self ? undefined : { backgroundColor: colourOf(userId) }}
     >
-      {photo ? <img src={photo} alt="" /> : initials(userId, name)}
+      {photo ? <img src={photo} alt="" /> : initials(name)}
     </span>
   );
 }
