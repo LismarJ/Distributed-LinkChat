@@ -34,7 +34,7 @@ The service has clients at two levels.
 
 ### 1.2 What users can do
 
-These operations are unchanged from part 1. They are the behavioural contract that both implementations are measured against ([part 1 text](../design/behavioral-contract.md)). Part 2 needs six amendments to it, such as adding partitions, listed in [ADR-0030](../decisions/0030-behavioral-contract-amendment-for-partitions.md). This section already includes them.
+These operations are unchanged from part 1. They are the behavioural contract that both implementations are measured against ([full text](../design/behavioral-contract.md)). Part 2 made six amendments to it, such as adding partitions. The contract lists them with their reasons.
 
 | Operation | Route | On success | When it cannot be done |
 |---|---|---|---|

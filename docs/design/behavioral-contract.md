@@ -1,6 +1,6 @@
 # The behavioural contract
 
-**Status:** frozen for phase 1 · **Date:** 2026-11-26
+**Status:** frozen at the phase 1 exit gate, 2026-11-26 · **Amended:** 2026-11-28 and 2026-12-21 (§7)
 **Required by:** the examiners' methodology, *Required Phase 1 artifacts* item 3
 **Frozen at:** the phase 1 exit gate. Changes after that need an explicit justification, recorded here and in an ADR.
 
@@ -72,9 +72,10 @@ the cluster is damaged is useless at exactly the moment it is needed.
 `409` and `503` both mean "cannot send yet", and a user would reasonably
 confuse them, so the API does not:
 
-- **`409`** — no relay has this contact's prekey bundle. The contact has
-  never been online, so no session can be started. Waiting will not help
-  until they run their client once.
+- **`409`** — no relay this client can reach has the contact's prekey bundle,
+  so no session can be started. Usually the contact has never been online, and
+  waiting will not help until they run their client once. During a partition
+  their keys may instead be on the other side, and arrive when it heals.
 - **`503`** — no relay *answered*. The keys may well exist. This is
   transient; retrying shortly is the correct response.
 
@@ -110,15 +111,19 @@ These are the statements the system is willing to defend.
 2. **Any two simultaneous failures.** Once a message reads `sent`, no two
    relays or relay nodes failing at the same instant can lose it. Two
    *logical processes*, two *whole nodes*, or one of each.
+   *In the native implementation no component is exempt. In phase 1 the
+   examiners exempted Ray's head node.*
 3. **Exactly once, in both histories.** No message is ever shown twice, under
    any retry, duplicate delivery, relay restart, or total relay wipe. An
    envelope's identity is the hash of its ciphertext, the relay store is
    idempotent on it, and each client keeps a persistent seen-set.
-4. **A consistent order.** Both clients display the same order for the same
-   conversation, including for messages sent concurrently. Order comes from a
+4. **A consistent order.** Both clients display the messages they both hold in
+   the same order, including messages sent concurrently. Order comes from a
    two-element vector clock plus a predecessor reference, never from a
-   timestamp.
-5. **Relays learn nothing.** A relay holds fixed-size (4090-byte) ciphertext
+   timestamp. The exception is a permanently lost message: what follows it is
+   shown with a gap marker, and may then be placed differently on the two
+   sides.
+5. **Relays learn nothing of the content.** A relay holds fixed-size (4090-byte) ciphertext
    under an opaque mailbox id, in memory, and has **no operation to ask for
    history**. It cannot read a message because it never holds a key, and it
    cannot serve an old one because nothing can request one.
@@ -129,6 +134,12 @@ These are the statements the system is willing to defend.
 7. **The history is the clients'.** Every relay can be wiped, simultaneously,
    and both participants still hold their full conversation. The relay tier is
    a transport, never a store of record.
+8. **Partitions** *(native implementation only)*. During a network partition, a
+   user whose client can reach at least three relays can send, and messages
+   reach `sent`. A recipient on the same side receives them normally; a
+   recipient on the other side receives them after the partition heals, within
+   the TTL. Neither the partition nor its healing loses or duplicates a
+   message.
 
 ## 5. What is deliberately not promised
 
@@ -139,8 +150,10 @@ Stated plainly, because a contract without limits is marketing.
 | Delivery beyond the TTL | "Do not become an archive" and "deliver to the offline" collide. We pick a TTL of seven days ([ADR-0006](../decisions/0006-message-ttl-and-expiry.md)); past it the relays drop the message |
 | Telling the sender that a `sent` message expired uncollected | Needs a delivery receipt from the recipient, and receipts are out of phase 1. Such a message stays `sent` on the sender's side. `not_delivered` means only that the message never reached three relays |
 | Durability against total power loss | `sent` means three relays hold it **in memory**. That survives two failures, which is the requirement; it does not survive losing every relay at once before collection. The clients' own history *is* on disk (WAL, `synchronous=FULL`) |
-| Confidentiality of *traffic patterns* | A relay sees that one mailbox receives mail repeatedly, and can link a pair over time. It cannot tell who they are |
-| Partition tolerance | Not required in phase 1 and not claimed. A silent relay is treated as dead. **Phase 2 requires it** and the replication rule is redesigned there |
+| Hiding *traffic patterns*, or who talks to whom, from relays | A relay that receives an acknowledgement learns both user ids of that mailbox, and can link the pair's traffic over time. The first messages of a conversation also carry the sender's public key. It cannot read any message |
+| Partition tolerance in phase 1 | Not required there: a silent relay is treated as dead. The native implementation provides guarantee 8 |
+| `sent` on a side of a partition with fewer than three reachable relays | Messages stay `pending`, and may still be delivered to a recipient on that side |
+| Delivery across a partition while it lasts | It happens after the heal |
 | A direct client-to-client path | Every message goes through relays, without exception ([ADR-0014](../decisions/0014-phase-1-scope-cuts.md)). A property, not an omission |
 | Read receipts, streaming, multi-device | Out of phase 1 scope |
 
@@ -186,3 +199,20 @@ implemented. The document described it wrongly, and §5 now states the limit.
 No guarantee in §4 changes, so no new ADR is needed beyond
 [ADR-0006](../decisions/0006-message-ttl-and-expiry.md), which records the TTL
 rule.
+
+**2026-12-21 — six changes for phase 2.** Decided in
+[ADR-0030](../decisions/0030-behavioral-contract-amendment-for-partitions.md).
+
+| Change | Where | Why |
+|---|---|---|
+| Guarantee 8, partitions | §4 | Required in phase 2 |
+| No component exempt from the two-failure guarantee | §4, guarantee 2 | Required in phase 2 |
+| Partition limits | §5 | Follow from guarantee 8 |
+| `409` means no *reachable* relay has the keys | §2 | True under partitions |
+| Relays do learn who talks to whom | §4 guarantee 5, §5 | Correction: false since [ADR-0018](../decisions/0018-signed-acknowledgements.md) |
+| The same order holds unless a message is permanently lost | §4, guarantee 4 | Correction: shown by running `core/client/ordering.py` |
+
+**None was forced by the Ray removal.** The first four come from the partition
+and failure requirements that phase 2 adds, and the last two correct claims
+that were already wrong in phase 1. Section 6's prediction, that removing Ray
+would need no change here, held.
