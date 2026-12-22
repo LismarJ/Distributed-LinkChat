@@ -1,6 +1,6 @@
 # ADR-0020: Under partitions, stay available: three distinct relays, sloppy quorum, merge by union
 
-**Status:** proposed · **Date:** 2026-12-21 · **Deciders:** pending team review (blueprint step S0)
+**Status:** accepted 2026-12-21 · **Date:** 2026-12-21 · **Deciders:** Jocdan Lismar López Mantecón, for the team
 **Applies to:** phase 2 · **Supersedes, for phase 2:** [ADR-0005](0005-three-copies-before-sent.md) (whose rule survives; its "not partition-safe" caveat is what this ADR answers)
 **Inputs:** SDD [§7.5, §7.9, §10](../reports/Report3-Native-Software-Design-Document.md) · research [§1](../research/08-native-runtime-options.md)
 

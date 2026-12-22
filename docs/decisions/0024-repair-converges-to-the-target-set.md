@@ -1,6 +1,6 @@
 # ADR-0024: Repair converges every record onto its target set; a copy is dropped only after three confirmations
 
-**Status:** proposed · **Date:** 2026-12-21 · **Deciders:** pending team review (blueprint step S0)
+**Status:** accepted 2026-12-21 · **Date:** 2026-12-21 · **Deciders:** Jocdan Lismar López Mantecón, for the team
 **Applies to:** phase 2 · **Reverses:** [ADR-0014](0014-phase-1-scope-cuts.md) decision A's deferral of digest comparison · **Retires:** `core/repair.handoff_round` (R7) · **Keeps, bounded:** `core/repair.resync` (R6)
 **Inputs:** SDD [§7.4, §7.8, §10](../reports/Report3-Native-Software-Design-Document.md) · research [§5](../research/08-native-runtime-options.md) · the independent architect's drop rule
 

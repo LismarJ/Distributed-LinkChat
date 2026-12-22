@@ -1,6 +1,6 @@
 # ADR-0029: Inject faults in our transport for tests, and with Docker networks for graded scenarios
 
-**Status:** proposed · **Date:** 2026-12-21 · **Deciders:** council of 2026-12-21 (unanimous on the shape); pending team review (blueprint step S0)
+**Status:** accepted 2026-12-21 · **Date:** 2026-12-21 · **Deciders:** council of 2026-12-21 (unanimous on the shape); Jocdan Lismar López Mantecón, for the team
 **Applies to:** phase 2 and the phase 3 campaign
 **Inputs:** SDD [§12](../reports/Report3-Native-Software-Design-Document.md) · research [§7.2](../research/08-native-runtime-options.md) · [council Q4](../design/phase-2-council-2026-12-21.md)
 

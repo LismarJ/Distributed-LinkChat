@@ -1,6 +1,6 @@
 # ADR-0026: No supervisor of ours; a restarted relay is a new, empty incarnation with a boot epoch
 
-**Status:** proposed · **Date:** 2026-12-21 · **Deciders:** council of 2026-12-21; pending team review (blueprint step S0)
+**Status:** accepted 2026-12-21 · **Date:** 2026-12-21 · **Deciders:** council of 2026-12-21; Jocdan Lismar López Mantecón, for the team
 **Applies to:** phase 2 · **Replaces, for phase 2:** [ADR-0011](0011-relays-as-ray-supervised-actors.md) (Ray-supervised actors) · **Challenges:** the middleware map's "a dead relay is gone; a new container is a new relay"
 **Amended 2026-12-21, restart policy:** for the same rule (see [ADR-0021](0021-static-relay-roster.md)), **`--restart` is not used** unless the examiners approve it. A dead relay is started again only by the operator's script. Correctness never depended on the policy, so nothing else changes.
 **Inputs:** SDD [§7.1, §7.8.4](../reports/Report3-Native-Software-Design-Document.md) · research [§7.1](../research/08-native-runtime-options.md) · [council Q3](../design/phase-2-council-2026-12-21.md)

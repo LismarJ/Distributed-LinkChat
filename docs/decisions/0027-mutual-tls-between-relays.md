@@ -1,6 +1,6 @@
 # ADR-0027: Mutual TLS between relays, server-authenticated TLS from clients
 
-**Status:** proposed · **Date:** 2026-12-21 · **Deciders:** pending team review (blueprint step S0)
+**Status:** accepted 2026-12-21 · **Date:** 2026-12-21 · **Deciders:** Jocdan Lismar López Mantecón, for the team
 **Applies to:** phase 2 · **Extends:** [ADR-0018](0018-signed-acknowledgements.md) (signed acks between client and relay) · **Partly delivers:** ADR-0001's "mutually distrusting relays"
 **Inputs:** SDD [§7.12](../reports/Report3-Native-Software-Design-Document.md) · research [§8](../research/08-native-runtime-options.md) · the independent architect
 

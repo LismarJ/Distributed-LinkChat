@@ -1,6 +1,6 @@
 # ADR-0030: Amend the behavioural contract for partitions
 
-**Status:** proposed · **Date:** 2026-12-21 · **Deciders:** pending team review (blueprint step S0)
+**Status:** accepted 2026-12-21 · **Date:** 2026-12-21 · **Deciders:** Jocdan Lismar López Mantecón, for the team
 **Applies to:** phase 2 · **Amends:** [`../design/behavioral-contract.md`](../design/behavioral-contract.md) §2, §4, §5, under its own §7 change control
 **Inputs:** SDD [§11](../reports/Report3-Native-Software-Design-Document.md) · [ADR-0020](0020-ap-sloppy-quorum-under-partitions.md)
 
@@ -21,8 +21,9 @@ of whether the change was forced by removing Ray. A change forced that way is
 
 ## Decision
 
-Apply these six changes once this ADR is accepted (blueprint step S0), with a
-dated entry in the contract's §7:
+**Applied to the contract on 2026-12-21**, with a dated entry in its §7. Changes
+1 and 2 are marked there as holding for the native implementation only, since
+the same contract also measures phase 1:
 
 1. **§4, new guarantee 8, partitions.** "During a network partition, a user
    whose client can reach at least three relays can send, and messages reach
