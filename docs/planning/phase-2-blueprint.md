@@ -183,10 +183,14 @@ Each one not built stays a stated limit.
 
 **Priorities, if there is room** (the capacity paragraph below says there is
 room for about one):
-1. **X1.** F18 is a methodology scenario, and part of the 35% campaign.
-2. **X3.** Small, and the `mailbox-spam` scenario needs it to show recovery.
-3. **X2.** Its limit is the easiest to state, because the threat model
-   already excludes Byzantine relays.
+1. **X3.** Small, and the `mailbox-spam` scenario needs it to show recovery.
+2. **X2.** Closes a stated security limit (a member relay deleting mail early).
+3. **X1: designed, not built** (revised 2026-12-21 after reading the
+   methodology). The campaign uses only scenarios we disclose, and projects
+   must "not invent architectural elements merely to satisfy a predefined
+   scenario". Our roster is static by design, so F18 is covered by
+   `churn-same-names`, and X1 is the prepared answer to a "compare an
+   alternative architecture" question in the defence (SDD §7.2).
 
 The required fixes of SDD §7.14 are **not** candidates: they are built in S3
 and S4 regardless.
@@ -195,20 +199,18 @@ and S4 regardless.
 and S5 (§4). Dev B's do not.
 - Time Dev A saves in **S3** goes to **X3** (small, and its prerequisites
   land in S3 and S4).
-- Time Dev A saves in **S5** goes to **X1**, which depends on S5.
+- Time Dev A saves in **S5** goes to **X2**, which depends on S5.
 - Dev B has no slack, so no candidate is assigned to Dev B. If Dev B finishes
-  early anyway, that time goes to reviewing S5, then to X2.
+  early anyway, that time goes to reviewing S5.
 - Spare time is never spent in advance: a candidate starts only once the step
   it depends on is merged.
 
 **The honest capacity:**
 - With both developers at the planned 10.5 days against about 11, there is
   room for about **one** candidate, not three.
-- X1 (1.5 to 2 days) fits only if S3 and S5 come in near their estimates.
-  Even then it uses part of 1 January.
-- **Recommendation:** decide at S0 to build X1 if S5 is merged by the end of
-  28 December, and X3 if S3 is merged by the end of 26 December. Keep X2 as a
-  stated limit.
+- **Recommendation:** at S0, decide to build X3 if S3 is merged by the end of
+  26 December, and X2 if S5 is merged by the end of 28 December. Whatever is
+  not built stays a stated limit. X1 is not built.
 
 ---
 
@@ -379,8 +381,15 @@ without touching callers. The protocol is in SDD §8.2.
    - `start_server`, and dispatch by `op` to handlers;
    - one semaphore per work class (client 256, waiters 1000, peer 16,
      status 16);
+   - a `wait` over its limit is refused, not queued; at most 1 500
+     connections; a connection with no complete request in 5 s is closed;
    - the responder's epoch added to every response;
    - a hook for the peer-certificate check, active once S2b lands.
+5. Paging (SDD §7.14, item 5): `fetch`, `fetch_ids` and `pull` answer with at
+   most 128 records and a cursor. **Test:** 1 000 envelopes in one mailbox are
+   all fetched.
+6. A roster entry may list two addresses (ADR-0021): connect to both at once
+   and keep the first that succeeds.
 
 **Tests to add.**
 - Codec:
@@ -446,11 +455,11 @@ never fatal (SDD §7.8.1). An unreachable peer is never a loop failure.
 6. `python -m linkchat.native relay` and `python -m linkchat.native inspect`.
 7. **Required fix (SDD §7.14, item 3; latent in phase 1): `wait` returns only
    on new mail.**
-   - `wait_for_mail` takes `known`, a digest of the ids the caller last
-     fetched from that relay. The relay returns at once only if its current
-     ids differ.
-   - The receiver backs off (1 s, doubling to 25 s) after a round that
-     committed nothing new.
+   - `wait_for_mail` takes `known`, a digest of the ids the caller expects
+     that relay to still hold (those it returned, minus those just
+     acknowledged). The relay returns at once only if its current ids differ.
+   - The receiver backs off (1 s, doubling to 25 s) when a `wait` reports new
+     mail and the next round commits nothing. A plain timeout does not count.
    - Test: an envelope the recipient cannot read does not make the receive
      loop spin; count fetches over 10 s.
 
@@ -510,10 +519,13 @@ Ray. Containers start one by one, in any order, without Compose, under
 5. Measure memory per relay (`docker stats`) and record it in the SDD (Q9).
 6. **Required hardening (SDD §7.14, items 1 and 2; latent in phase 1).** In
    `core`, so that both runtimes' code paths get it:
-   - `MailboxStore.store` and `absorb` refuse a record whose id is not
-     `BLAKE2b(envelope)`, so every relay write path (`store`, `push`, `pull`
+   - `MailboxStore.store` and `absorb` refuse a record that is not exactly
+     4 090 bytes or whose id is not `BLAKE2b(envelope)`, so every relay write path (`store`, `push`, `pull`
      results, `fetch_ids` results) is verified;
    - the receiver drops invalid copies before merging;
+   - `decode_bundle` verifies the prekey signature, on relays and clients, and
+     `fetch_bundle` skips a bundle that fails; at most 10 000 bundles per
+     relay (SDD §7.14, items 7 and 8);
    - tombstones are capped at 2 000 per mailbox and 100 000 per relay, oldest
      evicted first.
 
@@ -522,7 +534,8 @@ Ray. Containers start one by one, in any order, without Compose, under
      accepted;
    - a reader given one junk and one real copy delivers the real one;
    - 10 000 self-signed acks for made-up ids leave at most 2 000 tombstones;
-   - an evicted tombstone's record, stored again, is still shown once.
+   - an evicted tombstone's record, stored again, is still shown once;
+   - a bundle with the right identity key and a forged prekey is refused.
 
 **Verification.**
 ```bash
@@ -607,7 +620,9 @@ for each shape.
    - every `sent` message is delivered exactly once to its recipient;
    - after enough rounds, every unexpired, unacknowledged record has three
      holders;
-   - no drop ever takes a record below three holders.
+   - every drop followed confirmations from three higher-ranked relays. Do
+     not count live copies at that moment: a target may crash after
+     confirming, which is allowed.
 
 **The planted-bug check (mandatory).** Temporarily change the drop rule to
 drop after one confirmation. The fuzz must fail. Record the failing seed in
@@ -662,6 +677,8 @@ The scenario list, with the methodology's F-ids, is SDD §12.2.
      same name. **Before each kill, wait for `under_replicated` to reach 0 on
      every relay**, since repair can take up to 30 s. Run for several minutes,
      never with more than two down at once.
+   - Include `relay-and-client`, `task-failure` and `long-backlog` (1 000
+     messages to an offline user), which Report 4 §5.6 lists.
    - Include **`mailbox-spam`**: an unauthenticated container fills one
      mailbox to its quota on every relay. Without X3 it checks only that
      nothing is lost; with X3, that delivery resumes.
@@ -740,9 +757,13 @@ them first):
    - unresolved items moved to its Appendix A, with owners.
 5. Bring [Report 4](../reports/Report4-Phase-2-Architecture-Report.md), the
    phase 2 submission already drafted in the methodology's five sections, to
-   *as built*. Its §8 lists exactly what to fill in: S2b's outcome, the
-   measured numbers next to S9's Ray baseline, run-log links, and the cuts
-   taken.
+   *as built*:
+   - rewrite its "Status of the implementation" paragraph;
+   - replace design values with S7's measurements, next to S9's Ray baseline
+     (detection, repair, convergence, sending times), and link the run logs;
+   - §3.8 and §5.7: whether TLS was built, and whether X2 or X3 was;
+   - §2.2 and §3.6: Docker DNS, if the examiners approved it;
+   - remove any scenario from §5.6 that was cut.
 6. Add a native column to `docs/design/middleware-dependency-map.md`, mapping
    each of the 13 Ray rows to the code that now does it.
 7. Re-run the audit in `docs/planning/methodology-compliance.md` for phase 2.
