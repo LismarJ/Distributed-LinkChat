@@ -79,36 +79,20 @@ FETCH_TIMEOUT_S = 2.0
 """Shorter than the other client calls. A round of reading waits for every relay, so
 one that has gone silent delays every message by this much."""
 
+MAX_CALLS_AT_ONCE = 256
+"""A call over this limit is answered `busy` at once, and never queued.
 
-class WorkClass(Enum):
-    """Calls that share a limit, so that one kind cannot starve another."""
+A call takes a place when its request has been read whole, and gives it back when its
+answer has been sent. `NEVER_BUSY` lists the exception.
+"""
 
-    CLIENT = "client"
-    PEER = "peer"
-    CONTROL = "control"
-    """`status` and `probe`. A probe must never queue behind a bulk `push`: it would
-    miss its half second, and a relay that is only busy would be called dead."""
+MAX_CONNECTIONS = 512
+"""A connection over this limit is closed without an answer. It bounds the requests
+still arriving, which hold up to a frame each and have no place yet."""
 
-
-@dataclass(frozen=True, slots=True)
-class ClassLimit:
-    at_once: int
-    refuse_when_full: bool
-    """True: answer `busy` at once. False: wait for a place until the caller gives
-    up."""
-
-
-CLASS_LIMITS: Mapping[WorkClass, ClassLimit] = MappingProxyType(
-    {
-        WorkClass.CLIENT: ClassLimit(256, refuse_when_full=False),
-        WorkClass.PEER: ClassLimit(16, refuse_when_full=False),
-        WorkClass.CONTROL: ClassLimit(16, refuse_when_full=False),
-    }
-)
-
-MAX_CONNECTIONS = 1_500
 REQUEST_DEADLINE_S = 5.0
-"""A connection that has not sent a whole request by then is closed."""
+"""A connection that has not sent a whole request by then is closed. So is one that
+has not taken its answer by then: it would keep its place."""
 
 
 class ErrorCode(Enum):
@@ -157,7 +141,6 @@ class Op(Enum):
 
 @dataclass(frozen=True, slots=True)
 class OpSpec:
-    work: WorkClass
     timeout_s: float
     relays_only: bool = False
     """The caller must be a roster relay with the same roster fingerprint."""
@@ -170,33 +153,27 @@ class OpSpec:
 
 OPS: Mapping[Op, OpSpec] = MappingProxyType(
     {
-        Op.STORE: OpSpec(
-            WorkClass.CLIENT, CLIENT_CALL_TIMEOUT_S, errors=frozenset({ErrorCode.FULL})
-        ),
-        Op.FETCH: OpSpec(
-            WorkClass.CLIENT, FETCH_TIMEOUT_S, errors=frozenset({ErrorCode.SYNCING})
-        ),
-        Op.ACK: OpSpec(
-            WorkClass.CLIENT,
-            CLIENT_CALL_TIMEOUT_S,
-            errors=frozenset({ErrorCode.CREDENTIAL}),
-        ),
+        Op.STORE: OpSpec(CLIENT_CALL_TIMEOUT_S, errors=frozenset({ErrorCode.FULL})),
+        Op.FETCH: OpSpec(FETCH_TIMEOUT_S, errors=frozenset({ErrorCode.SYNCING})),
+        Op.ACK: OpSpec(CLIENT_CALL_TIMEOUT_S, errors=frozenset({ErrorCode.CREDENTIAL})),
         Op.PUBLISH_PREKEYS: OpSpec(
-            WorkClass.CLIENT,
-            CLIENT_CALL_TIMEOUT_S,
-            errors=frozenset({ErrorCode.BUNDLE, ErrorCode.FULL}),
+            CLIENT_CALL_TIMEOUT_S, errors=frozenset({ErrorCode.BUNDLE, ErrorCode.FULL})
         ),
         Op.GET_PREKEYS: OpSpec(
-            WorkClass.CLIENT, CLIENT_CALL_TIMEOUT_S, errors=frozenset({ErrorCode.SYNCING})
+            CLIENT_CALL_TIMEOUT_S, errors=frozenset({ErrorCode.SYNCING})
         ),
-        Op.STATUS: OpSpec(WorkClass.CONTROL, CLIENT_CALL_TIMEOUT_S),
-        Op.PROBE: OpSpec(WorkClass.CONTROL, PROBE_TIMEOUT_S, relays_only=True),
-        Op.PULL: OpSpec(WorkClass.PEER, PEER_CALL_TIMEOUT_S, relays_only=True),
-        Op.DIGEST: OpSpec(WorkClass.PEER, PEER_CALL_TIMEOUT_S, relays_only=True),
-        Op.PUSH: OpSpec(WorkClass.PEER, PEER_CALL_TIMEOUT_S, relays_only=True),
-        Op.FETCH_IDS: OpSpec(WorkClass.PEER, PEER_CALL_TIMEOUT_S, relays_only=True),
+        Op.STATUS: OpSpec(CLIENT_CALL_TIMEOUT_S),
+        Op.PROBE: OpSpec(PROBE_TIMEOUT_S, relays_only=True),
+        Op.PULL: OpSpec(PEER_CALL_TIMEOUT_S, relays_only=True),
+        Op.DIGEST: OpSpec(PEER_CALL_TIMEOUT_S, relays_only=True),
+        Op.PUSH: OpSpec(PEER_CALL_TIMEOUT_S, relays_only=True),
+        Op.FETCH_IDS: OpSpec(PEER_CALL_TIMEOUT_S, relays_only=True),
     }
 )
+
+NEVER_BUSY = frozenset({Op.PROBE})
+"""Not counted in `MAX_CALLS_AT_ONCE` and never refused for it. Refused, a relay that
+is only busy would look dead, and the others would copy its mail for nothing."""
 
 
 # ---------------------------------------------------------------------------

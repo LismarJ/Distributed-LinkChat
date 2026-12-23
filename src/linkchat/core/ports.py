@@ -114,7 +114,7 @@ class BundleRejected(RelayError):
 
 
 class RelayBusy(RelayError):
-    """The relay is at its limit for this kind of call and refused at once.
+    """The relay is answering as many calls as it allows, and refused at once.
 
     The call did not run. Use the next relay, or try again later.
     """

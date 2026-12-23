@@ -24,13 +24,12 @@ from linkchat.core.mailbox import DEFAULT_MAX_RECORDS_PER_MAILBOX
 from linkchat.core.ports import RelayError, RelayUnreachable, StoreOutcome
 from linkchat.native import contracts
 from linkchat.native.contracts import (
-    CLASS_LIMITS,
     EXCEPTIONS,
     MAX_FRAME_BYTES,
+    NEVER_BUSY,
     OPS,
     ErrorCode,
     Op,
-    WorkClass,
 )
 
 # -- signatures --------------------------------------------------------------
@@ -195,25 +194,18 @@ FROZEN_VALUES = {
 }
 
 FROZEN_OPS = {
-    # op: (class, seconds, relays only, its own errors)
-    "store": ("client", 5.0, False, {"full"}),
-    "fetch": ("client", 2.0, False, {"syncing"}),
-    "ack": ("client", 5.0, False, {"credential"}),
-    "publish_prekeys": ("client", 5.0, False, {"bundle", "full"}),
-    "get_prekeys": ("client", 5.0, False, {"syncing"}),
-    "status": ("control", 5.0, False, set()),
-    "probe": ("control", 0.5, True, set()),
-    "pull": ("peer", 2.0, True, set()),
-    "digest": ("peer", 2.0, True, set()),
-    "push": ("peer", 2.0, True, set()),
-    "fetch_ids": ("peer", 2.0, True, set()),
-}
-
-FROZEN_CLASSES = {
-    # class: (at once, refuse when full)
-    "client": (256, False),
-    "peer": (16, False),
-    "control": (16, False),
+    # op: (seconds, relays only, its own errors)
+    "store": (5.0, False, {"full"}),
+    "fetch": (2.0, False, {"syncing"}),
+    "ack": (5.0, False, {"credential"}),
+    "publish_prekeys": (5.0, False, {"bundle", "full"}),
+    "get_prekeys": (5.0, False, {"syncing"}),
+    "status": (5.0, False, set()),
+    "probe": (0.5, True, set()),
+    "pull": (2.0, True, set()),
+    "digest": (2.0, True, set()),
+    "push": (2.0, True, set()),
+    "fetch_ids": (2.0, True, set()),
 }
 
 FROZEN_NUMBERS: dict[ModuleType, dict[str, float]] = {
@@ -222,7 +214,8 @@ FROZEN_NUMBERS: dict[ModuleType, dict[str, float]] = {
         "LENGTH_PREFIX_BYTES": 4,
         "MAX_FRAME_BYTES": 1_048_576,
         "MAX_CURSOR_CHARS": 256,
-        "MAX_CONNECTIONS": 1_500,
+        "MAX_CALLS_AT_ONCE": 256,
+        "MAX_CONNECTIONS": 512,
         "REQUEST_DEADLINE_S": 5.0,
     },
     constants: {
@@ -249,21 +242,12 @@ def test_the_operation_table_is_the_agreed_one() -> None:
     assert set(OPS) == set(Op)
     assert {
         op.value: (
-            spec.work.value,
             spec.timeout_s,
             spec.relays_only,
             {error.value for error in spec.errors},
         )
         for op, spec in OPS.items()
     } == FROZEN_OPS
-
-
-def test_the_class_limits_are_the_agreed_ones() -> None:
-    assert set(CLASS_LIMITS) == set(WorkClass)
-    assert {
-        work.value: (limit.at_once, limit.refuse_when_full)
-        for work, limit in CLASS_LIMITS.items()
-    } == FROZEN_CLASSES
 
 
 @pytest.mark.parametrize("module", FROZEN_NUMBERS, ids=lambda m: m.__name__)
@@ -282,9 +266,9 @@ def test_error_codes_and_exceptions_match_one_to_one() -> None:
     assert RelayUnreachable not in EXCEPTIONS.values(), "no relay can send this"
 
 
-def test_a_probe_never_queues_behind_bulk_repair() -> None:
-    """Otherwise a relay busy refilling a peer would look dead to the others."""
-    assert OPS[Op.PROBE].work is not OPS[Op.PUSH].work
+def test_only_a_probe_is_never_refused_as_busy() -> None:
+    """Otherwise a relay that is only busy would look dead to the others."""
+    assert {Op.PROBE} == NEVER_BUSY
 
 
 def test_a_silent_relay_delays_a_round_less_than_a_failed_store() -> None:
