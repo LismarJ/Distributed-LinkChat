@@ -12,6 +12,13 @@ that, each step stands alone.
 
 ---
 
+> **Interfaces, 2026-12-22.** The freeze of S0 task 4 is written:
+> [`../design/phase-2-interface-freeze.md`](../design/phase-2-interface-freeze.md),
+> with the code it points to. Read it before starting any step.
+> [ADR-0032](../decisions/0032-freeze-the-phase-2-interfaces-as-code.md)
+> (accepted) moves some tasks between steps S0 to S6. Where it differs from a
+> step below, the ADR wins.
+
 ## 1. Assumptions and open questions for this plan
 
 Nothing here is guessed. These are the facts the schedule rests on, and the
@@ -253,8 +260,8 @@ limit. X1 is not built.
 **Owner:** both · **When:** 22 Dec, morning · **Depends on:** nothing · **Model:** —
 
 **Done on 2026-12-21:** tasks 3 (the tag), 5 and 7, and the decisions in
-task 1 (all twelve ADRs accepted). **Still to do:** the joint reading, the
-names, the freeze of ports and protocol, and the candidates X2 and X3.
+task 1 (all twelve ADRs accepted). **Done on 2026-12-22:** task 4, the freeze.
+**Still to do:** the joint reading, the names, and the candidates X2 and X3.
 
 **Context.** Twelve ADRs (0020 to 0031) were *proposed*. Nothing should be
 built on an ADR the team has not accepted. Phase 1 froze `core/ports.py` at a
@@ -271,7 +278,9 @@ in-process test addressing. The Ray system must be tagged before S1 deletes it
 3. Tag the phase 1 submission at the commit decided in §1 (Q10):
    `git tag -a phase-1-submission 3887ae9 -m "Phase 1 as submitted, 2026-12-01"`,
    then push the tag.
-4. Freeze, as written or amended in the SDD first:
+4. **Done 2026-12-22**
+   ([ADR-0032](../decisions/0032-freeze-the-phase-2-interfaces-as-code.md)).
+   Freeze, as written or amended in the SDD first:
    - the port changes (SDD §8.1);
    - the wire protocol (SDD §8.2);
    - the roster entry format `name` or `name=host:port`, with the transport
@@ -301,6 +310,13 @@ in-process test addressing. The Ray system must be tagged before S1 deletes it
 
 **Owner:** Dev A · **When:** 22–23 Dec · **Depends on:** S0 (tag, frozen ports) · **Model:** strongest
 **Parallel with:** S2a
+**Changed by [ADR-0032](../decisions/0032-freeze-the-phase-2-interfaces-as-code.md) (2026-12-22):**
+- tasks 1 and 8 are mostly done;
+- `ring.py` and `MailboxStore` take the relay **names**, not a `Roster`;
+- `MailboxStore` gains `entries`, `mailboxes` and an `absorb` that returns outcomes (from S5);
+- `send_to_three` counts only `accepted` outcomes, and `store` refuses an expiry that is not finite;
+- the receiver drops invalid copies before merging (from S4), splits acknowledgements at
+  `MAX_ACK_IDS` before signing, puts no overall limit on `fetch`, and stops logging the mailbox id.
 
 **Context.** The core assumes five fixed relay names
 (`constants.RELAY_NAMES`), and so do several modules:
@@ -388,6 +404,8 @@ the tag keeps the Ray system.
 
 **Owner:** Dev B · **When:** 22–23 Dec · **Depends on:** S0 · **Model:** default
 **On the critical path:** S3 builds on it. **Parallel with:** S1
+**Changed by [ADR-0032](../decisions/0032-freeze-the-phase-2-interfaces-as-code.md) (2026-12-22):** gains
+`native/peers.py` from S3, and `probe` shares the limit of `status`, not of `push`.
 
 **Context.** Ray carried every call. Phase 2 uses asyncio TCP, a 4-byte
 length prefix, msgpack bodies, one request per connection
@@ -459,6 +477,8 @@ revert freely.
 ### S3 — The relay node: lifecycle, probing, epochs, startup pull
 
 **Owner:** Dev A · **When:** 24–26 Dec · **Depends on:** S1, S2a · **Model:** default (strongest for the hysteresis and epoch tests)
+
+**Changed by [ADR-0032](../decisions/0032-freeze-the-phase-2-interfaces-as-code.md) (2026-12-22):** `native/peers.py` moves to S2a, and this step deletes the old `RelayPeers.pull`.
 
 **Context.** A relay is now a plain process: one event loop, a `MailboxStore`,
 background loops under supervision, `SYNCING` then `READY` (SDD §7.1). While
@@ -532,6 +552,9 @@ and a restart, and refill a restarted relay.
 
 **Owner:** Dev B · **When:** 24–25 Dec; the end-to-end on 27 Dec afternoon, once S3 is merged · **Depends on:** S2a (directory); S3 (end to end) · **Model:** default
 
+**Changed by [ADR-0032](../decisions/0032-freeze-the-phase-2-interfaces-as-code.md) (2026-12-22):** also refuses a bundle over
+`MAX_BUNDLE_BYTES` and warns when a relay's roster fingerprint differs. The receiver's part of task 6 moves to S1.
+
 **Context.** The client reaches relays through `RelayDirectory`. Phase 2
 implements it over the transport with the static roster (SDD §5.4). S1 left
 the client's entry point stubbed; this step wires it. The image must carry no
@@ -592,6 +615,9 @@ after S5, but nothing confirmed is lost: read-all finds the surviving copy.
 
 **Owner:** Dev B · **When:** 27 Dec, morning · **Depends on:** S1 · **Model:** default · **Feeds:** S5's fuzz
 
+**Changed by [ADR-0032](../decisions/0032-freeze-the-phase-2-interfaces-as-code.md) (2026-12-22):** the exact calls are in
+the [freeze](../design/phase-2-interface-freeze.md) §8. `probe`, `pull_page` and epochs are done.
+
 **Context.** `tests/fakes/transport.py` injects faults per relay. A
 partition is a property of *links*, so the fake cannot express one yet.
 Building it is test infrastructure, split from S5 so that Dev A can write the
@@ -622,6 +648,10 @@ for each shape.
 ### S5 — Anti-entropy, the drop rule, and the partition fuzz
 
 **Owner:** Dev A · **When:** 27–29 Dec · **Depends on:** S3; S5f for the fuzz · **Model:** strongest · **Reviewer:** Dev B, line by line
+
+**Changed by [ADR-0032](../decisions/0032-freeze-the-phase-2-interfaces-as-code.md) (2026-12-22):** a copied tombstone
+keeps its expiry, `digest` and `pairs` arrive earlier (S1), and this step ports
+`test_fuzz_two_failures.py`, which calls the retired `handoff_round`.
 
 **Context.** This step is the durability guarantee
 ([ADR-0024](../decisions/0024-repair-converges-to-the-target-set.md), SDD
@@ -684,6 +714,9 @@ partition scenarios would fail. Do not ship without this step.
 ### S6 — Partitions, fault scripts, scenarios and the workload
 
 **Owner:** Dev B · **When:** 28–29 Dec · **Depends on:** S4 (S5 for the partition scenarios to pass) · **Model:** default
+
+**Changed by [ADR-0032](../decisions/0032-freeze-the-phase-2-interfaces-as-code.md) (2026-12-22):** wait for
+"converged" ([freeze](../design/phase-2-interface-freeze.md) §6.3), because `under_replicated` is still 0 just after a kill.
 
 **Context.** Graded partitions are real Docker network moves. Delay, loss and
 duplication come from the transport's table, set through `LINKCHAT_FAULTS` at
