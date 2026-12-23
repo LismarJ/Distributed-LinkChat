@@ -14,7 +14,7 @@ docs/design/phase-2-interface-freeze.md says how to change one.
 them. Each goes with its last caller, and none has a wire operation. Do not write
 new code against them:
 
-- S1, with Ray: `Tombstone` and everything named after it,
+- S1, with Ray: `wait_for_mail`, `Tombstone` and everything named after it,
   `StoreOutcome.TOMBSTONED`, `RelayStatus.tombstones`.
 - S3: `RelayPeers.pull` and `PullResult`.
 - S5: `RelayPeers.handoff` and `Record.hint`.
@@ -441,13 +441,13 @@ class RelayGateway(Protocol):
         timeout_s: float,
         known: IdsDigest | None = None,
     ) -> bool:
-        """Block until this relay holds something the caller does not expect.
+        """Block until this relay holds something the caller does not expect. Phase 1.
 
         `known` is `digests.ids_digest` of the records the caller expects *this*
         relay to hold: those it returned, minus those just acknowledged. If its
         unexpired records differ, the relay returns True at once. Otherwise it
-        parks until a record arrives, or returns False after `timeout_s` (at most
-        `MAX_WAIT_S`). None means "expect nothing", so any record returns True.
+        parks until a record arrives, or returns False after `timeout_s`. None means
+        "expect nothing", so any record returns True.
 
         A lost acknowledgement also makes the sets differ, so it is repeated at
         once instead of at the next message.

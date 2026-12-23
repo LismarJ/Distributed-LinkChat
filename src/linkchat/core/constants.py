@@ -100,9 +100,6 @@ partition merge into at most 7 000 (ADR-0033).
 MAX_ACK_IDS = 1_000
 """Most ids in one `ack`. One round of reading gives at most 7 x 128 = 896."""
 
-MAX_WAIT_S = 30.0
-"""Longest `wait_for_mail` a relay accepts. Clients ask for 25 s."""
-
 MAX_BUNDLE_BYTES = 512
 """Largest prekey bundle a relay accepts. A real one is 149 bytes.
 

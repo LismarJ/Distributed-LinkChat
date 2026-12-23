@@ -43,8 +43,7 @@ MailboxDigest = NewType("MailboxDigest", bytes)
 IdsDigest = NewType("IdsDigest", bytes)
 """A set of envelope ids, as 32 bytes. See `digests.ids_digest`.
 
-A different type from `MailboxDigest` because it covers different things: a
-client knows which records it was given, and nothing about tombstones.
+Phase 1 only: it goes with `wait_for_mail` in S1.
 """
 
 UserId = NewType("UserId", str)

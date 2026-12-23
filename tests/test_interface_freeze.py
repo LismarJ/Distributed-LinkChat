@@ -31,7 +31,6 @@ from linkchat.native.contracts import (
     ErrorCode,
     Op,
     WorkClass,
-    call_timeout_s,
 )
 
 # -- signatures --------------------------------------------------------------
@@ -43,6 +42,7 @@ FROZEN_SIGNATURES = {
         " skip: Sequence[EnvelopeId] = ()) -> Sequence[Record]",
         "ack": "(self, mailbox_id: MailboxId, credential: Credential,"
         " envelope_ids: Sequence[EnvelopeId]) -> None",
+        # Phase 1. Delete the line with the method, in S1.
         "wait_for_mail": "(self, mailbox_id: MailboxId, credential: Credential,"
         " timeout_s: float, known: IdsDigest | None = None) -> bool",
         "publish_prekeys": "(self, user_id: UserId, bundle: bytes) -> None",
@@ -82,8 +82,6 @@ FROZEN_SIGNATURES = {
         " -> Sequence[Record]",
         "ack": "(self, mailbox_id: MailboxId, credential: Credential,"
         " envelope_ids: Sequence[EnvelopeId]) -> int",
-        "wait_for_mail": "(self, mailbox_id: MailboxId, timeout_s: float,"
-        " known: IdsDigest) -> bool",
         "publish_prekeys": "(self, user_id: UserId, bundle: bytes) -> None",
         "get_prekeys": "(self, user_id: UserId) -> bytes | None",
         "status": "(self) -> RelayStatus",
@@ -201,7 +199,6 @@ FROZEN_OPS = {
     "store": ("client", 5.0, False, {"full"}),
     "fetch": ("client", 2.0, False, {"syncing"}),
     "ack": ("client", 5.0, False, {"credential"}),
-    "wait": ("waiters", 5.0, False, {"syncing"}),
     "publish_prekeys": ("client", 5.0, False, {"bundle", "full"}),
     "get_prekeys": ("client", 5.0, False, {"syncing"}),
     "status": ("control", 5.0, False, set()),
@@ -215,12 +212,11 @@ FROZEN_OPS = {
 FROZEN_CLASSES = {
     # class: (at once, refuse when full)
     "client": (256, False),
-    "waiters": (1_000, True),
     "peer": (16, False),
     "control": (16, False),
 }
 
-FROZEN_NUMBERS = {
+FROZEN_NUMBERS: dict[ModuleType, dict[str, float]] = {
     contracts: {
         "WIRE_VERSION": 1,
         "LENGTH_PREFIX_BYTES": 4,
@@ -238,7 +234,6 @@ FROZEN_NUMBERS = {
         "DIGEST_BATCH": 1_000,
         "MAX_LISTED_IDS": 8_000,
         "MAX_ACK_IDS": 1_000,
-        "MAX_WAIT_S": 30.0,
         "MAX_BUNDLE_BYTES": 512,
         "MAX_BUNDLES": 10_000,
     },
@@ -290,13 +285,6 @@ def test_error_codes_and_exceptions_match_one_to_one() -> None:
 def test_a_probe_never_queues_behind_bulk_repair() -> None:
     """Otherwise a relay busy refilling a peer would look dead to the others."""
     assert OPS[Op.PROBE].work is not OPS[Op.PUSH].work
-
-
-def test_a_wait_gets_its_own_time_on_top_of_the_call() -> None:
-    assert call_timeout_s(Op.WAIT, 25.0) == 30.0
-    assert call_timeout_s(Op.STORE) == 5.0
-    with pytest.raises(ValueError):
-        call_timeout_s(Op.WAIT, constants.MAX_WAIT_S + 1)
 
 
 def test_a_silent_relay_delays_a_round_less_than_a_failed_store() -> None:

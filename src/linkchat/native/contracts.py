@@ -24,7 +24,6 @@ from enum import Enum
 from types import MappingProxyType
 from typing import Protocol
 
-from linkchat.core.constants import MAX_WAIT_S
 from linkchat.core.ports import (
     BadRequest,
     BundleRejected,
@@ -50,7 +49,6 @@ from linkchat.core.types import (
     Credential,
     EnvelopeId,
     Epoch,
-    IdsDigest,
     MailboxId,
     RelayName,
     UserId,
@@ -86,7 +84,6 @@ class WorkClass(Enum):
     """Calls that share a limit, so that one kind cannot starve another."""
 
     CLIENT = "client"
-    WAITERS = "waiters"
     PEER = "peer"
     CONTROL = "control"
     """`status` and `probe`. A probe must never queue behind a bulk `push`: it would
@@ -98,13 +95,12 @@ class ClassLimit:
     at_once: int
     refuse_when_full: bool
     """True: answer `busy` at once. False: wait for a place until the caller gives
-    up. A parked `wait` must be refused, or queued ones use up the connections."""
+    up."""
 
 
 CLASS_LIMITS: Mapping[WorkClass, ClassLimit] = MappingProxyType(
     {
         WorkClass.CLIENT: ClassLimit(256, refuse_when_full=False),
-        WorkClass.WAITERS: ClassLimit(1_000, refuse_when_full=True),
         WorkClass.PEER: ClassLimit(16, refuse_when_full=False),
         WorkClass.CONTROL: ClassLimit(16, refuse_when_full=False),
     }
@@ -149,7 +145,6 @@ class Op(Enum):
     STORE = "store"
     FETCH = "fetch"
     ACK = "ack"
-    WAIT = "wait"
     PUBLISH_PREKEYS = "publish_prekeys"
     GET_PREKEYS = "get_prekeys"
     STATUS = "status"
@@ -186,12 +181,6 @@ OPS: Mapping[Op, OpSpec] = MappingProxyType(
             CLIENT_CALL_TIMEOUT_S,
             errors=frozenset({ErrorCode.CREDENTIAL}),
         ),
-        Op.WAIT: OpSpec(
-            # On top of the wait the caller asked for, which is at most MAX_WAIT_S.
-            WorkClass.WAITERS,
-            CLIENT_CALL_TIMEOUT_S,
-            errors=frozenset({ErrorCode.SYNCING}),
-        ),
         Op.PUBLISH_PREKEYS: OpSpec(
             WorkClass.CLIENT,
             CLIENT_CALL_TIMEOUT_S,
@@ -226,7 +215,7 @@ class RelayService(Protocol):
 
     A `RelayError` becomes its error code. Anything else becomes `internal` and is
     logged. All methods run on the relay's one event loop. If the caller hangs up,
-    the method is **cancelled**, so one that parks must clean up in `finally`.
+    the method is **cancelled**.
 
     `probe` has no method: the server answers it with `epoch` alone.
     """
@@ -258,12 +247,6 @@ class RelayService(Protocol):
         envelope_ids: Sequence[EnvelopeId],
     ) -> int:
         """How many records were removed. While syncing: yes."""
-        ...
-
-    async def wait_for_mail(
-        self, mailbox_id: MailboxId, timeout_s: float, known: IdsDigest
-    ) -> bool:
-        """As `RelayGateway.wait_for_mail`. Syncing: `RelaySyncing`."""
         ...
 
     async def publish_prekeys(self, user_id: UserId, bundle: bytes) -> None:
@@ -367,10 +350,3 @@ class ConnectDirectory(Protocol):
     ) -> RelayDirectory:
         """Every relay, as a client sees it. Opens nothing until called."""
         ...
-
-
-def call_timeout_s(op: Op, wait_s: float = 0.0) -> float:
-    """How long a caller gives `op`. `wait_s` is what it asked `wait` to park for."""
-    if not 0.0 <= wait_s <= MAX_WAIT_S:
-        raise ValueError(f"a wait lasts 0 to {MAX_WAIT_S} s, not {wait_s}")
-    return OPS[op].timeout_s + (wait_s if op is Op.WAIT else 0.0)
