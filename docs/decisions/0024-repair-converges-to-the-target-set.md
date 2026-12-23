@@ -1,6 +1,7 @@
 # ADR-0024: Repair converges every record onto its target set; a copy is dropped only after three confirmations
 
 **Status:** accepted 2026-12-21 · **Date:** 2026-12-21 · **Deciders:** Jocdan Lismar López Mantecón, for the team
+**Amended 2026-12-22 by [ADR-0033](0033-simplify-the-phase-2-design.md):** **the drop rule (point 3) and its proof no longer apply**, and neither do tombstones. A relay never deletes a copy because others have one. The rest stands: the target set, the startup pull and the anti-entropy rounds, now comparing envelope ids only.
 **Applies to:** phase 2 · **Reverses:** [ADR-0014](0014-phase-1-scope-cuts.md) decision A's deferral of digest comparison · **Retires:** `core/repair.handoff_round` (R7) · **Keeps, bounded:** `core/repair.resync` (R6)
 **Inputs:** SDD [§7.4, §7.8, §10](../reports/Report3-Native-Software-Design-Document.md) · research [§5](../research/08-native-runtime-options.md) · the independent architect's drop rule
 

@@ -1,6 +1,7 @@
 # ADR-0032: Freeze the phase 2 interfaces as code, with thirteen corrections to the design
 
 **Status:** accepted 2026-12-22 by both developers · **Date:** 2026-12-22 · **Deciders:** the team (both developers)
+**Amended 2026-12-22 by [ADR-0033](0033-simplify-the-phase-2-design.md):** corrections 3 (the expiry of tombstones) and 6 (a `wait` over its limit) have nothing left to correct, and the work classes became one limit. The [freeze document](../design/phase-2-interface-freeze.md) is up to date.
 **Applies to:** phase 2 · **Refines:** [ADR-0008](0008-relay-interface-and-envelope-format.md) (the ports), [ADR-0023](0023-asyncio-tcp-wire-protocol.md) (the wire), [ADR-0024](0024-repair-converges-to-the-target-set.md) (repair)
 **Inputs:** SDD [§7.8, §7.14, §8](../reports/Report3-Native-Software-Design-Document.md) · [blueprint](../planning/phase-2-blueprint.md) S0, task 4
 **Result:** [`../design/phase-2-interface-freeze.md`](../design/phase-2-interface-freeze.md)

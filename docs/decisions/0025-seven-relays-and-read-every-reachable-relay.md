@@ -1,6 +1,7 @@
 # ADR-0025: Seven relays, and readers ask every relay they can reach
 
 **Status:** accepted 2026-12-21 · **Date:** 2026-12-21 · **Deciders:** Jocdan Lismar López Mantecón, for the team
+**Amended 2026-12-22 by [ADR-0033](0033-simplify-the-phase-2-design.md):** clients ask every relay once a second instead of parking a call, and a `fetch` has 2 s instead of 5 s. Seven relays and reading from all of them are unchanged.
 **Applies to:** phase 2 · **Amends:** [ADR-0005](0005-three-copies-before-sent.md) (five relays; "a reader asks the first three ready relays") · **Corrects:** `core/client/receiver.py:30`
 **Inputs:** SDD [§7.6, §7.9](../reports/Report3-Native-Software-Design-Document.md) · the council (Skeptic, Critic) · the independent architect
 

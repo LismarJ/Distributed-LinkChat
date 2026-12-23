@@ -1,6 +1,7 @@
 # ADR-0029: Inject faults in our transport for tests, and with Docker networks for graded scenarios
 
 **Status:** accepted 2026-12-21 · **Date:** 2026-12-21 · **Deciders:** council of 2026-12-21 (unanimous on the shape); Jocdan Lismar López Mantecón, for the team
+**Amended 2026-12-22 by [ADR-0033](0033-simplify-the-phase-2-design.md):** `LINKCHAT_FAULTS` is now the path of a file, mounted read-only, that every process reads again when it changes. Only the 3–4 split uses real Docker networks. The other partition scenarios use the file.
 **Applies to:** phase 2 and the phase 3 campaign
 **Inputs:** SDD [§12](../reports/Report3-Native-Software-Design-Document.md) · research [§7.2](../research/08-native-runtime-options.md) · [council Q4](../design/phase-2-council-2026-12-21.md)
 
