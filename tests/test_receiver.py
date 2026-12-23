@@ -221,10 +221,13 @@ async def accept_anything(peer, eid, envelope, received_at) -> bool:
 
 
 async def test_more_ids_than_one_ack_may_carry_are_all_acknowledged(
-    cluster, history
+    cluster, history, monkeypatch
 ) -> None:
     """After a partition the relays hold different mail, so together they return more
-    than one relay's quota. Sent as one ack it was refused whole, every round."""
+    than one relay's quota. Sent as one ack it was refused whole, every round.
+
+    Only phase 1's `fetch` can cause this, because it returns the whole mailbox. In
+    S1 this test goes, and the splitting in `Receiver._ack` with it."""
     first, second, _ = primaries(INBOX)
     half = MAX_ACK_IDS // 2 + 1
     batches = {
@@ -234,6 +237,12 @@ async def test_more_ids_than_one_ack_may_carry_are_all_acknowledged(
     for name, records in batches.items():
         for record in records:
             put(cluster, record, name)
+
+    async def fetch_everything(self, mailbox_id, credential):
+        return self._store().fetch(mailbox_id)
+
+    gateway_type = type(cluster.directory().gateway(first))
+    monkeypatch.setattr(gateway_type, "fetch", fetch_everything)
     receiver = Receiver(
         history,
         cluster.directory(),

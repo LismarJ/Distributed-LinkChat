@@ -88,7 +88,8 @@ DIGEST_BATCH = 1_000
 """Most mailboxes, and most user ids, in one `digest` request."""
 
 MAX_LISTED_IDS = 8_000
-"""Most envelope ids in one `digest` answer, over all its mailboxes.
+"""Most envelope ids in one `digest` answer, over all its mailboxes, and in the `skip`
+of one `fetch`.
 
 A whole mailbox must fit, so it is also the most one mailbox may hold, however the
 records arrive. Senders are stopped far earlier, at 1 000 per mailbox. That limit
@@ -97,8 +98,7 @@ partition merge into at most 7 000 (ADR-0033).
 """
 
 MAX_ACK_IDS = 1_000
-"""Most ids in one `ack`. The signature covers the exact list, so a longer list is
-split by the client before signing. A relay cannot split it afterwards."""
+"""Most ids in one `ack`. One round of reading gives at most 7 x 128 = 896."""
 
 MAX_WAIT_S = 30.0
 """Longest `wait_for_mail` a relay accepts. Clients ask for 25 s."""

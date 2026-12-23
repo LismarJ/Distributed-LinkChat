@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import pytest
 
-from linkchat.core.constants import CHUNK_RECORDS
+from linkchat.core.constants import CHUNK_RECORDS, MAX_LISTED_IDS
 from linkchat.core.digests import ids_digest
 from linkchat.core.ports import (
     BadRequest,
@@ -20,7 +20,7 @@ from linkchat.core.ports import (
     StoreOutcome,
 )
 from linkchat.core.ring import primaries
-from linkchat.core.types import Credential, MailboxId
+from linkchat.core.types import Credential, EnvelopeId, MailboxId
 
 from .conftest import ack_credential, inbox, make_reader, make_record
 from .fakes.transport import FakeCluster
@@ -143,6 +143,52 @@ async def test_store_reports_what_happened_to_the_record():
     record = make_record(mailbox=mailbox)
     assert await gateway.store(record) is StoreOutcome.STORED
     assert await gateway.store(record) is StoreOutcome.ALREADY_PRESENT
+
+
+async def test_a_fetch_gives_the_oldest_records_first_and_at_most_one_chunk():
+    cluster = FakeCluster()
+    mailbox = MailboxId("mb-chunk")
+    name = _primary(mailbox)
+    now = cluster.clock.now()
+    newest_first = [
+        make_record(mailbox=mailbox, body=str(n).encode(), expires_at=now + 1_000 - n)
+        for n in range(CHUNK_RECORDS + 1)
+    ]
+    for record in newest_first:
+        cluster.stores[name].store(record)
+
+    fetched = await cluster.directory().gateway(name).fetch(mailbox, CRED)
+
+    assert list(fetched) == newest_first[:0:-1]
+
+
+async def test_unreadable_envelopes_do_not_hide_the_mail_behind_them():
+    """Skipped ones are left out before counting. Counted first, a full chunk of them
+    would come back every time and nothing behind it ever would."""
+    cluster = FakeCluster()
+    mailbox = MailboxId("mb-skip")
+    name = _primary(mailbox)
+    now = cluster.clock.now()
+    junk = [
+        make_record(mailbox=mailbox, body=str(n).encode(), expires_at=now + 10)
+        for n in range(CHUNK_RECORDS)
+    ]
+    good = make_record(mailbox=mailbox, body=b"good", expires_at=now + 20)
+    for record in [*junk, good]:
+        cluster.stores[name].store(record)
+    gateway = cluster.directory().gateway(name)
+
+    assert good not in await gateway.fetch(mailbox, CRED)
+    skip = [record.envelope_id for record in junk]
+    assert list(await gateway.fetch(mailbox, CRED, skip)) == [good]
+
+
+async def test_a_skip_list_over_the_limit_is_a_bad_request():
+    cluster = FakeCluster()
+    gateway = cluster.directory().gateway(_primary("mb-long"))
+    too_many = [EnvelopeId(f"{n:064x}") for n in range(MAX_LISTED_IDS + 1)]
+    with pytest.raises(BadRequest):
+        await gateway.fetch(MailboxId("mb-long"), CRED, too_many)
 
 
 async def test_a_wait_parks_while_the_relay_holds_only_what_is_known():

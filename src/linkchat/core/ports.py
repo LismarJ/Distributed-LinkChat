@@ -389,17 +389,21 @@ class RelayGateway(Protocol):
         ...
 
     async def fetch(
-        self, mailbox_id: MailboxId, credential: Credential
+        self,
+        mailbox_id: MailboxId,
+        credential: Credential,
+        skip: Sequence[EnvelopeId] = (),
     ) -> Sequence[Record]:
-        """Return every record this relay holds for `mailbox_id`.
+        """The oldest records this relay holds for `mailbox_id`: at most `CHUNK_RECORDS`.
 
-        All of them, or an error. The implementation reads as many pages as it
-        takes and never returns some of them: a caller that acknowledged a part
-        could leave the rest behind unreadable ones for ever.
+        Oldest means soonest to expire, and then the smaller id. `skip` names the
+        envelopes the caller could not open and does not want yet, at most
+        `MAX_LISTED_IDS`. The relay leaves them out **before** counting. Otherwise a
+        full chunk of unreadable envelopes would come back every time, and nothing
+        behind them ever would.
 
-        The implementation limits each page, not the whole. Do not put one call's
-        timeout around it: a full mailbox is eight pages, and on a slow link it
-        would be cut off every time and never delivered.
+        Returns at once, empty if there is nothing. How often to ask, and when to try
+        the skipped ones again, is in section 4 of the freeze document.
 
         There is deliberately no way to ask for history: a relay can only
         return what it is currently holding, which is what makes requirement R9
@@ -422,9 +426,7 @@ class RelayGateway(Protocol):
         A relay that missed the acknowledgement still offers its copy, and may give it
         back to others through repair. The caller then acknowledges it again.
 
-        At most `MAX_ACK_IDS` ids, or `BadRequest`. The caller splits a longer list
-        **before signing**, because the signature covers the exact list. Reading
-        every relay can return more than one relay's quota.
+        At most `MAX_ACK_IDS` ids, or `BadRequest`.
 
         Raises `CredentialRejected` unless `credential` is the mailbox
         recipient's signature over these ids (`core.crypto.acks`): a mailbox id

@@ -77,6 +77,10 @@ PEER_CALL_TIMEOUT_S = 2.0
 PROBE_TIMEOUT_S = 0.5
 """Each covers the whole call: connect, TLS, send and receive."""
 
+FETCH_TIMEOUT_S = 2.0
+"""Shorter than the other client calls. A round of reading waits for every relay, so
+one that has gone silent delays every message by this much."""
+
 
 class WorkClass(Enum):
     """Calls that share a limit, so that one kind cannot starve another."""
@@ -175,7 +179,7 @@ OPS: Mapping[Op, OpSpec] = MappingProxyType(
             WorkClass.CLIENT, CLIENT_CALL_TIMEOUT_S, errors=frozenset({ErrorCode.FULL})
         ),
         Op.FETCH: OpSpec(
-            WorkClass.CLIENT, CLIENT_CALL_TIMEOUT_S, errors=frozenset({ErrorCode.SYNCING})
+            WorkClass.CLIENT, FETCH_TIMEOUT_S, errors=frozenset({ErrorCode.SYNCING})
         ),
         Op.ACK: OpSpec(
             WorkClass.CLIENT,
@@ -211,15 +215,6 @@ OPS: Mapping[Op, OpSpec] = MappingProxyType(
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True, slots=True)
-class RecordPage:
-    records: Sequence[Record]
-    """At most `CHUNK_RECORDS`, in id order."""
-
-    next_cursor: str | None
-    """The last id returned, or None if there is nothing after it."""
-
-
 class RelayService(Protocol):
     """One relay, as the server sees it. Implemented by `RelayNode`.
 
@@ -250,8 +245,10 @@ class RelayService(Protocol):
         """As `RelayGateway.store`: raises for `FULL` and `INVALID`. Syncing: yes."""
         ...
 
-    async def fetch_page(self, mailbox_id: MailboxId, cursor: str | None) -> RecordPage:
-        """Unexpired records with an id after `cursor`. Syncing: `RelaySyncing`."""
+    async def fetch(
+        self, mailbox_id: MailboxId, skip: Sequence[EnvelopeId]
+    ) -> Sequence[Record]:
+        """As `RelayGateway.fetch`. Syncing: `RelaySyncing`."""
         ...
 
     async def ack(

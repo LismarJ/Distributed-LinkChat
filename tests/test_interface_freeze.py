@@ -39,8 +39,8 @@ from linkchat.native.contracts import (
 FROZEN_SIGNATURES = {
     ports.RelayGateway: {
         "store": "(self, record: Record) -> StoreOutcome",
-        "fetch": "(self, mailbox_id: MailboxId, credential: Credential)"
-        " -> Sequence[Record]",
+        "fetch": "(self, mailbox_id: MailboxId, credential: Credential,"
+        " skip: Sequence[EnvelopeId] = ()) -> Sequence[Record]",
         "ack": "(self, mailbox_id: MailboxId, credential: Credential,"
         " envelope_ids: Sequence[EnvelopeId]) -> None",
         "wait_for_mail": "(self, mailbox_id: MailboxId, credential: Credential,"
@@ -78,7 +78,8 @@ FROZEN_SIGNATURES = {
         "name": "(self) -> RelayName",
         "epoch": "(self) -> Epoch",
         "store": "(self, record: Record) -> StoreOutcome",
-        "fetch_page": "(self, mailbox_id: MailboxId, cursor: str | None) -> RecordPage",
+        "fetch": "(self, mailbox_id: MailboxId, skip: Sequence[EnvelopeId])"
+        " -> Sequence[Record]",
         "ack": "(self, mailbox_id: MailboxId, credential: Credential,"
         " envelope_ids: Sequence[EnvelopeId]) -> int",
         "wait_for_mail": "(self, mailbox_id: MailboxId, timeout_s: float,"
@@ -117,7 +118,6 @@ FROZEN_FIELDS = {
     ports.DigestQuery: "mailboxes users",
     ports.DigestAnswer: "equal differing missing_users",
     ports.PushBatch: "records bundles",
-    contracts.RecordPage: "records next_cursor",
 }
 
 
@@ -199,7 +199,7 @@ FROZEN_VALUES = {
 FROZEN_OPS = {
     # op: (class, seconds, relays only, its own errors)
     "store": ("client", 5.0, False, {"full"}),
-    "fetch": ("client", 5.0, False, {"syncing"}),
+    "fetch": ("client", 2.0, False, {"syncing"}),
     "ack": ("client", 5.0, False, {"credential"}),
     "wait": ("waiters", 5.0, False, {"syncing"}),
     "publish_prekeys": ("client", 5.0, False, {"bundle", "full"}),
@@ -299,6 +299,17 @@ def test_a_wait_gets_its_own_time_on_top_of_the_call() -> None:
         call_timeout_s(Op.WAIT, constants.MAX_WAIT_S + 1)
 
 
+def test_a_silent_relay_delays_a_round_less_than_a_failed_store() -> None:
+    """A round of reading lasts as long as its slowest relay."""
+    assert OPS[Op.FETCH].timeout_s < OPS[Op.STORE].timeout_s
+
+
+def test_one_acknowledgement_covers_a_whole_round() -> None:
+    """So the client never has to split one, which it must do before signing."""
+    most_in_a_round = len(roster.DEFAULT_RELAY_NAMES) * constants.CHUNK_RECORDS
+    assert most_in_a_round <= constants.MAX_ACK_IDS
+
+
 # -- every message fits in one frame -----------------------------------------
 #
 # Field names as in section 5 of the freeze document. Each body is the largest one
@@ -327,7 +338,8 @@ CURSOR = "c" * contracts.MAX_CURSOR_CHARS
 
 LARGEST_BODIES: dict[str, object] = {
     "store request": RECORDS[0],
-    "fetch response": {"records": RECORDS, "next_cursor": CURSOR},
+    "fetch request": {"mailbox_id": ID, "skip": LISTED_IDS},
+    "fetch response": RECORDS,
     "ack request": {
         "mailbox_id": ID,
         "credential": os.urandom(ACK_CREDENTIAL_SIZE),

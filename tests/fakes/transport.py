@@ -29,6 +29,7 @@ from linkchat.core.constants import (
     CHUNK_BUNDLES,
     CHUNK_RECORDS,
     MAX_ACK_IDS,
+    MAX_LISTED_IDS,
     RELAY_NAMES,
 )
 from linkchat.core.crypto.acks import check_ack
@@ -229,11 +230,22 @@ class _FakeGateway(RelayGateway):
         return outcome
 
     async def fetch(
-        self, mailbox_id: MailboxId, credential: Credential
+        self,
+        mailbox_id: MailboxId,
+        credential: Credential,
+        skip: Sequence[EnvelopeId] = (),
     ) -> Sequence[Record]:
         await self._cluster._transport(self._name)
         self._require_ready()
-        return self._store().fetch(mailbox_id)
+        if len(skip) > MAX_LISTED_IDS:
+            raise BadRequest(f"{len(skip)} ids to skip")
+        unwanted = set(skip)
+        oldest_first = sorted(
+            self._store().fetch(mailbox_id),
+            key=lambda record: (record.expires_at, record.envelope_id),
+        )
+        wanted = [r for r in oldest_first if r.envelope_id not in unwanted]
+        return wanted[:CHUNK_RECORDS]
 
     async def ack(
         self,
