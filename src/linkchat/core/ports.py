@@ -591,7 +591,8 @@ class RelayPeers(Protocol):
         Used by a stand-in returning records to a primary that is back, and by
         a primary pushing to a relay that joined its set. The sender deletes its
         own copy of a handed-off record only once this call has succeeded; if it
-        raises, the copy stays and the attempt is repeated.
+        raises, the copy stays and the attempt is repeated. Raises `MailboxFull`
+        if `peer` did not take every record.
         """
         ...
 

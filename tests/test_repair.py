@@ -7,11 +7,13 @@ pass you have exercised the same store the relay actor wraps in production.
 
 from __future__ import annotations
 
+from linkchat.core.constants import MESSAGE_TTL_S, TOMBSTONE_GRACE_S
+from linkchat.core.mailbox import MailboxStore
 from linkchat.core.repair import handoff_round, resync
 from linkchat.core.ring import primaries, stand_ins
 from linkchat.core.types import MailboxId
 
-from .conftest import make_record
+from .conftest import FakeClock, make_record
 from .fakes.transport import FakeCluster
 
 # -- R6: sync on restart ----------------------------------------------------
@@ -210,3 +212,54 @@ async def test_two_failures_cannot_lose_a_confirmed_message_across_repair():
     ]
     assert holders, "a confirmed message was lost by repair after two failures"
     assert prim[0] in holders, "the primary should end up holding its own record"
+
+
+# -- a primary that cannot take its record back ---------------------------------
+
+
+async def test_a_stand_in_keeps_its_copy_when_the_primary_is_full():
+    """The primary dropped the record without a word, the stand-in read silence as
+    success, and forgot what could be the last copy of a `sent` message."""
+    cluster = FakeCluster()
+    mailbox = MailboxId(R7_MAILBOX)
+    primary, standin = primaries(mailbox)[0], stand_ins(mailbox)[0]
+    cluster.stores[primary] = MailboxStore(
+        primary, cluster.clock, max_records_per_mailbox=1
+    )
+    cluster.stores[primary].store(make_record(mailbox=R7_MAILBOX, body=b"in the way"))
+    record = make_record(mailbox=R7_MAILBOX, body=b"stand-in's", hint=primary)
+    cluster.stores[standin].absorb([record], [])
+
+    handed = await handoff_round(
+        standin, cluster.stores[standin], cluster.peers(standin), clock=cluster.clock
+    )
+
+    assert handed == 0
+    assert cluster.stores[standin].has(mailbox, record.envelope_id)
+
+
+async def test_a_record_one_relay_accepted_is_accepted_by_a_slower_clock():
+    """The limit on `expires_at` is for clients. Between relays it would refuse a
+    record that is already `sent`, because the clocks differ by a few minutes."""
+    cluster = FakeCluster()
+    mailbox = MailboxId(R7_MAILBOX)
+    primary, standin = primaries(mailbox)[0], stand_ins(mailbox)[0]
+    latest = cluster.clock.now() + MESSAGE_TTL_S + TOMBSTONE_GRACE_S
+    record = make_record(mailbox=R7_MAILBOX, expires_at=latest, hint=primary)
+    await cluster.directory().gateway(standin).store(record)
+    behind = FakeClock(cluster.clock.now() - 60)
+    cluster.stores[primary] = MailboxStore(primary, behind)
+
+    handed = await handoff_round(
+        standin, cluster.stores[standin], cluster.peers(standin), clock=cluster.clock
+    )
+    assert handed == 1
+    assert cluster.stores[primary].has(mailbox, record.envelope_id)
+
+    cluster.stores[primary] = MailboxStore(primary, behind)
+    for other in primaries(mailbox)[1:]:
+        await cluster.directory().gateway(other).store(record)
+    outcome = await resync(
+        primary, cluster.stores[primary], cluster.peers(primary), clock=behind
+    )
+    assert outcome.complete

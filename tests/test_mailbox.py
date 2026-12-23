@@ -9,7 +9,9 @@ from __future__ import annotations
 
 import pytest
 
-from linkchat.core.mailbox import MailboxStore
+from linkchat.core.client.client import DEFAULT_TTL_S
+from linkchat.core.constants import MESSAGE_TTL_S, TOMBSTONE_GRACE_S
+from linkchat.core.mailbox import DEFAULT_TOMBSTONE_TTL_S, MailboxStore
 from linkchat.core.ports import StoreOutcome, Tombstone
 from linkchat.core.ring import primaries, stand_ins
 from linkchat.core.types import MailboxId
@@ -476,3 +478,41 @@ def test_counts_describe_the_store(clock: FakeClock) -> None:
 def test_a_store_must_belong_to_a_real_relay(clock: FakeClock) -> None:
     with pytest.raises(ValueError):
         MailboxStore("relay-99", clock)  # type: ignore[arg-type]
+
+
+# -- an expiry nobody should accept --------------------------------------------
+
+FAR_TOO_LATE = 2 * MESSAGE_TTL_S
+
+
+@pytest.mark.parametrize("lifetime", [float("nan"), float("inf"), FAR_TOO_LATE])
+def test_a_record_that_would_outlive_the_ttl_is_refused(
+    clock: FakeClock, lifetime: float
+) -> None:
+    """R9: relays forget. `NaN` was stored, never swept, and held its place for ever."""
+    store = a_store(clock)
+    record = make_record(expires_at=clock.now() + lifetime)
+
+    assert store.store(record) is StoreOutcome.INVALID
+    assert store.counts().records == 0
+
+
+def test_a_sender_whose_clock_is_a_little_ahead_is_accepted(clock: FakeClock) -> None:
+    latest = clock.now() + MESSAGE_TTL_S + TOMBSTONE_GRACE_S
+    assert a_store(clock).store(make_record(expires_at=latest)) is StoreOutcome.STORED
+
+
+@pytest.mark.parametrize("expiry", [float("nan"), float("inf")])
+def test_nothing_from_a_peer_is_kept_for_ever(clock: FakeClock, expiry: float) -> None:
+    store = a_store(clock)
+    record = make_record(body=b"record", expires_at=expiry)
+    tombstone = Tombstone(MAILBOX, make_record(body=b"acked").envelope_id, expiry)
+
+    store.absorb([record], [tombstone])
+    assert (store.counts().records, store.counts().tombstones) == (0, 0)
+
+
+def test_a_tombstone_outlives_every_record_a_relay_accepts() -> None:
+    """They were the same number, so there was no margin for a clock ahead of ours."""
+    assert DEFAULT_TTL_S == MESSAGE_TTL_S
+    assert DEFAULT_TOMBSTONE_TTL_S == MESSAGE_TTL_S + TOMBSTONE_GRACE_S

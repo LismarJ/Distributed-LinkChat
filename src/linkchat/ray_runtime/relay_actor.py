@@ -44,6 +44,7 @@ from linkchat.core.crypto.bundle import check_published_bundle
 from linkchat.core.digests import ids_digest
 from linkchat.core.mailbox import MailboxStore
 from linkchat.core.ports import (
+    BadRequest,
     MailboxFull,
     PullResult,
     Record,
@@ -201,14 +202,16 @@ class RelayActor:
     async def store(self, record: Record) -> StoreOutcome:
         """Store one record, idempotently. See `ports.RelayGateway.store`.
 
-        Raises `MailboxFull` (definite) or `RelaySyncing` (retry elsewhere).
-        Storing something tombstoned or expired is a harmless no-op success:
-        the caller must never resurrect it, and has nothing left to do.
+        Raises `MailboxFull` or `BadRequest` (definite), or `RelaySyncing` (retry
+        elsewhere). Something tombstoned or expired is not stored, and the outcome
+        says which: only the first counts as a confirmation.
         """
         self._require_ready()
         outcome = self._store.store(record)
         if outcome is StoreOutcome.FULL:
-            raise MailboxFull(f"{self._name} is at capacity for {record.mailbox_id!r}")
+            raise MailboxFull(f"{self._name} is at capacity")
+        if outcome is StoreOutcome.INVALID:
+            raise BadRequest(f"{self._name} would never keep this record")
         if outcome is StoreOutcome.STORED:
             self._wake(record.mailbox_id)
         return outcome
@@ -312,10 +315,16 @@ class RelayActor:
 
     @ray.method(concurrency_group="repair")
     async def handoff(self, records: list[Record], tombstones: list[Tombstone]) -> None:
-        """Absorb records a stand-in is returning, and tombstones we may lack."""
+        """Absorb records a stand-in is returning, and tombstones we may lack.
+
+        Raises `MailboxFull` if any record was not taken. The caller deletes its
+        copies when this returns, so a silent refusal could lose the last one.
+        """
         self._store.absorb(records, tombstones)
         for mailbox_id in {r.mailbox_id for r in records}:
             self._wake(mailbox_id)
+        if refused := self._store.refused(records):
+            raise MailboxFull(f"{self._name} refused {refused} handed-over records")
 
     @ray.method(concurrency_group="repair")
     async def digest(self, for_relay: RelayName) -> None:

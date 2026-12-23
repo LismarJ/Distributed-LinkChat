@@ -26,20 +26,20 @@ from linkchat.core.client.ordering import (
 from linkchat.core.client.outbox import Outbox, SendFn
 from linkchat.core.client.overlay import RelayView, overlay
 from linkchat.core.client.receiver import Receiver
+from linkchat.core.constants import MESSAGE_TTL_S
 from linkchat.core.crypto.acks import identity_signer, sign_ack
 from linkchat.core.crypto.bundle import encode_bundle, fetch_bundle, publish_bundle
 from linkchat.core.crypto.channel import SecureChannel
 from linkchat.core.crypto.identity import load_or_create_identity
 from linkchat.core.crypto.sessions import Sessions
-from linkchat.core.mailbox import DEFAULT_TOMBSTONE_TTL_S
 from linkchat.core.ports import Clock, RelayDirectory
 from linkchat.core.replication import send_to_three
 from linkchat.core.types import EnvelopeId, UserId
 
 log = logging.getLogger(__name__)
 
-DEFAULT_TTL_S = DEFAULT_TOMBSTONE_TTL_S
-"""How long relays keep a message. Must not exceed the tombstone TTL (ADR-0006)."""
+DEFAULT_TTL_S = MESSAGE_TTL_S
+"""How long relays keep a message (ADR-0006). Relays refuse a longer one."""
 
 REPUBLISH_S = 60.0
 """How often the bundle is published again. Relays keep it in memory only, so

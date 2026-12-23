@@ -11,6 +11,7 @@ import pytest
 from linkchat.core.constants import CHUNK_RECORDS
 from linkchat.core.digests import ids_digest
 from linkchat.core.ports import (
+    BadRequest,
     CredentialRejected,
     RelayGone,
     RelayState,
@@ -204,3 +205,10 @@ async def test_pull_page_returns_the_whole_share_over_several_pages():
     assert [len(page) for page in pages] == [CHUNK_RECORDS, CHUNK_RECORDS, 1]
     received = {record.envelope_id for page in pages for record in page}
     assert received == {record.envelope_id for record in sent}
+
+
+async def test_a_record_no_relay_may_keep_is_a_bad_request():
+    cluster = FakeCluster()
+    gateway = cluster.directory().gateway(_primary("mb-bad"))
+    with pytest.raises(BadRequest):
+        await gateway.store(make_record(mailbox="mb-bad", expires_at=float("nan")))
