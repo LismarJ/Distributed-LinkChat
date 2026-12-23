@@ -1,8 +1,7 @@
-"""The two digests that cross the wire, byte for byte.
+"""The digest that relays compare, byte for byte.
 
-Two processes compare these, so both must hash exactly the same bytes. An equal
-`mailbox_digest` counts as a confirmation that licenses deleting a copy
-(ADR-0024), which is why it is 32 bytes and not something shorter.
+Two processes hash the same mailbox and compare the results, so both must hash
+exactly the same bytes. `ids_digest` is phase 1's, and goes in S1.
 """
 
 from __future__ import annotations
@@ -10,7 +9,6 @@ from __future__ import annotations
 import hashlib
 from collections.abc import Iterable
 
-from .ports import Held
 from .types import EnvelopeId, IdsDigest, MailboxDigest
 
 DIGEST_BYTES = 32
@@ -19,27 +17,22 @@ _MAILBOX_DOMAIN = b"linkchat-mailbox-digest-v1\x00"
 _IDS_DOMAIN = b"linkchat-ids-digest-v1\x00"
 
 
-def mailbox_digest(entries: Iterable[Held]) -> MailboxDigest:
-    """What a relay holds for one mailbox: its unexpired records and tombstones.
+def mailbox_digest(envelope_ids: Iterable[EnvelopeId]) -> MailboxDigest:
+    """What a relay holds for one mailbox: the ids of its unexpired records.
 
-    BLAKE2b-256 over the domain, then for each entry in id order the id as ASCII
-    hex and one byte, `01` for a tombstone and `00` for a record. The order of
-    `entries` does not matter. Expiries are left out: each relay sets its own when
-    it is acknowledged, so two relays that agree would look different.
+    BLAKE2b-256 over the domain, then each id as ASCII hex, sorted. The order of
+    `envelope_ids` does not matter.
     """
-    hasher = hashlib.blake2b(_MAILBOX_DOMAIN, digest_size=DIGEST_BYTES)
-    for entry in sorted(entries, key=lambda held: held.envelope_id):
-        hasher.update(entry.envelope_id.encode("ascii"))
-        hasher.update(b"\x01" if entry.is_tombstone else b"\x00")
-    return MailboxDigest(hasher.digest())
+    return MailboxDigest(_digest(_MAILBOX_DOMAIN, envelope_ids))
 
 
 def ids_digest(envelope_ids: Iterable[EnvelopeId]) -> IdsDigest:
-    """The records a client expects one relay to still hold, for `wait_for_mail`.
+    """The records a client expects one relay to still hold, for `wait_for_mail`."""
+    return IdsDigest(_digest(_IDS_DOMAIN, envelope_ids))
 
-    BLAKE2b-256 over the domain, then each id as ASCII hex, in order.
-    """
-    hasher = hashlib.blake2b(_IDS_DOMAIN, digest_size=DIGEST_BYTES)
+
+def _digest(domain: bytes, envelope_ids: Iterable[EnvelopeId]) -> bytes:
+    hasher = hashlib.blake2b(domain, digest_size=DIGEST_BYTES)
     for envelope_id in sorted(envelope_ids):
         hasher.update(envelope_id.encode("ascii"))
-    return IdsDigest(hasher.digest())
+    return hasher.digest()

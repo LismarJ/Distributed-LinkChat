@@ -36,28 +36,21 @@ as submitted; and **phase 3 is 35% of the mark**. The third, the methodology's
 allowed Python for the whole project
 ([ADR-0019](decisions/0019-python-for-every-phase.md)).
 
-**Phase 2, from 2026-12-21.** The native design is written, and its twelve
-decisions were **accepted** the same day. Start with
-[`reports/Report3-Native-Software-Design-Document.md`](reports/Report3-Native-Software-Design-Document.md)
-(the SDD: one invariant, twelve decisions, the partition argument, every
-assumption and open question), then
-[`planning/phase-2-blueprint.md`](planning/phase-2-blueprint.md) (twelve steps,
-split between the two developers, with a cut list; due at the end of
-1 January, which is also the buffer). The submission itself is
-[`reports/Report4-Phase-2-Architecture-Report.md`](reports/Report4-Phase-2-Architecture-Report.md),
-drafted in the methodology's five-section template, with the seventeen
-required decisions answered and the decision table. Twelve ADRs, 0020 to 0031,
-record the decisions. Three of the designer's first positions were reversed by
-a council, recorded in
-[`design/phase-2-council-2026-12-21.md`](design/phase-2-council-2026-12-21.md).
-The report is due on 1 January, and the system is defended on 1 February 2027.
+**Phase 2, from 2026-12-21.** Three documents are current:
 
-**Before writing phase 2 code (2026-12-22):** read
-[`design/phase-2-interface-freeze.md`](design/phase-2-interface-freeze.md), the
-contract between the two developers. The definitions it freezes are in `src/`; no
-phase 2 mechanism is written yet. Its decision,
-[ADR-0032](decisions/0032-freeze-the-phase-2-interfaces-as-code.md), was accepted the
-same day.
+1. [`reports/Report4-Phase-2-Architecture-Report.md`](reports/Report4-Phase-2-Architecture-Report.md),
+   the design **and** the submission, in the methodology's five sections.
+2. [`design/phase-2-interface-freeze.md`](design/phase-2-interface-freeze.md), the contract
+   between the two developers.
+3. [`planning/phase-2-blueprint.md`](planning/phase-2-blueprint.md), who builds what and when.
+
+ADRs 0020 to 0033 record the decisions. The last one,
+[ADR-0033](decisions/0033-simplify-the-phase-2-design.md), simplified the design on
+22 December and says what each cut costs. Report 3 is history. The report is due on
+1 January, and the system is defended on 1 February 2027.
+
+**Before writing phase 2 code:** read the interface freeze. The definitions it freezes are
+in `src/`; no phase 2 mechanism is written yet.
 
 **Where to start reading (phase 1):** [`planning/phase-1-work-plan.md`](planning/phase-1-work-plan.md) for what to do next, [`design/ray-architecture.md`](design/ray-architecture.md) for the phase 1 design, [`design/fault-tolerance.md`](design/fault-tolerance.md) for failures, edge cases and tradeoffs, [`planning/phase-plan.md`](planning/phase-plan.md) for how the three phases relate, and [`design/behavioral-contract.md`](design/behavioral-contract.md) for the frozen contract both implementations are measured against.
 
@@ -67,9 +60,9 @@ same day.
 |---|---|
 | [`reports/Report1-State-of-the-Art.md`](reports/Report1-State-of-the-Art.md) | The research set merged into one argument: the brief and why it is hard, the three reference platforms studied and compared, the systems the brief does not name, the mechanism toolbox, what we take from each, and (section 9) Ray and the examiners' rules |
 | [`reports/Report2-Architecture-and-Design.md`](reports/Report2-Architecture-and-Design.md) | Five candidate architectures compared and option C chosen (sections 1 to 8); the two phases, the phase 1 design on Ray, the two-failure analysis, edge cases and tradeoffs, phase 2 in outline, the stack (sections 9 to 15) |
-| [`reports/Report4-Phase-2-Architecture-Report.md`](reports/Report4-Phase-2-Architecture-Report.md) | **The phase 2 submission**, in the methodology's template and in depth: service and guarantees; the architecture without Ray; 16 component profiles, each explained in prose; one message traced from sender to an offline recipient; every pair of failures, a proof that repair never removes the last copies, and a traced double failure; the seventeen decisions; the decision table. Describes the design; S8 brings it to *as built* |
+| [`reports/Report4-Phase-2-Architecture-Report.md`](reports/Report4-Phase-2-Architecture-Report.md) | **The phase 2 design, and the submission**, in the methodology's five sections: service and guarantees; the architecture without Ray; every component; one message traced from sender to an offline recipient; every pair of failures, with a pair traced through recovery. Then the seventeen required decisions, the trust table and the decision table |
 | [`reports/Report4-review-against-methodology-2026-12-21.md`](reports/Report4-review-against-methodology-2026-12-21.md) | Report 4 checked against the full methodology text: compliant in shape, with six findings. The two that change the plan: 1 January requires the *report*, with the native system defended at the oral exam; and Docker DNS and the restart policy fall under "ask first; silence means no" |
-| [`reports/Report3-Native-Software-Design-Document.md`](reports/Report3-Native-Software-Design-Document.md) | **Phase 2's SDD.** The Ray-free design: static roster, all-to-all probing, target sets, read-every-relay, anti-entropy with a three-confirmation drop rule, boot epochs, mutual TLS, AP under partitions. What replaced each Ray job, the fault analysis with partitions, the contract amendment, verification, the assumptions and open-questions register |
+| [`reports/Report3-Native-Software-Design-Document.md`](reports/Report3-Native-Software-Design-Document.md) | **History.** The first design of phase 2, before [ADR-0033](decisions/0033-simplify-the-phase-2-design.md) simplified it. Report 4 replaces it |
 
 The notes below are the sources the reports are built from; they keep the full detail and citations.
 
@@ -102,7 +95,7 @@ The notes below are the sources the reports are built from; they keep the full d
 | Doc | What it covers |
 |---|---|
 | [`design/behavioral-contract.md`](design/behavioral-contract.md) | **The frozen contract.** Every externally visible operation and outcome, the four delivery states, the seven guarantees and the seven things deliberately not promised. Names no Ray concept, so it should survive the redesign unchanged |
-| [`design/phase-2-interface-freeze.md`](design/phase-2-interface-freeze.md) | **The contract between the two phase 2 developers** (gate S0). Where each interface is defined and tested, who owns which file, twelve rules a signature cannot show, every message field by field, environment, commands, status and logs, the functions landing in S1, the fake's partitions, what is not frozen, and how to change what is |
+| [`design/phase-2-interface-freeze.md`](design/phase-2-interface-freeze.md) | **The contract between the two phase 2 developers** (gate S0). Where each interface is defined and tested, who owns which file, thirteen rules a signature cannot show, every message field by field, environment, commands, status and logs, the functions landing in S1, the fake's partitions, what is not frozen, and how to change what is |
 | [`design/middleware-dependency-map.md`](design/middleware-dependency-map.md) | **What Ray does for us, and what we already do.** 13 requirements Ray provides and the question each poses for the native redesign, 14 that are already ours, and the five failure semantics we measured rather than assumed |
 | [`design/ray-architecture.md`](design/ray-architecture.md) | **The phase 1 design.** Five named relay actors supervised by Ray, the fixed ring, send/receive/forget, repair, the client, security claims, design patterns, code structure, the demonstration |
 | [`design/fault-tolerance.md`](design/fault-tolerance.md) | The fault model, why three copies and no majority, element-by-element and pair analysis, eighteen edge cases, what each decision gains and loses, how each claim is tested |
@@ -123,6 +116,7 @@ Step-by-step walkthroughs for contributors, including commit series explanations
 
 | Doc | What it covers |
 |---|---|
+| [`guides/2026-12-22-simplification-guide.md`](guides/2026-12-22-simplification-guide.md) | **Read before steps S1 and S2a.** What was removed from phase 2 and why, the table of seen messages and the skip list explained, the commits one by one, the tests that protect them, and a known bug that is not fixed yet |
 | [`guides/2026-12-22-interface-freeze-guide.md`](guides/2026-12-22-interface-freeze-guide.md) | **Read before writing phase 2 code.** What freezing the interfaces means, what each new file is for, the three design mistakes it found, and where each developer starts |
 | [`guides/2026-12-21-phase-2-documents-guide.md`](guides/2026-12-21-phase-2-documents-guide.md) | **Start here for phase 2.** What to read and in what order, the system in one page, the vocabulary, the twelve decisions in one line each, what happens to the phase 1 code, its five known bugs, how the work is divided, and what to decide before coding |
 | [`guides/2026-12-06-project-learning-roadmap.md`](guides/2026-12-06-project-learning-roadmap.md) | A staged path through the whole project, from the brief to the cryptography and the cluster, with a checkpoint question at each stage and the defence readiness test |
@@ -158,15 +152,16 @@ ADRs live in [`decisions/`](decisions/), numbered, in the form *context → opti
 | [0021](decisions/0021-static-relay-roster.md) | Phase 2: a static relay roster with fixed addresses, and a roster fingerprint (council) | Accepted 2026-12-21 |
 | [0022](decisions/0022-all-to-all-reachability-probing.md) | Phase 2: failure detection by all-to-all probing, local views only, never gossiped (council) | Accepted 2026-12-21 |
 | [0023](decisions/0023-asyncio-tcp-wire-protocol.md) | Phase 2: asyncio TCP, length-prefixed msgpack, one request per connection | Accepted 2026-12-21 |
-| [0024](decisions/0024-repair-converges-to-the-target-set.md) | Phase 2: anti-entropy converges records onto the target set; a copy is dropped only after three epoch-tagged confirmations | Accepted 2026-12-21 |
+| [0024](decisions/0024-repair-converges-to-the-target-set.md) | Phase 2: anti-entropy converges records onto the target set. Its rule for dropping copies is withdrawn | Accepted 2026-12-21, amended by 0033 |
 | [0025](decisions/0025-seven-relays-and-read-every-reachable-relay.md) | Phase 2: seven relays; readers ask every relay they can reach | Accepted 2026-12-21 |
 | [0026](decisions/0026-no-relay-supervisor-boot-epochs.md) | Phase 2: no supervisor of ours; a restarted relay is a new empty incarnation with a boot epoch (council) | Accepted 2026-12-21 |
 | [0027](decisions/0027-mutual-tls-between-relays.md) | Phase 2: mutual TLS between relays, server-auth TLS from clients | Accepted 2026-12-21 |
 | [0028](decisions/0028-structured-logs-and-inspection.md) | Phase 2: JSON-lines logs, a richer `status`, `linkchat inspect` | Accepted 2026-12-21 |
-| [0029](decisions/0029-fault-injection-transport-and-docker-networks.md) | Phase 2: faults injected in our transport for tests, Docker networks for graded partitions (council) | Accepted 2026-12-21 |
+| [0029](decisions/0029-fault-injection-transport-and-docker-networks.md) | Phase 2: faults injected in our transport, and one real split with Docker networks (council) | Accepted 2026-12-21, amended by 0033 |
 | [0030](decisions/0030-behavioral-contract-amendment-for-partitions.md) | Phase 2: amend the behavioural contract for partitions (forced by E8, not by removing Ray) | Accepted 2026-12-21 |
 | [0031](decisions/0031-retire-the-ray-runtime.md) | Measure the Ray system, tag it, then remove it from `main` | Accepted 2026-12-21 |
 | [0032](decisions/0032-freeze-the-phase-2-interfaces-as-code.md) | Freeze the phase 2 interfaces as code, with thirteen corrections to the design | Accepted 2026-12-22 |
+| [0033](decisions/0033-simplify-the-phase-2-design.md) | Simplify the phase 2 design: relays never delete extra copies, no tombstones, clients ask once a second, one limit on calls, one fault file, one report | Accepted 2026-12-22 |
 
 
 

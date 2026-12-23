@@ -1,6 +1,7 @@
 # ADR-0028: Structured JSON-lines logs, a richer `status`, and `linkchat inspect`
 
 **Status:** accepted 2026-12-21 · **Date:** 2026-12-21 · **Deciders:** Jocdan Lismar López Mantecón, for the team
+**Amended 2026-12-22 by [ADR-0033](0033-simplify-the-phase-2-design.md):** the `ae.drop` event is gone, and so are the tombstone counts.
 **Applies to:** phase 2 · **Closes:** the methodology audit's gap "structured logs and stable identifiers" ([`../planning/methodology-compliance.md`](../planning/methodology-compliance.md) §7)
 **Inputs:** SDD [§7.13](../reports/Report3-Native-Software-Design-Document.md) · research [§8](../research/08-native-runtime-options.md)
 

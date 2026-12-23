@@ -1,6 +1,7 @@
 # ADR-0020: Under partitions, stay available: three distinct relays, sloppy quorum, merge by union
 
 **Status:** accepted 2026-12-21 · **Date:** 2026-12-21 · **Deciders:** Jocdan Lismar López Mantecón, for the team
+**Amended 2026-12-22 by [ADR-0033](0033-simplify-the-phase-2-design.md):** there are no tombstones. A `store` of a message already read is simply kept again, and counts as a confirmation. The two sides still merge by union, and a deletion that missed one side is repeated by the recipient.
 **Applies to:** phase 2 · **Supersedes, for phase 2:** [ADR-0005](0005-three-copies-before-sent.md) (whose rule survives; its "not partition-safe" caveat is what this ADR answers)
 **Inputs:** SDD [§7.5, §7.9, §10](../reports/Report3-Native-Software-Design-Document.md) · research [§1](../research/08-native-runtime-options.md)
 

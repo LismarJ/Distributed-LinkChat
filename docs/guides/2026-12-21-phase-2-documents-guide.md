@@ -1,5 +1,10 @@
 # Guide to the phase 2 documents
 
+> **Simplified on 2026-12-22, after this guide was written**
+> ([ADR-0033](../decisions/0033-simplify-the-phase-2-design.md)). Ignore what it says about
+> tombstones, the drop rule, parked `wait` calls and work classes: they are gone. Report 3
+> is history. Read [Report 4](../reports/Report4-Phase-2-Architecture-Report.md) instead.
+
 **Updated:** 2026-12-22 · **Branch:** `docs/phase-2-native-design`
 **For:** the other half of the team. It assumes you know the phase 1 code and have read none of the new documents.
 

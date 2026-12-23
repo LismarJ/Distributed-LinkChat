@@ -10,7 +10,7 @@ from __future__ import annotations
 import pytest
 
 from linkchat.core.client.client import DEFAULT_TTL_S
-from linkchat.core.constants import MESSAGE_TTL_S, TOMBSTONE_GRACE_S
+from linkchat.core.constants import CLOCK_GRACE_S, MESSAGE_TTL_S
 from linkchat.core.mailbox import DEFAULT_TOMBSTONE_TTL_S, MailboxStore
 from linkchat.core.ports import StoreOutcome, Tombstone
 from linkchat.core.ring import primaries, stand_ins
@@ -498,7 +498,7 @@ def test_a_record_that_would_outlive_the_ttl_is_refused(
 
 
 def test_a_sender_whose_clock_is_a_little_ahead_is_accepted(clock: FakeClock) -> None:
-    latest = clock.now() + MESSAGE_TTL_S + TOMBSTONE_GRACE_S
+    latest = clock.now() + MESSAGE_TTL_S + CLOCK_GRACE_S
     assert a_store(clock).store(make_record(expires_at=latest)) is StoreOutcome.STORED
 
 
@@ -515,4 +515,4 @@ def test_nothing_from_a_peer_is_kept_for_ever(clock: FakeClock, expiry: float) -
 def test_a_tombstone_outlives_every_record_a_relay_accepts() -> None:
     """They were the same number, so there was no margin for a clock ahead of ours."""
     assert DEFAULT_TTL_S == MESSAGE_TTL_S
-    assert DEFAULT_TOMBSTONE_TTL_S == MESSAGE_TTL_S + TOMBSTONE_GRACE_S
+    assert DEFAULT_TOMBSTONE_TTL_S == MESSAGE_TTL_S + CLOCK_GRACE_S

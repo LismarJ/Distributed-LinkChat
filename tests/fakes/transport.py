@@ -28,8 +28,8 @@ from collections.abc import Sequence
 from linkchat.core.constants import (
     CHUNK_BUNDLES,
     CHUNK_RECORDS,
-    CHUNK_TOMBSTONES,
     MAX_ACK_IDS,
+    MAX_LISTED_IDS,
     RELAY_NAMES,
 )
 from linkchat.core.crypto.acks import check_ack
@@ -230,11 +230,22 @@ class _FakeGateway(RelayGateway):
         return outcome
 
     async def fetch(
-        self, mailbox_id: MailboxId, credential: Credential
+        self,
+        mailbox_id: MailboxId,
+        credential: Credential,
+        skip: Sequence[EnvelopeId] = (),
     ) -> Sequence[Record]:
         await self._cluster._transport(self._name)
         self._require_ready()
-        return self._store().fetch(mailbox_id)
+        if len(skip) > MAX_LISTED_IDS:
+            raise BadRequest(f"{len(skip)} ids to skip")
+        unwanted = set(skip)
+        oldest_first = sorted(
+            self._store().fetch(mailbox_id),
+            key=lambda record: (record.expires_at, record.envelope_id),
+        )
+        wanted = [r for r in oldest_first if r.envelope_id not in unwanted]
+        return wanted[:CHUNK_RECORDS]
 
     async def ack(
         self,
@@ -339,7 +350,7 @@ class _FakePeers(RelayPeers):
         self, peer: RelayName, for_relay: RelayName, cursor: str | None = None
     ) -> PeerReply[PullPage]:
         await self._cluster._transport(peer)
-        records, tombstones = self._cluster.stores[peer].share_for(for_relay)
+        records, _ = self._cluster.stores[peer].share_for(for_relay)
         bundles = sorted(self._cluster.prekeys[peer].items())
         # The cursor is a page number: enough while nothing changes between pages.
         page = int(cursor or 0)
@@ -349,14 +360,12 @@ class _FakePeers(RelayPeers):
 
         done = (
             len(records) <= (page + 1) * CHUNK_RECORDS
-            and len(tombstones) <= (page + 1) * CHUNK_TOMBSTONES
             and len(bundles) <= (page + 1) * CHUNK_BUNDLES
         )
         return PeerReply(
             self._cluster.epochs[peer],
             PullPage(
                 records=records[this_page(CHUNK_RECORDS)],
-                tombstones=tombstones[this_page(CHUNK_TOMBSTONES)],
                 bundles=dict(bundles[this_page(CHUNK_BUNDLES)]),
                 next_cursor=None if done else str(page + 1),
             ),

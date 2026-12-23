@@ -177,8 +177,14 @@ class _ActorRelayGateway(RelayGateway):
         )
 
     async def fetch(
-        self, mailbox_id: MailboxId, credential: Credential
+        self,
+        mailbox_id: MailboxId,
+        credential: Credential,
+        skip: Sequence[EnvelopeId] = (),
     ) -> Sequence[Record]:
+        """Phase 1's: the whole mailbox at once, so there is nothing to skip."""
+        if skip:
+            raise NotImplementedError(PHASE_2_ONLY)
         return await _invoke(
             self._directory,
             self._name,

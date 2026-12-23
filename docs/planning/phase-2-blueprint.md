@@ -2,7 +2,7 @@
 
 **Status:** plan, decisions accepted 2026-12-21 · **Written:** 2026-12-21 · **Revised:** 2026-12-21, after an adversarial review (§8), and again with the team's answers: two people, every day, due at the end of 1 January · **Due:** the report at the end of 2027-01-01, the system at the first oral defence on **2027-02-01** (§4)
 **For:** the team (two developers, A1), working with Claude Code
-**Executes:** [Report 3, the phase 2 SDD](../reports/Report3-Native-Software-Design-Document.md) and [ADR-0020](../decisions/0020-ap-sloppy-quorum-under-partitions.md) to [ADR-0031](../decisions/0031-retire-the-ray-runtime.md)
+**Executes:** [Report 4](../reports/Report4-Phase-2-Architecture-Report.md), the [interface freeze](../design/phase-2-interface-freeze.md) and [ADR-0020](../decisions/0020-ap-sloppy-quorum-under-partitions.md) to [ADR-0033](../decisions/0033-simplify-the-phase-2-design.md)
 **Supersedes:** the day windows of [`phase-plan.md`](phase-plan.md) §5, all of whose early dates have passed
 
 Each step below is one pull request, written so that either developer, or a
@@ -18,6 +18,13 @@ that, each step stands alone.
 > [ADR-0032](../decisions/0032-freeze-the-phase-2-interfaces-as-code.md)
 > (accepted) moves some tasks between steps S0 to S6. Where it differs from a
 > step below, the ADR wins.
+
+> **Simplified, 2026-12-22.**
+> [ADR-0033](../decisions/0033-simplify-the-phase-2-design.md) removed the drop rule,
+> tombstones, parked `wait` calls and the separate limits per kind of call. The steps
+> below are already corrected. The days in §4 were **not** estimated again: S3, S4 and S5
+> now have less work than their days. References to the SDD (Report 3) are background
+> only. Where it disagrees with Report 4 or the freeze, it is wrong.
 
 ## 1. Assumptions and open questions for this plan
 
@@ -59,7 +66,7 @@ other's mechanisms for the individual phase 3 defence.
 
 **Graded mechanisms are written by their owner.** Phase 1's rule (the headers
 of `core/replication.py` and `core/repair.py`) still applies. The bodies of
-`target_set`, the drop rule, the anti-entropy plan and the read path are
+`target_set`, the anti-entropy plan and the read path are
 written by the developer who will defend them. Agents may write tests,
 plumbing and scripts.
 
@@ -72,7 +79,7 @@ correctness lives, and for S7's analysis; *default* elsewhere.
 |---|---|---|
 | Owns | Core placement and repair, the relay node, reachability, anti-entropy | The transport, the client directory, image and scripts, the fake transport's partitions, fault injection, the workload and measurements, TLS if there is time |
 | Steps | S1, S3, S5 | S2a, S4, S2b, S5f, S6, S9 |
-| Defends at phase 3 | Why two failures plus a partition lose nothing (C1, C2, C4, C6; the rank argument) | What is on the wire, who may call what, how faults were injected and measured |
+| Defends at phase 3 | Why two failures plus a partition lose nothing (C1, C2, C4, C6; Report 4 §5.3) | What is on the wire, who may call what, how faults were injected and measured |
 | Shared | S0, S7, S8, and reviewing each other's steps |
 
 ```
@@ -93,8 +100,8 @@ correctness lives, and for S7's analysis; *default* elsewhere.
              └────────┬────────────────┘   │ S2b TLS            (B) │ 26
                       │                    └──────┬─────────────────┘
   27–29 Dec  ┌────────▼────────────────┐   ┌──────▼─────────────────┐
-             │ S5 anti-entropy, drop   │◄──│ S5f fake link matrix   │ 27 AM (B)
-             │ rule, partition fuzz (A)│   │ S4 end-to-end with S3  │ 27 PM (B)
+             │ S5 anti-entropy and     │◄──│ S5f fake link matrix   │ 27 AM (B)
+             │ partition fuzz       (A)│   │ S4 end-to-end with S3  │ 27 PM (B)
              └────────┬────────────────┘   │ S6 partitions, scripts,│ 28–29 (B)
                       │                    │ scenarios, workload    │
                       │                    └──────┬─────────────────┘
@@ -121,7 +128,7 @@ has six weeks and not eleven days.
 | By | What must be true |
 |---|---|
 | **1 January** | Report 4 is submitted. Its status paragraph says plainly what is built and what is not |
-| **17 January** | Feature freeze: S1 to S7 merged, TLS (S2b), and X3 and X2 if chosen |
+| **17 January** | Feature freeze: S1 to S7 merged, TLS (S2b), and X3 if chosen |
 | **25 January** | The phase 3 campaign is run and recorded: every scenario, the measurements, and the comparison with Ray (S9) |
 | **31 January** | At least three full rehearsals. Each of you defends the whole system alone, including the other's part |
 | **1 February** | First oral defence |
@@ -131,7 +138,7 @@ What this changes:
   what leaves January for the campaign and the defence, which are 35% of the
   mark. A step that slips past 1 January continues. It is not cut.
 - **The cut list (§5) is now judged at the feature freeze**, not in December.
-- **X3 and X2 both fit** in January (§5a). X1 is still not built.
+- **X3 fits** in January (§5a). X1 is not built, and X2 is withdrawn.
 - **S8 splits.** Only its report and submission tasks belong to 1 January. The
   rest (documents as built, the audit, the cross-explanation) moves to
   January.
@@ -162,9 +169,7 @@ What this changes:
 - B = 0.25 + 1.75 + 2.5 + 1.0 + 0.5 + 2.0 + 1.0 + 0.5 + 1.0 = **10.5**.
 
 **The required fixes** of SDD §7.14 fit inside steps already budgeted:
-- `wait` semantics in S3, whose 3 days hold an estimate of about 2.75;
-- the content-hash checks and tombstone caps in S4, whose 2.5 days hold an
-  estimate of about 2.
+- the content-hash checks in S4, whose 2.5 days hold an estimate of about 2.
 
 **Equal in days, not in kind.** Dev A carries the critical path and the
 subtlest correctness (S3, S5), with about half a day to a day of real slack
@@ -198,13 +203,13 @@ stated limit, not hidden.
 
 1. **TLS (S2b, scheduled 26 December) → plain TCP** on the isolated network, phase 1's threat model stated, F20 tested at the fake-transport level ([ADR-0027](../decisions/0027-mutual-tls-between-relays.md)).
 2. **Bundles in anti-entropy → publish to every relay only** (phase 1's mechanism, with seven relays).
-3. **Park on the client's target set → park on its first member only** (phase 1's behaviour; the 25 s timeout bounds the delay).
+3. *(Withdrawn 2026-12-22: there is no parked call left to simplify.)*
 4. **`slow-and-lossy` at container level → fake-transport level only** (as in phase 1).
 5. **`linkchat inspect` → `status.sh` only.**
 6. **The restart-policy demonstration** (a process killed and restarted quickly). Correctness never depended on it.
 7. **Latency percentiles (native in S7, Ray in S9) → phase 3**, measured side by side from the tag.
 
-**Never cut:** anti-entropy with the drop rule, read-every-relay, boot epochs,
+**Never cut:** anti-entropy, read-every-relay, boot epochs,
 the partition scenarios (F5, F6, F7), the churn scenario under the same names
 (F18), the two-failure scenarios, the partition fuzz with its planted-bug
 check, and the contract amendment.
@@ -219,14 +224,14 @@ Each one not built stays a stated limit.
 | # | Addition | What it closes | Owner | Effort | Depends on |
 |---|---|---|---|---|---|
 | **X1** | **Two-roster transition** (redesigned after the second review), and the `churn-new-relay` scenario:<ul><li>certificates for the union of both rosters;</li><li>pass 1 restarts every relay with `NEXT_RELAYS`, so it accepts every peer operation from either fingerprint;</li><li>pass 2 switches each relay to the new roster;</li><li>confirmations count across fingerprints (sound in the union order);</li><li>the fingerprint hashes the sorted names;</li><li>`roster-change.sh` waits for convergence between restarts, and aborts after 120 s (SDD §7.2)</li></ul> | F18 churn with *new* relay identities, which the phase 3 campaign likely includes | Dev A | 1.5–2 d | **S5 merged** |
-| **X2** | **Signed tombstones.** Keep each ack's credential with its tombstones; anti-entropy carries it; the receiver runs `check_ack` before applying (SDD §7.12) | A malicious member relay deleting mail early (P19); makes ADR-0018 hold between relays | Dev A or B | 0.5–1 d | S5 |
-| **X3** | **The recipient deletes junk** (corrected after the second review). Acknowledge envelopes with a forged X3DH header, or that have failed **AEAD authentication only** against every session with the sender for at least 10 minutes over at least three rounds. Other errors never count. Log `junk_deleted` (SDD §7.12) | An outsider filling a mailbox to block delivery (P25), partly: the attacker can refill | Dev A | 0.5 d | S3 and S4's required fixes (tombstone caps, `wait` semantics) |
+| ~~X2~~ | **Withdrawn 2026-12-22** (ADR-0033): there are no tombstones to sign. *It was:* **Signed tombstones.** Keep each ack's credential with its tombstones; anti-entropy carries it; the receiver runs `check_ack` before applying (SDD §7.12) | A malicious member relay deleting mail early (P19); makes ADR-0018 hold between relays | Dev A or B | 0.5–1 d | S5 |
+| **X3** | **The recipient deletes junk** (corrected after the second review). Acknowledge envelopes with a forged X3DH header, or that have failed **AEAD authentication only** against every session with the sender for at least 10 minutes over at least three rounds. Other errors never count. Log `junk_deleted` (SDD §7.12) | An outsider filling a mailbox to block delivery (P25), partly: the attacker can refill | Dev A | 0.5 d | S1 (the receiver's skip list) and S4's required fixes |
 
 **Priorities, if there is room** (the capacity paragraph below says there is
 room for about one):
-1. **X3.** Small, and the `mailbox-spam` scenario needs it to show recovery.
-2. **X2.** Closes a stated security limit (a member relay deleting mail early).
-3. **X1: designed, not built** (revised 2026-12-21 after reading the
+1. **X3. Still to be decided by the team.** Small, and the `mailbox-spam` scenario needs
+   it to show recovery.
+2. **X1: designed, not built** (revised 2026-12-21 after reading the
    methodology). The campaign uses only scenarios we disclose, and projects
    must "not invent architectural elements merely to satisfy a predefined
    scenario". Our roster is static by design, so F18 is covered by
@@ -238,18 +243,15 @@ and S4 regardless.
 
 **The spare-time rule.** Dev A's estimates sit below the days given to S3
 and S5 (§4). Dev B's do not.
-- Time Dev A saves in **S3** goes to **X3** (small, and its prerequisites
-  land in S3 and S4).
-- Time Dev A saves in **S5** goes to **X2**, which depends on S5.
+- Time Dev A saves in **S3** goes to **X3**, if the team chooses it.
 - Dev B has no slack, so no candidate is assigned to Dev B. If Dev B finishes
   early anyway, that time goes to reviewing S5.
 - Spare time is never spent in advance: a candidate starts only once the step
   it depends on is merged.
 
 **Capacity, revised 2026-12-21.** The defence on 1 February removes the limit
-of one candidate. **Recommendation:** build X3, then X2, after S5 is merged and
-before the feature freeze on 17 January. Whatever is not built stays a stated
-limit. X1 is not built.
+of one candidate. **Recommendation:** build X3 after S5 is merged and before the
+feature freeze on 17 January. If it is not built, it stays a stated limit.
 
 ---
 
@@ -261,7 +263,7 @@ limit. X1 is not built.
 
 **Done on 2026-12-21:** tasks 3 (the tag), 5 and 7, and the decisions in
 task 1 (all twelve ADRs accepted). **Done on 2026-12-22:** task 4, the freeze.
-**Still to do:** the joint reading, the names, and the candidates X2 and X3.
+**Still to do:** the joint reading, the names, and candidate X3.
 
 **Context.** Twelve ADRs (0020 to 0031) were *proposed*. Nothing should be
 built on an ADR the team has not accepted. Phase 1 froze `core/ports.py` at a
@@ -313,14 +315,17 @@ in-process test addressing. The Ray system must be tagged before S1 deletes it
 **Changed by [ADR-0032](../decisions/0032-freeze-the-phase-2-interfaces-as-code.md) (2026-12-22):**
 - tasks 1 and 8 are mostly done;
 - `ring.py` and `MailboxStore` take the relay **names**, not a `Roster`;
-- `MailboxStore` gains `entries`, `mailboxes` and an `absorb` that returns outcomes (from S5);
+- `MailboxStore` gains `ids`, `mailboxes` and an `absorb` that returns outcomes (from S5);
 - **already fixed on 2026-12-22, with tests:** task 6 (the TTL constants), and the limit on
   `expires_at` and the `tombstoned` outcome of task 3. `send_to_three` counts only
-  `accepted` outcomes. The receiver drops invalid copies before merging (from S4), splits
-  acknowledgements at `MAX_ACK_IDS` before signing, and puts no overall limit on `fetch`.
+  `accepted` outcomes. The receiver drops invalid copies before merging (from S4).
   `handoff` raises `MailboxFull` when a record is refused, through `MailboxStore.refused`,
   which goes once `absorb` returns outcomes.
   Read these changes before you defend them: they are in the send and read paths.
+
+**Changed by [ADR-0033](../decisions/0033-simplify-the-phase-2-design.md) (2026-12-22):** the
+receiver gets a new loop (task 5), tombstones go (task 13), and the sender's limit stops
+applying to repair (task 3).
 
 **Context.** The core assumes five fixed relay names
 (`constants.RELAY_NAMES`), and so do several modules:
@@ -343,17 +348,21 @@ Phase 2 places over a configured roster of seven
    rendezvous hashing exactly as it is.
 3. `core/mailbox.py`: `MailboxStore(relay, roster, clock)`; remove the
    `RELAY_NAMES` check; `share_for` and `mailboxes_not_ours` use the roster;
-   refuse `store` when `expires_at` is beyond now + TTL + grace (SDD §7.7);
-   `store` of a tombstoned id returns a `tombstoned` outcome that counts as
-   accepted (SDD §7.9).
+   refuse `store` when `expires_at` is beyond now + TTL + grace (done);
+   `store` refuses at 1 000 records per mailbox and `absorb` does not, up to
+   `MAX_LISTED_IDS`; `fetch(mailbox_id, skip)` as in the freeze §7.
 4. `core/replication.py`: take the roster from the directory; stop setting `hint`.
-5. `core/client/receiver.py`: delete the assertion; read every roster relay at
-   once; acknowledge to every relay that answered; park on the client's
-   target set (the first three relays of the preference list that are
-   reachable from this client) and wake on the first.
+5. `core/client/receiver.py`, the new loop (freeze §4, rules 4, 5, 7 and 8):
+   - delete the assertion; read every roster relay at once; acknowledge to
+     every relay that answered;
+   - one round a second (`LINKCHAT_POLL_INTERVAL_S`), and at once after a full
+     answer if the round read something new or added to the skip list;
+   - an envelope that fails to open goes on the skip list. Empty the whole list
+     when no relay sent a full answer, at most every 20 s;
+   - delete `_park`, the splitting in `_ack`, and their tests: a round has at
+     most 896 ids.
 6. `core/client/client.py`: give `DEFAULT_TTL_S` its own constant (7 days)
-   instead of `DEFAULT_TOMBSTONE_TTL_S` (line 41). Set the tombstone TTL to
-   7 days plus 5 minutes.
+   instead of `DEFAULT_TOMBSTONE_TTL_S` (done).
 7. `core/client/overlay.py`; `core/crypto/bundle.py` (`publish_bundle` takes
    one snapshot of the names).
 8. `core/ports.py`: the changes frozen at S0 (SDD §8.1).
@@ -375,6 +384,13 @@ Phase 2 places over a configured roster of seven
       with "no runtime wired yet (blueprint S4)".
 12. Move the loop-supervision wrapper from `ray_runtime/relay_actor.py` into a
     new Ray-free `core/loops.py` **before** deleting the file, with its tests.
+13. **Remove tombstones and `wait_for_mail`** (its own commit, after Ray is gone,
+    because Ray's code calls them). The list is in the freeze §3, "Phase 1
+    leftovers". Phase 1's fuzz must still pass: a message that comes back after
+    its `ack` is now recognised by the client and acknowledged again.
+    The count also leaves `GET /api/relays`, the browser panel (rebuild the UI)
+    and the behavioural contract, with a dated entry in its §7. Delete
+    `History.trim_seen` too.
 
 **Tests to add (first, and failing before the change).**
 - `target_set` with 0 to 4 relays unreachable: always the first three
@@ -383,10 +399,12 @@ Phase 2 places over a configured roster of seven
   **1.5 percentage points** of 14.3% over 20 000 mailboxes.
 - Read-all: with two relays killed and the record on one survivor, the
   receiver delivers it; with a record only on a stand-in, it delivers it.
-- The acknowledgement reaches every answering relay, including those that
-  never held the record, where a tombstone is written.
-- `store` of a tombstoned id is accepted (`tombstoned`); `store` with an
-  over-long `expires_at` is refused.
+- The acknowledgement reaches every answering relay. One that missed it offers
+  the message again, and the user sees it once.
+- 50 good envelopes behind 2 600 unreadable ones all arrive, also when every
+  round takes 2 s. One that cannot be opened at first, and can be later, arrives.
+- A full mailbox refuses a `store` and still takes copies through `absorb`.
+- `store` with an over-long `expires_at` is refused (done).
 
 **Verification.**
 ```bash
@@ -409,7 +427,7 @@ the tag keeps the Ray system.
 **Owner:** Dev B · **When:** 22–23 Dec · **Depends on:** S0 · **Model:** default
 **On the critical path:** S3 builds on it. **Parallel with:** S1
 **Changed by [ADR-0032](../decisions/0032-freeze-the-phase-2-interfaces-as-code.md) (2026-12-22):** gains
-`native/peers.py` from S3, and `probe` shares the limit of `status`, not of `push`.
+`native/peers.py` from S3.
 
 **Context.** Ray carried every call. Phase 2 uses asyncio TCP, a 4-byte
 length prefix, msgpack bodies, one request per connection
@@ -417,7 +435,8 @@ length prefix, msgpack bodies, one request per connection
 the single chokepoint for sockets and fault injection
 ([ADR-0029](../decisions/0029-fault-injection-transport-and-docker-networks.md)).
 It takes an `ssl` parameter from the start so that TLS (S2b) can be added
-without touching callers. The protocol is in SDD §8.2.
+without touching callers. The protocol is in
+[section 5 of the freeze document](../design/phase-2-interface-freeze.md).
 
 **Tasks.**
 1. `linkchat/native/wire.py`: encode and decode frames (≤ 1 MiB,
@@ -431,20 +450,20 @@ without touching callers. The protocol is in SDD §8.2.
      reads one frame and closes.
    - A timeout or a refused connection becomes `RelayUnreachable`.
    - It consults the fault table before connecting.
-3. `linkchat/native/faults.py`: per (caller, callee): drop, delay, duplicate.
-   Parsed from `LINKCHAT_FAULTS` at start; off when unset. No
-   administrative operation.
+3. `linkchat/native/faults.py`: per (caller, callee): drop, delay, lose some,
+   duplicate. `LINKCHAT_FAULTS` is the path of a file, read again when it
+   changes; off when unset. No administrative operation. A file with a mistake
+   keeps the last good rules and logs an error.
 4. `linkchat/native/server.py`:
    - `start_server`, and dispatch by `op` to handlers;
-   - one semaphore per work class (client 256, waiters 1000, peer 16,
-     status 16);
-   - a `wait` over its limit is refused, not queued; at most 1 500
-     connections; a connection with no complete request in 5 s is closed;
+   - at most 256 calls at once, and `busy` for the next; `probe` is exempt;
+   - at most 512 connections; one that has not sent its request, or not taken
+     its answer, in 5 s is closed;
    - the responder's epoch added to every response;
    - a hook for the peer-certificate check, active once S2b lands.
-5. Paging (SDD §7.14, item 5): `fetch`, `fetch_ids` and `pull` answer with at
-   most 128 records and a cursor. **Test:** 1 000 envelopes in one mailbox are
-   all fetched.
+5. `fetch`, `fetch_ids`, `pull` and `push` carry at most 128 records. Only `pull` has a
+   cursor. **Test:** while 256 calls are held open, the next gets `busy` at once
+   and a `probe` still gets its answer.
 6. A roster entry may list two addresses (ADR-0021): connect to both at once
    and keep the first that succeeds.
 
@@ -486,7 +505,7 @@ revert freely.
 
 **Context.** A relay is now a plain process: one event loop, a `MailboxStore`,
 background loops under supervision, `SYNCING` then `READY` (SDD §7.1). While
-`SYNCING` it accepts `store` and refuses `fetch` and `wait`. It probes every
+`SYNCING` it accepts `store` and refuses `fetch`. It probes every
 other relay every second, with hysteresis
 ([ADR-0022](../decisions/0022-all-to-all-reachability-probing.md)). It carries a
 random boot epoch in every reply ([ADR-0026](../decisions/0026-no-relay-supervisor-boot-epochs.md)).
@@ -508,19 +527,9 @@ never fatal (SDD §7.8.1). An unreachable peer is never a loop failure.
    - the lifecycle;
    - the startup pull (`core.repair.resync` over every roster peer, bounded
      by `SYNC_DEADLINE_S`, never exiting);
-   - the TTL sweep loop under `core/loops.py`;
-   - a single-loop `wait_for_mail`.
+   - the TTL sweep loop under `core/loops.py`.
 5. A JSON-lines log formatter ([ADR-0028](../decisions/0028-structured-logs-and-inspection.md)) and the event names.
 6. `python -m linkchat.native relay` and `python -m linkchat.native inspect`.
-7. **Required fix (SDD §7.14, item 3; latent in phase 1): `wait` returns only
-   on new mail.**
-   - `wait_for_mail` takes `known`, a digest of the ids the caller expects
-     that relay to still hold (those it returned, minus those just
-     acknowledged). The relay returns at once only if its current ids differ.
-   - The receiver backs off (1 s, doubling to 25 s) when a `wait` reports new
-     mail and the next round commits nothing. A plain timeout does not count.
-   - Test: an envelope the recipient cannot read does not make the receive
-     loop spin; count fetches over 10 s.
 
 **Tests to add.**
 - In process: seven `RelayNode`s on localhost ports (`name=host:port`
@@ -535,8 +544,6 @@ never fatal (SDD §7.8.1). An unreachable peer is never a loop failure.
 - An unreachable peer does not count towards `MAX_LOOP_FAILURES`.
 - A relay with a different roster is refused (`roster_mismatch`) for every
   peer operation.
-- `wait_for_mail` wakes on a `store` to the same mailbox (phase 1's E4
-  regression, on one loop).
 - Logs never contain a 64-hex mailbox id.
 
 **Verification.**
@@ -589,15 +596,12 @@ Ray. Containers start one by one, in any order, without Compose, under
    - `decode_bundle` verifies the prekey signature, on relays and clients, and
      `fetch_bundle` skips a bundle that fails; at most 10 000 bundles per
      relay (SDD §7.14, items 7 and 8);
-   - tombstones are capped at 2 000 per mailbox and 100 000 per relay, oldest
-     evicted first.
 
    Tests:
    - junk stored under a real id is refused, and the real copy is then
      accepted;
    - a reader given one junk and one real copy delivers the real one;
-   - 10 000 self-signed acks for made-up ids leave at most 2 000 tombstones;
-   - an evicted tombstone's record, stored again, is still shown once;
+   - 10 000 self-signed acks for made-up ids leave nothing behind;
    - a bundle with the right identity key and a forged prekey is refused.
 
 **Verification.**
@@ -650,33 +654,29 @@ for each shape.
 
 ---
 
-### S5 — Anti-entropy, the drop rule, and the partition fuzz
+### S5 — Anti-entropy and the partition fuzz
 
 **Owner:** Dev A · **When:** 27–29 Dec · **Depends on:** S3; S5f for the fuzz · **Model:** strongest · **Reviewer:** Dev B, line by line
 
-**Changed by [ADR-0032](../decisions/0032-freeze-the-phase-2-interfaces-as-code.md) (2026-12-22):** a copied tombstone
-keeps its expiry, `digest` and `pairs` arrive earlier (S1), and this step ports
-`test_fuzz_two_failures.py`, which calls the retired `handoff_round`.
+**Changed by [ADR-0032](../decisions/0032-freeze-the-phase-2-interfaces-as-code.md) (2026-12-22):** `ids` and `mailboxes`
+arrive earlier (S1), and this step ports `test_fuzz_two_failures.py`, which calls the
+retired `handoff_round`.
+**Changed by [ADR-0033](../decisions/0033-simplify-the-phase-2-design.md) (2026-12-22):** repair only
+copies. There is no drop rule, no proof about it and no tombstone.
 
 **Context.** This step is the durability guarantee
-([ADR-0024](../decisions/0024-repair-converges-to-the-target-set.md), SDD
-§7.8, proof in §10.1).
-- Every holder converges a record onto its target set using per-mailbox
-  digests.
-- A copy is dropped only when the relay is not a target, three targets have
-  confirmed within `CONFIRM_WINDOW_S` with their current epochs, and the
-  target set has been stable for `DROP_GRACE_S`.
+([ADR-0024](../decisions/0024-repair-converges-to-the-target-set.md), Report 4
+§3.14 and §5.3).
+- Every holder copies a record to its target set, using per-mailbox digests.
+- Nobody ever deletes a copy because another relay has one.
 - Any change in reachability triggers an immediate sweep.
-- Tombstones and prekey bundles travel the same way.
+- Prekey bundles travel the same way.
 
 **Tasks.**
 1. *27 Dec, while S5f is built:*
-   - `core/mailbox.py`: `digest(mailbox)` (BLAKE2b over the sorted
-     `(envelope_id, is_tombstone)` pairs of unexpired entries) and
-     `pairs(mailbox)`;
    - `core/repair.py`, as pure functions written by Dev A: the sweep plan,
-     the diff, the confirmation book keyed by (peer, epoch) with times, and
-     the drop rule. Retire `handoff_round`.
+     the diff, and the confirmation book keyed by (peer, epoch), which only
+     feeds `under_replicated`. Retire `handoff_round`.
 2. `linkchat/native/relay.py`:
    - the anti-entropy loop (2 s per peer, round robin, and an immediate
      sweep on any reachability change);
@@ -687,16 +687,19 @@ keeps its expiry, `digest` and `pairs` arrive earlier (S1), and this step ports
    Seeded rounds of random sends interleaved with random pairs of failures,
    random partitions in the four shapes, and heals. **Invariants checked
    after the final heal:**
-   - every `sent` message is delivered exactly once to its recipient;
-   - after enough rounds, every unexpired, unacknowledged record has three
-     holders;
-   - every drop followed confirmations from three higher-ranked relays. Do
-     not count live copies at that moment: a target may crash after
-     confirming, which is allowed.
+   - every `sent` message is shown exactly once to its recipient;
+   - after enough rounds, every unexpired, unacknowledged record has at least
+     three holders;
+   - once every recipient has been online for one full sweep, no relay holds
+     an acknowledged record.
 
-**The planted-bug check (mandatory).** Temporarily change the drop rule to
-drop after one confirmation. The fuzz must fail. Record the failing seed in
-the PR description, then remove the plant. Phase 1's fuzz caught a planted bug
+   One of the shapes fills a mailbox to the sender's limit with different mail
+   on each side.
+
+**The planted-bug check (mandatory).** Temporarily make repair stop at two
+copies instead of three. The fuzz must fail, because it kills two more relays
+after each repair. Do the same with the sender's limit applied to repair.
+Record the failing seeds in the PR description, then remove the plants. Phase 1's fuzz caught a planted bug
 the same way, at seed 21.
 
 **Verification.**
@@ -723,25 +726,31 @@ partition scenarios would fail. Do not ship without this step.
 **Changed by [ADR-0032](../decisions/0032-freeze-the-phase-2-interfaces-as-code.md) (2026-12-22):** wait for
 "converged" ([freeze](../design/phase-2-interface-freeze.md) §6.3), because `under_replicated` is still 0 just after a kill.
 
-**Context.** Graded partitions are real Docker network moves. Delay, loss and
-duplication come from the transport's table, set through `LINKCHAT_FAULTS` at
-container start
-([ADR-0029](../decisions/0029-fault-injection-transport-and-docker-networks.md)).
+**Context.** One partition, `symmetric-partition` (3–4), is a real Docker network move.
+Every other partition, and all delay, loss and duplication, come from one fault file
+that every process reads again when it changes
+([ADR-0029](../decisions/0029-fault-injection-transport-and-docker-networks.md),
+[ADR-0033](../decisions/0033-simplify-the-phase-2-design.md)).
 The scenario list, with the methodology's F-ids, is SDD §12.2.
 
 **Tasks.**
-1. **First hour: answer Q7.** Start a client with `-p 8100:8000` on
+1. **First hour: does a running container see a changed fault file?** Mount its
+   folder, read-only, and change the file from Windows. If not, find out before
+   writing any scenario.
+   **Then answer Q7.** Start a client with `-p 8100:8000` on
    `linkchat-net`, connect it to a second network, disconnect it from the
    first, and check whether the browser still reaches it. Record the answer in
    the SDD. If the port is lost, partition clients through the transport
    table instead, and say so in the report.
-2. `scripts/native/partition.sh <group…>` and `heal.sh`:
+2. `scripts/native/partition.sh <group…>` writes the fault file for a split, and
+   `heal.sh` empties it. With `--network` it moves the containers instead:
    - create `linkchat-side-b` if needed;
    - connect each named container to it and disconnect it from
      `linkchat-net`;
    - refuse to finish if any container is attached to both.
-3. Container start options for fault rules (`LINKCHAT_FAULTS`), used by
-   `slow-and-lossy` and `duplicate-and-replay`.
+3. Fault rules for `slow-and-lossy` and `duplicate-and-replay` in the same file.
+   Every scenario records **which pairs could talk**, from `reachable` in each
+   relay's status, and whether the split was real or came from the file.
 4. `scripts/native/scenario.sh <name|all>`: every scenario in SDD §12.2.
    - Include `restart-fast`, `two-down-then-split`, and `unauthorized` (once
      S2b exists; otherwise it moves to the fake transport).
@@ -791,7 +800,8 @@ scripts/native/scenario.sh all
   - Tune the probe and anti-entropy parameters if false suspicion appears.
   - Measure detection time, repair time (`under_replicated` back to 0) and
     convergence after a heal.
-  - Check whether persistent asymmetry (SDD P22) oscillates in practice.
+  - Measure how many extra copies remain after a heal, and the processor time
+    that asking once a second takes with TLS and without.
   - Rehearse `two-down-then-split` three times.
 - **Dev B:**
   - Run the workload for p50, p95 and p99, unless cut 7 was taken.
@@ -824,17 +834,14 @@ them first):
    table, and the scenarios.
 2. Update `docs/README.md`, and `ai_use.yml` (commit counts).
 3. Tag `phase-2-submission`; submit as Q3 says.
-4. The SDD becomes "as built":
-   - the parameters from S7;
-   - which cuts were taken;
-   - unresolved items moved to its Appendix A, with owners.
+4. *(Withdrawn 2026-12-22: the SDD is history. Report 4 is the only report.)*
 5. Bring [Report 4](../reports/Report4-Phase-2-Architecture-Report.md), the
    phase 2 submission already drafted in the methodology's five sections, to
    *as built*:
    - rewrite its "Status of the implementation" paragraph;
    - replace design values with S7's measurements, next to S9's Ray baseline
      (detection, repair, convergence, sending times), and link the run logs;
-   - §3.8 and §5.7: whether TLS was built, and whether X2 or X3 was;
+   - §3.8 and §5.7: whether TLS was built, and whether X3 was;
    - §2.2 and §3.6: Docker DNS, if the examiners approved it;
    - remove any scenario from §5.6 that was cut.
 6. Add a native column to `docs/design/middleware-dependency-map.md`, mapping
@@ -842,8 +849,8 @@ them first):
 7. Re-run the audit in `docs/planning/methodology-compliance.md` for phase 2.
 8. **Cross-explanation rehearsal**, where phase 3's individual defence
    starts:
-   - Dev B explains the drop rule and the rank argument, the read path and
-     epochs.
+   - Dev B explains why a `sent` message survives (Report 4 §5.3), the read path
+     with its skip list, and incarnations.
    - Dev A explains the wire protocol, fault injection and the partition
      scripts.
    - Anything that cannot be explained is explained or removed.

@@ -17,21 +17,19 @@ from types import ModuleType
 import msgpack
 import pytest
 
-from linkchat.core import constants, ports
+from linkchat.core import constants, ports, roster
 from linkchat.core.crypto.acks import ACK_CREDENTIAL_SIZE
 from linkchat.core.envelope import ENVELOPE_SIZE
 from linkchat.core.mailbox import DEFAULT_MAX_RECORDS_PER_MAILBOX
 from linkchat.core.ports import RelayError, RelayUnreachable, StoreOutcome
 from linkchat.native import contracts
 from linkchat.native.contracts import (
-    CLASS_LIMITS,
     EXCEPTIONS,
     MAX_FRAME_BYTES,
+    NEVER_BUSY,
     OPS,
     ErrorCode,
     Op,
-    WorkClass,
-    call_timeout_s,
 )
 
 # -- signatures --------------------------------------------------------------
@@ -39,10 +37,11 @@ from linkchat.native.contracts import (
 FROZEN_SIGNATURES = {
     ports.RelayGateway: {
         "store": "(self, record: Record) -> StoreOutcome",
-        "fetch": "(self, mailbox_id: MailboxId, credential: Credential)"
-        " -> Sequence[Record]",
+        "fetch": "(self, mailbox_id: MailboxId, credential: Credential,"
+        " skip: Sequence[EnvelopeId] = ()) -> Sequence[Record]",
         "ack": "(self, mailbox_id: MailboxId, credential: Credential,"
         " envelope_ids: Sequence[EnvelopeId]) -> None",
+        # Phase 1. Delete the line with the method, in S1.
         "wait_for_mail": "(self, mailbox_id: MailboxId, credential: Credential,"
         " timeout_s: float, known: IdsDigest | None = None) -> bool",
         "publish_prekeys": "(self, user_id: UserId, bundle: bytes) -> None",
@@ -78,11 +77,10 @@ FROZEN_SIGNATURES = {
         "name": "(self) -> RelayName",
         "epoch": "(self) -> Epoch",
         "store": "(self, record: Record) -> StoreOutcome",
-        "fetch_page": "(self, mailbox_id: MailboxId, cursor: str | None) -> RecordPage",
+        "fetch": "(self, mailbox_id: MailboxId, skip: Sequence[EnvelopeId])"
+        " -> Sequence[Record]",
         "ack": "(self, mailbox_id: MailboxId, credential: Credential,"
         " envelope_ids: Sequence[EnvelopeId]) -> int",
-        "wait_for_mail": "(self, mailbox_id: MailboxId, timeout_s: float,"
-        " known: IdsDigest) -> bool",
         "publish_prekeys": "(self, user_id: UserId, bundle: bytes) -> None",
         "get_prekeys": "(self, user_id: UserId) -> bytes | None",
         "status": "(self) -> RelayStatus",
@@ -113,12 +111,10 @@ FROZEN_FIELDS = {
     ports.RelayStatus: "name state records tombstones mailboxes hinted_records"
     " loops_last_ok epoch roster_fingerprint reachable peer_epochs under_replicated",
     ports.PeerReply: "epoch value",
-    ports.Held: "envelope_id tombstone_expires_at",
-    ports.PullPage: "records tombstones bundles next_cursor",
+    ports.PullPage: "records bundles next_cursor",
     ports.DigestQuery: "mailboxes users",
     ports.DigestAnswer: "equal differing missing_users",
-    ports.PushBatch: "records tombstones bundles",
-    contracts.RecordPage: "records next_cursor",
+    ports.PushBatch: "records bundles",
 }
 
 
@@ -180,7 +176,7 @@ def test_fields_are_the_agreed_ones(record: type) -> None:
 
 
 def test_the_outcomes_that_confirm_are_exactly_these_three() -> None:
-    """The drop rule deletes copies on the strength of this set."""
+    """`sent` rests on this set. `TOMBSTONED` is phase 1's, and goes in S1."""
     assert {outcome for outcome in StoreOutcome if outcome.accepted} == {
         StoreOutcome.STORED,
         StoreOutcome.ALREADY_PRESENT,
@@ -198,53 +194,40 @@ FROZEN_VALUES = {
 }
 
 FROZEN_OPS = {
-    # op: (class, seconds, relays only, its own errors)
-    "store": ("client", 5.0, False, {"full"}),
-    "fetch": ("client", 5.0, False, {"syncing"}),
-    "ack": ("client", 5.0, False, {"credential"}),
-    "wait": ("waiters", 5.0, False, {"syncing"}),
-    "publish_prekeys": ("client", 5.0, False, {"bundle", "full"}),
-    "get_prekeys": ("client", 5.0, False, {"syncing"}),
-    "status": ("control", 5.0, False, set()),
-    "probe": ("control", 0.5, True, set()),
-    "pull": ("peer", 2.0, True, set()),
-    "digest": ("peer", 2.0, True, set()),
-    "push": ("peer", 2.0, True, set()),
-    "fetch_ids": ("peer", 2.0, True, set()),
+    # op: (seconds, relays only, its own errors)
+    "store": (5.0, False, {"full"}),
+    "fetch": (2.0, False, {"syncing"}),
+    "ack": (5.0, False, {"credential"}),
+    "publish_prekeys": (5.0, False, {"bundle", "full"}),
+    "get_prekeys": (5.0, False, {"syncing"}),
+    "status": (5.0, False, set()),
+    "probe": (0.5, True, set()),
+    "pull": (2.0, True, set()),
+    "digest": (2.0, True, set()),
+    "push": (2.0, True, set()),
+    "fetch_ids": (2.0, True, set()),
 }
 
-FROZEN_CLASSES = {
-    # class: (at once, refuse when full)
-    "client": (256, False),
-    "waiters": (1_000, True),
-    "peer": (16, False),
-    "control": (16, False),
-}
-
-FROZEN_NUMBERS = {
+FROZEN_NUMBERS: dict[ModuleType, dict[str, float]] = {
     contracts: {
         "WIRE_VERSION": 1,
         "LENGTH_PREFIX_BYTES": 4,
         "MAX_FRAME_BYTES": 1_048_576,
         "MAX_CURSOR_CHARS": 256,
-        "MAX_CONNECTIONS": 1_500,
+        "MAX_CALLS_AT_ONCE": 256,
+        "MAX_CONNECTIONS": 512,
         "REQUEST_DEADLINE_S": 5.0,
     },
     constants: {
         "WRITE_COPIES": 3,
         "MESSAGE_TTL_S": 604_800,
-        "TOMBSTONE_GRACE_S": 300,
-        "TOMBSTONE_TTL_S": 605_100,
+        "CLOCK_GRACE_S": 300,
         "CHUNK_RECORDS": 128,
-        "CHUNK_TOMBSTONES": 1_000,
         "CHUNK_BUNDLES": 256,
         "DIGEST_BATCH": 1_000,
-        "MAX_DIGEST_ENTRIES": 8_000,
+        "MAX_LISTED_IDS": 8_000,
         "MAX_ACK_IDS": 1_000,
-        "MAX_WAIT_S": 30.0,
         "MAX_BUNDLE_BYTES": 512,
-        "MAX_TOMBSTONES_PER_MAILBOX": 2_000,
-        "MAX_TOMBSTONES_TOTAL": 100_000,
         "MAX_BUNDLES": 10_000,
     },
 }
@@ -259,21 +242,12 @@ def test_the_operation_table_is_the_agreed_one() -> None:
     assert set(OPS) == set(Op)
     assert {
         op.value: (
-            spec.work.value,
             spec.timeout_s,
             spec.relays_only,
             {error.value for error in spec.errors},
         )
         for op, spec in OPS.items()
     } == FROZEN_OPS
-
-
-def test_the_class_limits_are_the_agreed_ones() -> None:
-    assert set(CLASS_LIMITS) == set(WorkClass)
-    assert {
-        work.value: (limit.at_once, limit.refuse_when_full)
-        for work, limit in CLASS_LIMITS.items()
-    } == FROZEN_CLASSES
 
 
 @pytest.mark.parametrize("module", FROZEN_NUMBERS, ids=lambda m: m.__name__)
@@ -292,16 +266,20 @@ def test_error_codes_and_exceptions_match_one_to_one() -> None:
     assert RelayUnreachable not in EXCEPTIONS.values(), "no relay can send this"
 
 
-def test_a_probe_never_queues_behind_bulk_repair() -> None:
-    """Otherwise a relay busy refilling a peer would look dead to the others."""
-    assert OPS[Op.PROBE].work is not OPS[Op.PUSH].work
+def test_only_a_probe_is_never_refused_as_busy() -> None:
+    """Otherwise a relay that is only busy would look dead to the others."""
+    assert {Op.PROBE} == NEVER_BUSY
 
 
-def test_a_wait_gets_its_own_time_on_top_of_the_call() -> None:
-    assert call_timeout_s(Op.WAIT, 25.0) == 30.0
-    assert call_timeout_s(Op.STORE) == 5.0
-    with pytest.raises(ValueError):
-        call_timeout_s(Op.WAIT, constants.MAX_WAIT_S + 1)
+def test_a_silent_relay_delays_a_round_less_than_a_failed_store() -> None:
+    """A round of reading lasts as long as its slowest relay."""
+    assert OPS[Op.FETCH].timeout_s < OPS[Op.STORE].timeout_s
+
+
+def test_one_acknowledgement_covers_a_whole_round() -> None:
+    """So the client never has to split one, which it must do before signing."""
+    most_in_a_round = len(roster.DEFAULT_RELAY_NAMES) * constants.CHUNK_RECORDS
+    assert most_in_a_round <= constants.MAX_ACK_IDS
 
 
 # -- every message fits in one frame -----------------------------------------
@@ -315,27 +293,25 @@ def ids(count: int) -> list[str]:
 
 
 ID = "f" * 64
-LATE = 1.8e9
 RECORDS = [
     {
         "mailbox_id": ID,
         "envelope_id": ID,
         "envelope": os.urandom(ENVELOPE_SIZE),
-        "expires_at": LATE,
+        "expires_at": 1.8e9,
     }
 ] * constants.CHUNK_RECORDS
-TOMBSTONES = [
-    {"mailbox_id": ID, "envelope_id": ID, "expires_at": LATE}
-] * constants.CHUNK_TOMBSTONES
 BUNDLES = {
     user: os.urandom(constants.MAX_BUNDLE_BYTES) for user in ids(constants.CHUNK_BUNDLES)
 }
 BATCH_IDS = ids(constants.DIGEST_BATCH)
+LISTED_IDS = ids(constants.MAX_LISTED_IDS)
 CURSOR = "c" * contracts.MAX_CURSOR_CHARS
 
 LARGEST_BODIES: dict[str, object] = {
     "store request": RECORDS[0],
-    "fetch response": {"records": RECORDS, "next_cursor": CURSOR},
+    "fetch request": {"mailbox_id": ID, "skip": LISTED_IDS},
+    "fetch response": RECORDS,
     "ack request": {
         "mailbox_id": ID,
         "credential": os.urandom(ACK_CREDENTIAL_SIZE),
@@ -343,7 +319,6 @@ LARGEST_BODIES: dict[str, object] = {
     },
     "pull response": {
         "records": RECORDS,
-        "tombstones": TOMBSTONES,
         "bundles": BUNDLES,
         "next_cursor": CURSOR,
     },
@@ -353,12 +328,11 @@ LARGEST_BODIES: dict[str, object] = {
     },
     "digest response": {
         "equal": BATCH_IDS,
-        "differing": {ID: [[i, LATE] for i in ids(constants.MAX_DIGEST_ENTRIES)]},
+        "differing": {ID: LISTED_IDS},
         "missing_users": BATCH_IDS,
     },
     "push request": {
         "records": RECORDS,
-        "tombstones": TOMBSTONES,
         "bundles": BUNDLES,
     },
 }
@@ -379,11 +353,9 @@ def test_the_largest_message_fits_in_a_frame(name: str) -> None:
     assert len(msgpack.packb(frame, use_bin_type=True)) <= MAX_FRAME_BYTES
 
 
-def test_a_digest_answer_always_has_room_for_one_full_mailbox() -> None:
-    """Otherwise that mailbox could never be compared, and never repaired."""
-    full = DEFAULT_MAX_RECORDS_PER_MAILBOX + constants.MAX_TOMBSTONES_PER_MAILBOX
-    assert full <= constants.MAX_DIGEST_ENTRIES
-
-
-def test_a_tombstone_outlives_the_record_it_guards() -> None:
-    assert constants.TOMBSTONE_TTL_S > constants.MESSAGE_TTL_S
+def test_the_limits_leave_room_to_merge_every_relays_full_mailbox() -> None:
+    """The worst partition: no two relays took the same message. With less room, repair
+    would have to refuse some of it. That `absorb` really uses this limit is S1's test."""
+    relays = len(roster.DEFAULT_RELAY_NAMES)
+    merged = relays * DEFAULT_MAX_RECORDS_PER_MAILBOX
+    assert merged <= constants.MAX_LISTED_IDS

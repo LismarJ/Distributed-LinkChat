@@ -386,8 +386,9 @@ Stated: phase 1 does not claim partition tolerance. Phase 2 chooses **AP**, and
 the reason it is safe is specific rather than hand-waved — envelopes are
 immutable and content-addressed, so two sides can never hold conflicting
 versions of one record, only different sets, and merging sets is a union. The
-only state that genuinely conflicts is deletion, which tombstones carry
-([`phase-plan.md`](phase-plan.md) §2).
+only operation that could conflict is deletion. A deletion that missed one side is
+repeated by the recipient, whose client recognises the message
+([ADR-0033](../decisions/0033-simplify-the-phase-2-design.md)).
 
 ## 8. The four questions phase-plan.md left open
 

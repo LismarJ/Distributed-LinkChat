@@ -1,6 +1,7 @@
 # ADR-0027: Mutual TLS between relays, server-authenticated TLS from clients
 
 **Status:** accepted 2026-12-21 · **Date:** 2026-12-21 · **Deciders:** Jocdan Lismar López Mantecón, for the team
+**Amended 2026-12-22 by [ADR-0033](0033-simplify-the-phase-2-design.md):** relays no longer send each other tombstones, so the stated limit about them is gone, and so is candidate X2. TLS itself is unchanged.
 **Applies to:** phase 2 · **Extends:** [ADR-0018](0018-signed-acknowledgements.md) (signed acks between client and relay) · **Partly delivers:** ADR-0001's "mutually distrusting relays"
 **Inputs:** SDD [§7.12](../reports/Report3-Native-Software-Design-Document.md) · research [§8](../research/08-native-runtime-options.md) · the independent architect
 

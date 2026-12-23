@@ -1,6 +1,6 @@
 # Phase 2 interface freeze (gate S0)
 
-**Status:** frozen 2026-12-22, accepted by both developers ([ADR-0032](../decisions/0032-freeze-the-phase-2-interfaces-as-code.md)). Section 10 says how to change it
+**Status:** frozen 2026-12-22 ([ADR-0032](../decisions/0032-freeze-the-phase-2-interfaces-as-code.md)), and simplified the same day before anything was built on it ([ADR-0033](../decisions/0033-simplify-the-phase-2-design.md)). Section 10 says how to change it
 **For:** Dev A (relay track) and Dev B (client and infrastructure track)
 **Closes:** the freeze in task 4 of step S0 ([blueprint](../planning/phase-2-blueprint.md))
 **Replaces, where they differ:** [SDD](../reports/Report3-Native-Software-Design-Document.md) §8.1 and §8.2
@@ -18,7 +18,7 @@ agree on it. Everything else belongs to whoever writes it (section 9).
 | Ports, their types and errors | [`core/ports.py`](../../src/linkchat/core/ports.py), [`core/types.py`](../../src/linkchat/core/types.py) | `tests/test_interface_freeze.py` |
 | Limits that two processes share | [`core/constants.py`](../../src/linkchat/core/constants.py), phase 2 block | `tests/test_interface_freeze.py`, which also checks that the largest message of each kind fits in a frame |
 | The roster: format, default, fingerprint | [`core/roster.py`](../../src/linkchat/core/roster.py) | `tests/test_roster.py` |
-| The two digests, byte for byte | [`core/digests.py`](../../src/linkchat/core/digests.py) | `tests/test_digests.py` |
+| The mailbox digest, byte for byte | [`core/digests.py`](../../src/linkchat/core/digests.py) | `tests/test_digests.py` |
 | Operations, timeouts, limits, error codes, and the seam between A and B | [`native/contracts.py`](../../src/linkchat/native/contracts.py) | `tests/test_interface_freeze.py` |
 | Message bodies | **Section 5** | S2a's codec tests |
 | Environment, commands, status, logs | **Section 6** | S3 and S4's tests |
@@ -29,8 +29,8 @@ For the first five rows the code is authoritative, and it is not repeated here. 
 `ports.py` and `contracts.py` from top to bottom before starting: the docstrings carry
 rules that a signature cannot show.
 
-The code contains definitions only. The graded mechanisms (`target_set`, the drop
-rule, the anti-entropy plan, the read path) are still to be written by their owner.
+The code contains definitions only. The graded mechanisms (`target_set`, the
+anti-entropy plan, the read path) are still to be written by their owner.
 
 ## 2. Assumptions and open questions
 
@@ -41,9 +41,9 @@ that belongs to the team.
 |---|---|---|---|---|
 | F1 | Which person is Dev A and which is Dev B? | Nothing in the interfaces | Team | 22 Dec |
 | F2 | ~~Who writes `native/peers.py`?~~ **Answered 2026-12-22: Dev B**, in S2a. The blueprint had given it to Dev A in S3 | — | — | Closed |
-| F3 | X2 (signed tombstones) and X3 (the recipient deletes junk) are not decided | Nothing now. X2 adds one optional field to `pull` and `push` (section 5.5). X3 changes no message | Team | 17 Jan |
+| F3 | X3 (the recipient deletes junk) is not decided. X2 (signed tombstones) is withdrawn: there are no tombstones left to sign | Nothing. X3 changes no message | Team | 17 Jan |
 | F4 | Docker's DNS is not approved yet, so scripts put fixed addresses in the roster (ADR-0021) | The default roster, names only, works unchanged | Examiners | Open |
-| F5 | All relays share one host's clock (SDD A4) | `TOMBSTONE_GRACE_S` must grow | — | Assumed |
+| F5 | All relays share one host's clock (SDD A4) | `CLOCK_GRACE_S` must grow | — | Assumed |
 | F6 | A client that sees a relay with another roster fingerprint must warn its user (Report 4 §3.6). No step builds this | Give it to S4 (proposed), or remove the sentence from Report 4 | Team | S4 |
 | F7 | `tests/test_fuzz_two_failures.py` "stays as it is" (blueprint S5), but it calls `handoff_round`, which S5 deletes | Not a decision: S5 has to port it to the new repair rounds | Dev A | S5 |
 
@@ -74,7 +74,7 @@ step before starting the next.
 | `core/ports.py`, `types.py`, `constants.py`, `roster.py`, `digests.py`, `native/contracts.py` | Frozen. Section 10 to change them |
 | `core/ring.py`, `replication.py`, `repair.py`, `loops.py` | Dev A |
 | `core/client/receiver.py`, `client.py`, `overlay.py` | Dev A |
-| `core/mailbox.py` | S1 Dev A → **S4 Dev B** (hash, size, tombstone caps) → S5 Dev A |
+| `core/mailbox.py` | S1 Dev A → **S4 Dev B** (hash and size) → S5 Dev A |
 | `core/crypto/bundle.py` | S1 Dev A → **S4 Dev B** (signature check) |
 | `native/relay.py`, `reachability.py`, `logs.py` | Dev A |
 | `native/__main__.py` | S3 Dev A → S2b Dev B (passes the TLS contexts) |
@@ -83,10 +83,18 @@ step before starting the next.
 | `Dockerfile`, `docker/`, `scripts/native/` | Dev B |
 | `tests/fakes/transport.py` | S1 and S3 Dev A (the relay names; `pull` goes) → **S5f Dev B** → S5 Dev A (`handoff` goes) |
 
-**`pull` and `handoff` are leftovers.** They stay in `RelayPeers` only for phase 1
-code and have no wire operation, so `peers.py` raises `NotImplementedError` for both.
-Dev A deletes `pull` in S3 and `handoff` in S5 everywhere at once: the port, the
-freeze test, the fake and `peers.py`. This is agreed here and needs no new agreement.
+**Phase 1 leftovers.** Some members of the ports stay only because phase 1 code calls
+them. None has a wire operation, so `peers.py` and `directory.py` raise
+`NotImplementedError` for them. Dev A deletes each one everywhere at once: the port,
+the freeze test, the fake and the file that raises. This is agreed here and needs no
+new agreement.
+
+| Leftover | Goes in |
+|---|---|
+| `wait_for_mail`, `ids_digest`, `IdsDigest`; tombstones: `Tombstone`, `TOMBSTONED`, `RelayStatus.tombstones`, `TOMBSTONE_TTL_S`, the tombstone arguments of `absorb`, `handoff` and `PullResult`, and the count in `GET /api/relays`, the browser panel and the contract | S1, with Ray |
+| `History.trim_seen`, which nobody calls and rule 8 forbids | S1 |
+| `RelayPeers.pull`, `PullResult` | S3 |
+| `RelayPeers.handoff`, `Record.hint` | S5 |
 
 **Working before the other side exists.**
 - Dev B tests the server in S2a against a stub `RelayService` that returns fixed
@@ -99,36 +107,43 @@ freeze test, the fake and `peers.py`. This is agreed here and needs no new agree
 
 ## 4. Rules a signature cannot show
 
-These lose or duplicate messages if one side gets them wrong.
+The first eight lose, hide or repeat messages if one side gets them wrong.
 
 1. **Returning is not confirming.** `store` returns `EXPIRED` without raising. Count
    a relay only if `outcome.accepted`.
-2. **A confirmation belongs to (peer, epoch, mailbox, envelope id).** Leave out any of
-   the four and the drop rule can delete a last copy. The same envelope can be in two
-   mailboxes, so the id alone does not say which copy was confirmed.
-3. **A digest confirms the past.** `equal` covers what the caller held when it
-   computed the digest. A record that arrived while it waited is not confirmed.
-4. **Absent is not equal.** A mailbox in neither `equal` nor `differing` was not
-   compared, because the answer was full. Ask again.
-5. **`differing` confirms too.** The entries it lists are held by that peer. Without
-   this, a mailbox with steady traffic would never match, so its extra copies would
-   never be dropped and `under_replicated` would never reach 0.
-6. **A copied tombstone keeps its expiry.** With a new one, no tombstone would ever
-   expire (ADR-0032, correction 3).
-7. **`push` outcomes are matched by position**, and the list is as long as
-   `batch.records`. `peers.py` raises `RelayUnreachable` for any other length.
-8. **A call that raised `RelayUnreachable` may still have run.** Retrying is safe,
+2. **Never delete a copy because another relay has one.** Only the recipient's `ack`,
+   the expiry or a crash removes it.
+3. **The sender's limit does not apply to repair.** `store` answers `full` at 1 000
+   records in a mailbox. `push` and `pull` go on to `MAX_LISTED_IDS`. Both stop when
+   the whole relay is full. A relay that refused a copy of a `sent` message at 1 000
+   would leave it on fewer than three relays.
+4. **Leave out the skipped envelopes before counting to 128**, not after. Otherwise 128
+   unreadable envelopes hide everything behind them.
+5. **Empty the skip list as a whole**: when no relay sent a full answer, and at least 20
+   seconds after the last time. One that arrived before another it needs then opens. Do
+   not give each envelope its own time: the oldest would come back before the client
+   reached the end, and the mail behind them would never arrive. The list is in memory,
+   one per contact, and losing it in a restart is harmless.
+6. **A call that raised `RelayUnreachable` may still have run.** Retrying is safe,
    because every operation is idempotent.
-9. **`fetch` returns everything or raises.** Pages are hidden inside the gateway.
-10. **A `wait` is cancelled when the client hangs up**, so the relay must clean up in
-    `finally`.
-11. **Split an acknowledgement at `MAX_ACK_IDS` before signing it.** The signature covers
-    the exact list, so nobody can split it later. Reading every relay can give more
-    than 1 000 ids after a partition. Unsplit, every relay would refuse them all, every
-    time, and the mailbox would stay full.
-12. **Do not put one call's timeout around `fetch`.** The gateway limits each page. A
-    full mailbox is eight pages. On a slow link, one limit for all of them would cut it
-    off every round, and it would never be delivered.
+7. **After a full answer, ask again at once, but only if the round read something new or
+   added to the skip list.** Otherwise a lost `ack` would make the client spin.
+8. **Never trim the table of seen messages.** Without tombstones it is all that stops a
+   message from being shown twice.
+
+The rest affect only `under_replicated`, the counter that says when repair is done.
+
+9. **A confirmation belongs to (peer, epoch, mailbox, envelope id).** The same envelope
+   can be in two mailboxes, so the id alone does not say which copy was confirmed.
+10. **A digest confirms the past.** `equal` covers what the caller held when it
+    computed the digest. A record that arrived while it waited is not confirmed.
+11. **Absent is not equal.** A mailbox in neither `equal` nor `differing` was not
+    compared, because the answer was full. Ask again.
+12. **`differing` confirms too.** The records it lists are held by that peer. Without
+    this, a mailbox with steady traffic would never match and the counter would never
+    reach 0.
+13. **`push` outcomes are matched by position**, and the list is as long as
+    `batch.records`. `peers.py` raises `RelayUnreachable` for any other length.
 
 ## 5. Messages
 
@@ -168,8 +183,6 @@ cancels the call.
 | Cursor | string or nil | Over `MAX_CURSOR_CHARS` |
 | `StoreOutcome`, `RelayState` | its value, a string | — (only in responses) |
 | **record** | `{mailbox_id, envelope_id, envelope: bin, expires_at}` | A wrong type. `hint` is never sent |
-| **tombstone** | `{mailbox_id, envelope_id, expires_at}` | A wrong type |
-| **held** | `[envelope_id, nil]` for a record, `[envelope_id, expires_at]` for a tombstone | — (only in responses) |
 
 - A list or map over its limit is `bad_request`.
 - A missing field is `bad_request`. An unknown field is **ignored**, so an optional
@@ -182,29 +195,29 @@ cancels the call.
 
 ### 5.3 Operations
 
-Timeouts, classes and error codes are in `contracts.OPS`. "Syncing" is what a relay
+Timeouts and error codes are in `contracts.OPS`. "Syncing" is what a relay
 that is still refilling does.
 
 | Op | Request body | Response body | Syncing |
 |---|---|---|---|
 | `store` | a record | a `StoreOutcome` | Yes |
-| `fetch` | `mailbox_id`, `cursor` | `{records, next_cursor}`: at most `CHUNK_RECORDS`, in id order | `syncing` |
+| `fetch` | `mailbox_id`, `skip` (0 to `MAX_LISTED_IDS` ids) | `[record]`: at most `CHUNK_RECORDS`, by `(expires_at, envelope_id)` | `syncing` |
 | `ack` | `mailbox_id`, `credential`, `envelope_ids` (1 to `MAX_ACK_IDS`) | records removed, an integer | Yes |
-| `wait` | `mailbox_id`, `timeout_s` (0 to `MAX_WAIT_S`), `known` (a digest) | boolean | `syncing` |
 | `publish_prekeys` | `user_id`, `bundle` | nil | Yes |
 | `get_prekeys` | `user_id` | the bundle, or nil | The bundle if it is there, otherwise `syncing` |
 | `status` | — | `RelayStatus`, by field name | Yes |
 | `probe` | — | nil. The epoch is in the envelope | Yes |
-| `pull` | `for_relay`, `cursor` | `{records, tombstones, bundles, next_cursor}` | Yes, with what is there |
-| `digest` | `mailboxes: {mailbox_id: digest}`, `users: [user_id]` | `{equal: [mailbox_id], differing: {mailbox_id: [held]}, missing_users: [user_id]}` | Yes |
-| `push` | `records`, `tombstones`, `bundles: {user_id: bundle}` | `[StoreOutcome]`, one per record, in order | Yes |
+| `pull` | `for_relay`, `cursor` | `{records, bundles, next_cursor}` | Yes, with what is there |
+| `digest` | `mailboxes: {mailbox_id: digest}`, `users: [user_id]` | `{equal: [mailbox_id], differing: {mailbox_id: [envelope_id]}, missing_users: [user_id]}` | Yes |
+| `push` | `records`, `bundles: {user_id: bundle}` | `[StoreOutcome]`, one per record, in order | Yes |
 | `fetch_ids` | `mailbox_id`, `envelope_ids` (1 to `CHUNK_RECORDS`) | `[record]` | Yes |
 
 Notes:
-- `fetch` and `wait` carry no credential. Whoever knows a mailbox id can read it, as in
-  phase 1 (ADR-0018); only `ack` is signed. The ports keep the argument.
-- `wait` needs `known` on the wire. The gateway turns `None` into `ids_digest(())`.
-- `digest` compares mailboxes in any order until `MAX_DIGEST_ENTRIES` is used up. It
+- `fetch` carries no credential. Whoever knows a mailbox id can read it, as in phase 1
+  (ADR-0018); only `ack` is signed. The port keeps the argument.
+- `fetch` is one call with one answer. The client keeps no place in the mailbox: what it
+  acknowledged is gone, and what it could not open is in `skip`.
+- `digest` compares mailboxes in any order until `MAX_LISTED_IDS` is used up. It
   always compares at least one, and never returns part of a mailbox.
 - Prekey bundles are compared by user id only. A relay keeps the bundle it has
   (they never change, SDD A10), so there is nothing else to compare.
@@ -218,7 +231,8 @@ Notes:
    `service.name` → `unauthenticated`. With TLS, the certificate's name must equal `from`. **Until
    S2b lands, `from` is only a claim and proves nothing.** Then `roster` equals ours →
    `roster_mismatch`, and a `roster.mismatch` log line.
-4. **Server:** a place in the operation's class → wait for one, or `busy`.
+4. **Server, every operation but `probe`:** fewer than `MAX_CALLS_AT_ONCE` calls are in
+   progress → `busy`, at once. The call keeps its place until its answer is sent.
 5. **Server:** the body, by section 5.2 → `bad_request`.
 6. **Relay:** everything that depends on its state.
 
@@ -227,8 +241,6 @@ connection, a short read, a wrong `id` or `v`) is `RelayUnreachable`.
 
 ### 5.5 Room left on purpose
 
-- **X2, signed tombstones:** an optional `proofs` field in `pull` and `push`. An old
-  relay ignores it. No new version.
 - **TLS (S2b):** wraps the connection. No message changes.
 
 ## 6. A relay from the outside
@@ -240,13 +252,13 @@ Dev A builds the process. Dev B starts it, stops it and reads what it prints.
 | Variable | Read by | Default | Meaning |
 |---|---|---|---|
 | `LINKCHAT_RELAYS` | Every process | The seven default names | The roster, in the format of `core/roster.py`. Set but empty is an error |
-| `LINKCHAT_NODE_NAME` | Relay | **Required** | Its roster name, which is also its container's name |
+| `LINKCHAT_NODE_NAME` | Relay; a client only if it has a fault file | **Required** for a relay | Its roster name, which is also its container's name. In a client it only selects the rules of the fault file, and is never sent |
 | `LINKCHAT_RELAY_PORT` | Relay | `7400` | The port to listen on, on every interface |
 | `LINKCHAT_CERTS_DIR` | Every process | Unset: plain TCP | S2b |
-| `LINKCHAT_FAULTS` | Every process | Unset: no faults | Format owned by Dev B |
+| `LINKCHAT_FAULTS` | Every process | Unset: no faults | The path of the fault file. The process reads it again when it changes. Format owned by Dev B |
 | `LINKCHAT_LOG_LEVEL` | Every process | `INFO` | |
 | `LINKCHAT_DATA_DIR`, `LINKCHAT_PORT` | Client | As in phase 1 | |
-| `LINKCHAT_<PARAMETER>` | The process that uses it | SDD §7.15 | **Only timings that one process uses alone**, such as `LINKCHAT_PROBE_INTERVAL_S` or `LINKCHAT_DROP_GRACE_S` |
+| `LINKCHAT_<PARAMETER>` | The process that uses it | SDD §7.15 | **Only timings that one process uses alone**, such as `LINKCHAT_PROBE_INTERVAL_S` or `LINKCHAT_POLL_INTERVAL_S` |
 
 Nothing in `core/constants.py` or `native/contracts.py` can be set from the
 environment. Two processes with different limits would refuse each other's messages.
@@ -312,14 +324,13 @@ log.info("ae.push", extra={"fields": {"peer": peer, "records": 12}})
 | `probe.epoch_changed` | `peer`, `old`, `new` |
 | `roster.mismatch` | `peer`, `theirs` |
 | `sync.start` | — |
-| `sync.done` | `peers_answered`, `records`, `tombstones`, `seconds` |
+| `sync.done` | `peers_answered`, `records`, `seconds` |
 | `ae.round` | `peer`, `compared`, `differing` |
-| `ae.push` | `peer`, `records`, `tombstones`, `bundles` |
-| `ae.drop` | `envelope`, `targets` |
+| `ae.push` | `peer`, `records`, `bundles` |
 | `store` | `envelope`, `outcome` |
 | `store.bad_id` | `envelope` |
 | `ack` | `count` |
-| `expire` | `records`, `tombstones` |
+| `expire` | `records` |
 | `loop.failed` | `loop`, `error`, `in_a_row` |
 
 `envelope` is the first 8 characters of the id. **Never log a mailbox id, a user id or
@@ -340,24 +351,25 @@ target_set(mailbox_id, names, reachable: AbstractSet[RelayName]) -> tuple[RelayN
 # core/mailbox.py
 MailboxStore(relay: RelayName, names: Sequence[RelayName], clock: Clock, ...)
 MailboxStore.mailboxes() -> list[MailboxId]
-MailboxStore.entries(mailbox_id) -> list[Held]                   # unexpired only
-MailboxStore.absorb(records, tombstones) -> list[StoreOutcome]   # one per record, in order
+MailboxStore.ids(mailbox_id) -> list[EnvelopeId]            # unexpired only
+MailboxStore.fetch(mailbox_id, skip=()) -> list[Record]     # as RelayGateway.fetch
+MailboxStore.absorb(records) -> list[StoreOutcome]          # one per record, in order
 ```
 
 - They take the **names**, not a `Roster` as blueprint S1 says: a client has only
   `directory.relay_names`.
-- **A relay puts itself in `reachable`.** The proof that repair never removes the last
-  copy (SDD §10.1) needs it. A client passes only relays.
+- **A relay puts itself in `reachable`.** Otherwise it would not count its own copy. A
+  client passes only relays.
 - `target_set` returns fewer than three names when fewer are reachable.
-- `store`, `fetch`, `ack`, `share_for`, `forget_record`, `expire` and `counts` keep
-  their phase 1 signatures.
+- `store`, `ack`, `forget_record` and `counts` keep their phase 1 signatures.
+  `share_for` returns only records, and `expire` only their number.
 - `store` and `absorb` never raise for one bad record: its outcome is `INVALID`.
+- `store` applies the sender's limit and `absorb` does not (rule 3).
 - Phase 1's `absorb` returns two counts, so `MailboxStore.refused(records)` says how many
   records it turned away. Once `absorb` returns outcomes, S1 deletes `refused` and its
   callers read the outcomes.
-- The tombstone caps of S4 evict the one with the smallest `(expires_at, envelope_id)`.
-  A newcomer that would be the smallest is not kept. If relays chose differently, two
-  of them could keep sending each other the same tombstones.
+- The fake answers `fetch` in the new way today. The receiver still works in phase 1's:
+  its new loop, with the skip list, is Dev A's to write in S1.
 
 ## 8. The fake's partitions, landing in S5f
 
@@ -421,5 +433,5 @@ fix the code, not the test.
 | | First | It is done when |
 |---|---|---|
 | Both | Read this, `ports.py` and `contracts.py`. Settle F1 | Both names are in blueprint §3 |
-| Dev A | S1. The types of its tasks 1 and 8 exist already. It gains `entries`, `mailboxes` and the new `absorb` from S5, because S5f needs them on 27 December | Section 7 exists |
-| Dev B | S2a, with `peers.py` | A stub `RelayService` answers all twelve operations over localhost |
+| Dev A | S1. The types of its tasks 1 and 8 exist already. It gains `ids`, `mailboxes` and the new `absorb` from S5, because S5f needs them on 27 December | Section 7 exists |
+| Dev B | S2a, with `peers.py` | A stub `RelayService` answers all eleven operations over localhost |

@@ -60,8 +60,8 @@ def relay_name(index: int) -> RelayName:
 # Phase 2, frozen at blueprint step S0. See docs/design/phase-2-interface-freeze.md.
 #
 # Only the numbers that two processes, or both developers, must agree on. The
-# timings one side tunes alone (probe interval, anti-entropy interval, drop grace)
-# are in the SDD, section 7.15, and live next to the code that uses them.
+# timings one side tunes alone (probe interval, anti-entropy interval) live next to
+# the code that uses them.
 # ---------------------------------------------------------------------------
 
 MESSAGE_TTL_S = 7 * 24 * 60 * 60
@@ -71,16 +71,15 @@ Its own constant: phase 1 defined it as the tombstone TTL, so raising one would
 have raised the other and left no margin between them (SDD section 7.7).
 """
 
-TOMBSTONE_GRACE_S = 5 * 60
-"""How much longer a tombstone lives than the record it guards, for clock skew."""
+CLOCK_GRACE_S = 5 * 60
+"""How far a sender's clock may be ahead of a relay's. A client cannot store a record
+that expires later than `MESSAGE_TTL_S` plus this from now."""
 
-TOMBSTONE_TTL_S = MESSAGE_TTL_S + TOMBSTONE_GRACE_S
+TOMBSTONE_TTL_S = MESSAGE_TTL_S + CLOCK_GRACE_S
+"""Phase 1 only. Tombstones go in S1 (ADR-0033)."""
 
 CHUNK_RECORDS = 128
 """Most records in one `fetch`, `pull`, `push` or `fetch_ids` message."""
-
-CHUNK_TOMBSTONES = 1_000
-"""Most tombstones in one `pull` or `push` message."""
 
 CHUNK_BUNDLES = 256
 """Most prekey bundles in one `pull` or `push` message."""
@@ -88,19 +87,18 @@ CHUNK_BUNDLES = 256
 DIGEST_BATCH = 1_000
 """Most mailboxes, and most user ids, in one `digest` request."""
 
-MAX_DIGEST_ENTRIES = 8_000
-"""Most `Held` entries in one `digest` answer, over all its mailboxes.
+MAX_LISTED_IDS = 8_000
+"""Most envelope ids in one `digest` answer, over all its mailboxes, and in the `skip`
+of one `fetch`.
 
-A full mailbox is 3 000 (records plus tombstones), so an answer always has room
-for at least one and the exchange always advances.
+A whole mailbox must fit, so it is also the most one mailbox may hold, however the
+records arrive. Senders are stopped far earlier, at 1 000 per mailbox. That limit
+does not apply to repair, and seven relays that took different mail during a
+partition merge into at most 7 000 (ADR-0033).
 """
 
 MAX_ACK_IDS = 1_000
-"""Most ids in one `ack`. The signature covers the exact list, so a longer list is
-split by the client before signing. A relay cannot split it afterwards."""
-
-MAX_WAIT_S = 30.0
-"""Longest `wait_for_mail` a relay accepts. Clients ask for 25 s."""
+"""Most ids in one `ack`. One round of reading gives at most 7 x 128 = 896."""
 
 MAX_BUNDLE_BYTES = 512
 """Largest prekey bundle a relay accepts. A real one is 149 bytes.
@@ -109,7 +107,5 @@ Bounding how many bundles a relay keeps bounds nothing without this: the decoder
 ignores unknown fields, so relays used to accept a 900 KB bundle.
 """
 
-MAX_TOMBSTONES_PER_MAILBOX = 2_000
-MAX_TOMBSTONES_TOTAL = 100_000
 MAX_BUNDLES = 10_000
-"""Caps per relay (SDD section 7.14, items 2 and 8)."""
+"""Most prekey bundles one relay keeps (SDD section 7.14, item 8)."""

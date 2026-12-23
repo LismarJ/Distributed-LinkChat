@@ -36,9 +36,9 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 
 from .constants import (
+    CLOCK_GRACE_S,
     MESSAGE_TTL_S,
     RELAY_NAMES,
-    TOMBSTONE_GRACE_S,
     TOMBSTONE_TTL_S,
 )
 from .ports import Clock, Record, StoreOutcome, Tombstone
@@ -74,7 +74,7 @@ ours, and no client can store a record that expires further away
 (`MAX_RECORD_LIFE_S`).
 """
 
-MAX_RECORD_LIFE_S = MESSAGE_TTL_S + TOMBSTONE_GRACE_S
+MAX_RECORD_LIFE_S = MESSAGE_TTL_S + CLOCK_GRACE_S
 """The furthest expiry a relay accepts from a client, from now. SDD section 7.7.
 
 The sender chooses `expires_at`, so without this a faulty or hostile client could
