@@ -116,6 +116,7 @@ Step-by-step walkthroughs for contributors, including commit series explanations
 
 | Doc | What it covers |
 |---|---|
+| [`guides/2026-12-22-simplification-guide.md`](guides/2026-12-22-simplification-guide.md) | **Read before steps S1 and S2a.** What was removed from phase 2 and why, the table of seen messages and the skip list explained, the commits one by one, the tests that protect them, and a known bug that is not fixed yet |
 | [`guides/2026-12-22-interface-freeze-guide.md`](guides/2026-12-22-interface-freeze-guide.md) | **Read before writing phase 2 code.** What freezing the interfaces means, what each new file is for, the three design mistakes it found, and where each developer starts |
 | [`guides/2026-12-21-phase-2-documents-guide.md`](guides/2026-12-21-phase-2-documents-guide.md) | **Start here for phase 2.** What to read and in what order, the system in one page, the vocabulary, the twelve decisions in one line each, what happens to the phase 1 code, its five known bugs, how the work is divided, and what to decide before coding |
 | [`guides/2026-12-06-project-learning-roadmap.md`](guides/2026-12-06-project-learning-roadmap.md) | A staged path through the whole project, from the brief to the cryptography and the cluster, with a checkpoint question at each stage and the defence readiness test |
