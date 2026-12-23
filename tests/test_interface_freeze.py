@@ -233,7 +233,7 @@ FROZEN_NUMBERS = {
     constants: {
         "WRITE_COPIES": 3,
         "MESSAGE_TTL_S": 604_800,
-        "TOMBSTONE_GRACE_S": 300,
+        "CLOCK_GRACE_S": 300,
         "TOMBSTONE_TTL_S": 605_100,
         "CHUNK_RECORDS": 128,
         "CHUNK_TOMBSTONES": 1_000,

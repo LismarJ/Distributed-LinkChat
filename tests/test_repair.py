@@ -7,7 +7,7 @@ pass you have exercised the same store the relay actor wraps in production.
 
 from __future__ import annotations
 
-from linkchat.core.constants import MESSAGE_TTL_S, TOMBSTONE_GRACE_S
+from linkchat.core.constants import CLOCK_GRACE_S, MESSAGE_TTL_S
 from linkchat.core.mailbox import MailboxStore
 from linkchat.core.repair import handoff_round, resync
 from linkchat.core.ring import primaries, stand_ins
@@ -244,7 +244,7 @@ async def test_a_record_one_relay_accepted_is_accepted_by_a_slower_clock():
     cluster = FakeCluster()
     mailbox = MailboxId(R7_MAILBOX)
     primary, standin = primaries(mailbox)[0], stand_ins(mailbox)[0]
-    latest = cluster.clock.now() + MESSAGE_TTL_S + TOMBSTONE_GRACE_S
+    latest = cluster.clock.now() + MESSAGE_TTL_S + CLOCK_GRACE_S
     record = make_record(mailbox=R7_MAILBOX, expires_at=latest, hint=primary)
     await cluster.directory().gateway(standin).store(record)
     behind = FakeClock(cluster.clock.now() - 60)

@@ -71,10 +71,12 @@ Its own constant: phase 1 defined it as the tombstone TTL, so raising one would
 have raised the other and left no margin between them (SDD section 7.7).
 """
 
-TOMBSTONE_GRACE_S = 5 * 60
-"""How much longer a tombstone lives than the record it guards, for clock skew."""
+CLOCK_GRACE_S = 5 * 60
+"""How far a sender's clock may be ahead of a relay's. A client cannot store a record
+that expires later than `MESSAGE_TTL_S` plus this from now."""
 
-TOMBSTONE_TTL_S = MESSAGE_TTL_S + TOMBSTONE_GRACE_S
+TOMBSTONE_TTL_S = MESSAGE_TTL_S + CLOCK_GRACE_S
+"""Phase 1 only. Tombstones go in S1 (ADR-0033)."""
 
 CHUNK_RECORDS = 128
 """Most records in one `fetch`, `pull`, `push` or `fetch_ids` message."""
