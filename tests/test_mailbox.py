@@ -9,8 +9,8 @@ from __future__ import annotations
 
 import pytest
 
-from linkchat.core.mailbox import MailboxStore, StoreOutcome
-from linkchat.core.ports import Tombstone
+from linkchat.core.mailbox import MailboxStore
+from linkchat.core.ports import StoreOutcome, Tombstone
 from linkchat.core.ring import primaries, stand_ins
 from linkchat.core.types import MailboxId
 from tests.conftest import FakeClock, make_record
@@ -87,7 +87,7 @@ def test_a_late_copy_cannot_resurrect_an_acknowledged_record(clock: FakeClock) -
     store.store(record)
     store.ack(MAILBOX, [record.envelope_id])
 
-    assert store.store(record) is StoreOutcome.REFUSED_TOMBSTONED
+    assert store.store(record) is StoreOutcome.TOMBSTONED
     assert store.fetch(MAILBOX) == []
 
 
@@ -115,7 +115,7 @@ def test_acknowledging_something_never_held_still_leaves_a_tombstone(
 
     assert store.ack(MAILBOX, [record.envelope_id]) == 0
     assert store.is_tombstoned(MAILBOX, record.envelope_id)
-    assert store.store(record) is StoreOutcome.REFUSED_TOMBSTONED
+    assert store.store(record) is StoreOutcome.TOMBSTONED
 
 
 def test_a_tombstone_beats_a_record_arriving_in_the_same_batch(
@@ -182,9 +182,7 @@ def test_an_expired_record_is_not_served_before_the_sweep_runs(
 
 def test_a_record_already_past_its_time_is_refused(clock: FakeClock) -> None:
     store = a_store(clock)
-    assert store.store(make_record(expires_at=clock.now() - 1)) is (
-        StoreOutcome.REFUSED_EXPIRED
-    )
+    assert store.store(make_record(expires_at=clock.now() - 1)) is (StoreOutcome.EXPIRED)
     assert len(store) == 0
 
 
@@ -218,7 +216,7 @@ def test_a_tombstone_outlives_the_record_it_suppresses(clock: FakeClock) -> None
     # checked first. That order is deliberate: "a late copy was suppressed" is
     # a real event worth counting, while "something arrived past its time" is
     # junk, and the record here is both.
-    assert store.store(record) is StoreOutcome.REFUSED_TOMBSTONED
+    assert store.store(record) is StoreOutcome.TOMBSTONED
     assert store.is_tombstoned(MAILBOX, record.envelope_id)
 
 
@@ -259,7 +257,7 @@ def test_a_mailbox_at_its_quota_refuses_more(clock: FakeClock) -> None:
     store = a_store(clock, max_records_per_mailbox=2)
     for index in range(2):
         assert store.store(make_record(body=f"m{index}".encode())) is StoreOutcome.STORED
-    assert store.store(make_record(body=b"m2")) is StoreOutcome.REFUSED_FULL
+    assert store.store(make_record(body=b"m2")) is StoreOutcome.FULL
 
 
 def test_a_full_refusal_is_not_accepted(clock: FakeClock) -> None:
@@ -273,7 +271,7 @@ def test_the_relay_total_cap_applies_across_mailboxes(clock: FakeClock) -> None:
     store = a_store(clock, max_records_total=2)
     assert store.store(make_record(mailbox="a", body=b"1")) is StoreOutcome.STORED
     assert store.store(make_record(mailbox="b", body=b"2")) is StoreOutcome.STORED
-    assert store.store(make_record(mailbox="c", body=b"3")) is StoreOutcome.REFUSED_FULL
+    assert store.store(make_record(mailbox="c", body=b"3")) is StoreOutcome.FULL
 
 
 def test_capacity_frees_up_after_expiry(clock: FakeClock) -> None:
@@ -295,7 +293,7 @@ def test_a_tombstone_still_wins_over_a_full_mailbox(clock: FakeClock) -> None:
     store.ack(MAILBOX, [record.envelope_id])
     store.store(make_record(body=b"filler"))
 
-    assert store.store(record) is StoreOutcome.REFUSED_TOMBSTONED
+    assert store.store(record) is StoreOutcome.TOMBSTONED
 
 
 # -- resync and handoff ------------------------------------------------------

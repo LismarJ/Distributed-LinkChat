@@ -41,7 +41,8 @@ from linkchat.core.clock import SystemClock
 from linkchat.core.constants import RELAY_COUNT, RELAY_NAMES
 from linkchat.core.crypto.acks import check_ack
 from linkchat.core.crypto.bundle import check_published_bundle
-from linkchat.core.mailbox import MailboxStore, StoreOutcome
+from linkchat.core.digests import ids_digest
+from linkchat.core.mailbox import MailboxStore
 from linkchat.core.ports import (
     MailboxFull,
     PullResult,
@@ -50,10 +51,20 @@ from linkchat.core.ports import (
     RelayState,
     RelayStatus,
     RelaySyncing,
+    StoreOutcome,
     Tombstone,
 )
 from linkchat.core.repair import handoff_round, resync
-from linkchat.core.types import Credential, EnvelopeId, MailboxId, RelayName, UserId
+from linkchat.core.roster import roster_fingerprint
+from linkchat.core.types import (
+    Credential,
+    EnvelopeId,
+    Epoch,
+    IdsDigest,
+    MailboxId,
+    RelayName,
+    UserId,
+)
 
 log = logging.getLogger(__name__)
 
@@ -187,7 +198,7 @@ class RelayActor:
     # -- client-facing (concurrency group "client") -------------------------
 
     @ray.method(concurrency_group="client")
-    async def store(self, record: Record) -> None:
+    async def store(self, record: Record) -> StoreOutcome:
         """Store one record, idempotently. See `ports.RelayGateway.store`.
 
         Raises `MailboxFull` (definite) or `RelaySyncing` (retry elsewhere).
@@ -196,10 +207,11 @@ class RelayActor:
         """
         self._require_ready()
         outcome = self._store.store(record)
-        if outcome is StoreOutcome.REFUSED_FULL:
+        if outcome is StoreOutcome.FULL:
             raise MailboxFull(f"{self._name} is at capacity for {record.mailbox_id!r}")
         if outcome is StoreOutcome.STORED:
             self._wake(record.mailbox_id)
+        return outcome
 
     @ray.method(concurrency_group="client")
     async def fetch(self, mailbox_id: MailboxId, credential: Credential) -> list[Record]:
@@ -244,7 +256,11 @@ class RelayActor:
 
     @ray.method(concurrency_group="waiters")
     async def wait_for_mail(
-        self, mailbox_id: MailboxId, credential: Credential, timeout_s: float
+        self,
+        mailbox_id: MailboxId,
+        credential: Credential,
+        timeout_s: float,
+        known: IdsDigest | None = None,
     ) -> bool:
         """Block until mail arrives for `mailbox_id` or the timeout passes.
 
@@ -254,7 +270,8 @@ class RelayActor:
         `store`/`fetch`.
         """
         self._require_ready()
-        if self._store.fetch(mailbox_id):
+        held = ids_digest(record.envelope_id for record in self._store.fetch(mailbox_id))
+        if held != (ids_digest(()) if known is None else known):
             return True
 
         waiters = self._waiters.get(mailbox_id)
@@ -330,6 +347,12 @@ class RelayActor:
             mailboxes=counts.mailboxes,
             hinted_records=counts.hinted_records,
             loops_last_ok=dict(self._loops_last_ok),
+            # Phase 2 fields. Ray has no answer for them, and this file goes in S1.
+            epoch=Epoch(0),
+            roster_fingerprint=roster_fingerprint(RELAY_NAMES),
+            reachable={},
+            peer_epochs={},
+            under_replicated=0,
         )
 
     # -- internals ----------------------------------------------------------

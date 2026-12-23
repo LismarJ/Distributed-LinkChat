@@ -1,9 +1,9 @@
 # Guide to the phase 2 documents
 
-**Updated:** 2026-12-21 · **Branch:** `docs/phase-2-native-design`
+**Updated:** 2026-12-22 · **Branch:** `docs/phase-2-native-design`
 **For:** the other half of the team. It assumes you know the phase 1 code and have read none of the new documents.
 
-Phase 2 is LinkChat without Ray. There is a design, a plan and a draft of the report we submit. **There is no phase 2 code yet.** This guide tells you what to read, explains the ideas you will meet, and lists what we have to decide together before coding.
+Phase 2 is LinkChat without Ray. There is a design, a plan and a draft of the report we submit. **The interfaces are agreed and written as code ([guide](2026-12-22-interface-freeze-guide.md)); no phase 2 feature exists yet.** This guide tells you what to read, explains the ideas you will meet, and lists what we have to decide together before coding.
 
 ## 1. The short version
 
@@ -21,7 +21,7 @@ Phase 2 is LinkChat without Ray. There is a design, a plan and a draft of the re
 1. Read the documents in section 2, about two hours.
 2. Object to anything you disagree with. The twelve decisions are marked as accepted, but nothing depends on them yet, so today it is cheap to change one.
 3. Choose a track with me: relays, or client and infrastructure (section 7).
-4. Agree on the interfaces, so that we can work in parallel.
+4. ~~Agree on the interfaces, so that we can work in parallel.~~ Done on 22 December.
 5. Say how much time you have in January.
 
 ## 2. What to read, in order
@@ -31,7 +31,8 @@ Phase 2 is LinkChat without Ray. There is a design, a plan and a draft of the re
 | 1 | This guide, sections 3 to 5 | The vocabulary | 20 min |
 | 2 | [Report 4](../reports/Report4-Phase-2-Architecture-Report.md), all of it | The best single explanation of the system, and what the examiners will grade. If something is unclear to you, it will be unclear to them: tell me | 50 min |
 | 3 | [Blueprint](../planning/phase-2-blueprint.md), sections 1 to 5a | The plan, the two tracks and the dates | 20 min |
-| 4 | [Design document](../reports/Report3-Native-Software-Design-Document.md), sections 7.14 and 8 only | The bugs we have to fix, and the interfaces we have to agree on | 25 min |
+| 4 | [Design document](../reports/Report3-Native-Software-Design-Document.md), section 7.14 only | The bugs we have to fix | 15 min |
+| 5 | [Interface freeze](../design/phase-2-interface-freeze.md) | What the two of us agreed on, before you write code | 25 min |
 
 The design document has 1 600 lines. Do not read it from start to end. It is where you look up a detail while you build.
 
@@ -150,7 +151,7 @@ S0, S7 and S8 are for both. Whoever does not write a step reviews it, because at
 **What to decide together at S0**
 
 - Who takes which track.
-- The interfaces: design document 8.1 (between our code and the network) and 8.2 (the messages on the wire).
+- ~~The interfaces.~~ Done: [interface freeze](../design/phase-2-interface-freeze.md).
 - Two optional improvements. With the defence on 1 February, both should fit:
   - **X3:** the client deletes junk that did not come from the sender. Without it, someone can fill a mailbox and block it for a week. With it, they have to keep refilling it.
   - **X2:** tombstones carry the recipient's signature. Without it, a dishonest relay could delete messages.
@@ -162,9 +163,10 @@ S0, S7 and S8 are for both. Whoever does not write a step reviews it, because at
 The design changed several times in one day. If two documents disagree, trust the one higher in this list and tell me:
 
 1. The ADRs, including the lines that start with "Amended".
-2. The design document.
-3. Report 4.
-4. The blueprint.
+2. The interface freeze.
+3. The design document.
+4. Report 4.
+5. The blueprint.
 
 Phase 1 documents describe phase 1. Some of them guessed that phase 2 would use gossip, or a protocol called SWIM. We chose neither.
 

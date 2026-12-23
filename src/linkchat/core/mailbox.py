@@ -33,10 +33,9 @@ from __future__ import annotations
 import heapq
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
-from enum import Enum
 
 from .constants import RELAY_NAMES
-from .ports import Clock, Record, Tombstone
+from .ports import Clock, Record, StoreOutcome, Tombstone
 from .ring import is_primary
 from .types import EnvelopeId, MailboxId, RelayName
 
@@ -68,34 +67,6 @@ The client's message TTL is defined as this same value (ADR-0006), and a
 tombstone is written at acknowledgement, after the record was sent, so it
 always expires later than the record.
 """
-
-
-class StoreOutcome(Enum):
-    """What happened to a `store`. The actor turns these into its reply.
-
-    Separating "already present" from "stored" is not pedantry: it is how the
-    relay reports a retry as a success without counting the record twice, and
-    how the demonstration can show that duplicate traffic is absorbed rather
-    than accumulating.
-    """
-
-    STORED = "stored"
-    ALREADY_PRESENT = "already_present"
-    """A record with this id is here. The caller should treat this as success."""
-
-    REFUSED_TOMBSTONED = "refused_tombstoned"
-    """Already acknowledged. Refusing is the point: it must not come back."""
-
-    REFUSED_EXPIRED = "refused_expired"
-    """Its `expires_at` has already passed. Storing it would be pointless."""
-
-    REFUSED_FULL = "refused_full"
-    """The mailbox or the relay is at its cap. The sender keeps and retries."""
-
-    @property
-    def accepted(self) -> bool:
-        """Whether the caller may count this relay as holding the record."""
-        return self in (StoreOutcome.STORED, StoreOutcome.ALREADY_PRESENT)
 
 
 @dataclass(frozen=True, slots=True)
@@ -178,18 +149,18 @@ class MailboxStore:
         mailbox = self._mailboxes.get(record.mailbox_id)
 
         if mailbox is not None and record.envelope_id in mailbox.tombstones:
-            return StoreOutcome.REFUSED_TOMBSTONED
+            return StoreOutcome.TOMBSTONED
 
         if record.expires_at <= self._clock.now():
-            return StoreOutcome.REFUSED_EXPIRED
+            return StoreOutcome.EXPIRED
 
         if mailbox is not None and record.envelope_id in mailbox.records:
             return StoreOutcome.ALREADY_PRESENT
 
         if self._record_count >= self._max_total:
-            return StoreOutcome.REFUSED_FULL
+            return StoreOutcome.FULL
         if mailbox is not None and len(mailbox.records) >= self._max_per_mailbox:
-            return StoreOutcome.REFUSED_FULL
+            return StoreOutcome.FULL
 
         if mailbox is None:
             mailbox = self._mailboxes.setdefault(record.mailbox_id, _Mailbox())

@@ -25,14 +25,25 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from linkchat.core.constants import RELAY_NAMES
+from linkchat.core.constants import (
+    CHUNK_BUNDLES,
+    CHUNK_RECORDS,
+    CHUNK_TOMBSTONES,
+    RELAY_NAMES,
+)
 from linkchat.core.crypto.acks import check_ack
 from linkchat.core.crypto.bundle import check_published_bundle
-from linkchat.core.mailbox import MailboxStore, StoreOutcome
+from linkchat.core.digests import ids_digest
+from linkchat.core.mailbox import MailboxStore
 from linkchat.core.ports import (
     Clock,
+    DigestAnswer,
+    DigestQuery,
     MailboxFull,
+    PeerReply,
+    PullPage,
     PullResult,
+    PushBatch,
     Record,
     RelayDirectory,
     RelayGateway,
@@ -42,9 +53,21 @@ from linkchat.core.ports import (
     RelayStatus,
     RelaySyncing,
     RelayUnreachable,
+    StoreOutcome,
     Tombstone,
 )
-from linkchat.core.types import Credential, EnvelopeId, MailboxId, RelayName, UserId
+from linkchat.core.roster import roster_fingerprint
+from linkchat.core.types import (
+    Credential,
+    EnvelopeId,
+    Epoch,
+    IdsDigest,
+    MailboxId,
+    RelayName,
+    UserId,
+)
+
+NOT_YET = "digest, push and fetch_ids reach the fake in blueprint step S5f"
 
 
 class ManualClock:
@@ -110,6 +133,8 @@ class FakeCluster:
         self.prekeys: dict[RelayName, dict[UserId, bytes]] = {
             name: {} for name in RELAY_NAMES
         }
+        self.epochs: dict[RelayName, Epoch] = {name: Epoch(1) for name in RELAY_NAMES}
+        """Which run of each relay this is. `restart` moves it on."""
 
     # -- scripting a scenario ----------------------------------------------
 
@@ -129,6 +154,7 @@ class FakeCluster:
         """
         self.stores[name] = MailboxStore(name, self.clock)
         self.prekeys[name] = {}
+        self.epochs[name] = Epoch(self.epochs[name] + 1)
         self.state[name] = RelayState.SYNCING
         self.faults.killed.discard(name)
         self.faults.gone.discard(name)
@@ -189,14 +215,15 @@ class _FakeGateway(RelayGateway):
         if self._cluster.state[self._name] is not RelayState.READY:
             raise RelaySyncing(f"{self._name} is still syncing")
 
-    async def store(self, record: Record) -> None:
+    async def store(self, record: Record) -> StoreOutcome:
         await self._cluster._transport(self._name)
         self._require_ready()
         outcome = self._store().store(record)
         if self._name in self._cluster.faults.duplicate:
             self._store().store(record)  # idempotent: must change nothing
-        if outcome is StoreOutcome.REFUSED_FULL:
+        if outcome is StoreOutcome.FULL:
             raise MailboxFull(f"{self._name} is full")
+        return outcome
 
     async def fetch(
         self, mailbox_id: MailboxId, credential: Credential
@@ -217,16 +244,26 @@ class _FakeGateway(RelayGateway):
         self._store().ack(mailbox_id, list(envelope_ids))
 
     async def wait_for_mail(
-        self, mailbox_id: MailboxId, credential: Credential, timeout_s: float
+        self,
+        mailbox_id: MailboxId,
+        credential: Credential,
+        timeout_s: float,
+        known: IdsDigest | None = None,
     ) -> bool:
         await self._cluster._transport(self._name)
         self._require_ready()
         # No real parking in the fake: report whether mail is already here, and
         # otherwise advance the clock by the timeout so tests stay deterministic.
-        if self._store().fetch(mailbox_id):
+        expected = ids_digest(()) if known is None else known
+
+        def differs() -> bool:
+            held = self._store().fetch(mailbox_id)
+            return ids_digest(record.envelope_id for record in held) != expected
+
+        if differs():
             return True
         await self._cluster.clock.sleep(timeout_s)
-        return bool(self._store().fetch(mailbox_id))
+        return differs()
 
     async def publish_prekeys(self, user_id: UserId, bundle: bytes) -> None:
         await self._cluster._transport(self._name)
@@ -243,6 +280,7 @@ class _FakeGateway(RelayGateway):
         # status never raises RelaySyncing, and is reachable even mid-sync.
         await self._cluster._transport(self._name)
         counts = self._store().counts()
+        others = [name for name in RELAY_NAMES if name != self._name]
         return RelayStatus(
             name=self._name,
             state=self._cluster.state[self._name],
@@ -251,6 +289,11 @@ class _FakeGateway(RelayGateway):
             mailboxes=counts.mailboxes,
             hinted_records=counts.hinted_records,
             loops_last_ok={},
+            epoch=self._cluster.epochs[self._name],
+            roster_fingerprint=roster_fingerprint(RELAY_NAMES),
+            reachable={name: name not in self._cluster.faults.killed for name in others},
+            peer_epochs={name: self._cluster.epochs[name] for name in others},
+            under_replicated=0,  # no anti-entropy here until S5f
         )
 
 
@@ -278,3 +321,49 @@ class _FakePeers(RelayPeers):
     ) -> None:
         await self._cluster._transport(peer)
         self._cluster.stores[peer].absorb(list(records), list(tombstones))
+
+    async def probe(self, peer: RelayName) -> Epoch:
+        await self._cluster._transport(peer)
+        return self._cluster.epochs[peer]
+
+    async def pull_page(
+        self, peer: RelayName, for_relay: RelayName, cursor: str | None = None
+    ) -> PeerReply[PullPage]:
+        await self._cluster._transport(peer)
+        records, tombstones = self._cluster.stores[peer].share_for(for_relay)
+        bundles = sorted(self._cluster.prekeys[peer].items())
+        # The cursor is a page number: enough while nothing changes between pages.
+        page = int(cursor or 0)
+
+        def this_page(size: int) -> slice:
+            return slice(page * size, (page + 1) * size)
+
+        done = (
+            len(records) <= (page + 1) * CHUNK_RECORDS
+            and len(tombstones) <= (page + 1) * CHUNK_TOMBSTONES
+            and len(bundles) <= (page + 1) * CHUNK_BUNDLES
+        )
+        return PeerReply(
+            self._cluster.epochs[peer],
+            PullPage(
+                records=records[this_page(CHUNK_RECORDS)],
+                tombstones=tombstones[this_page(CHUNK_TOMBSTONES)],
+                bundles=dict(bundles[this_page(CHUNK_BUNDLES)]),
+                next_cursor=None if done else str(page + 1),
+            ),
+        )
+
+    async def digest(
+        self, peer: RelayName, query: DigestQuery
+    ) -> PeerReply[DigestAnswer]:
+        raise NotImplementedError(NOT_YET)
+
+    async def push(
+        self, peer: RelayName, batch: PushBatch
+    ) -> PeerReply[Sequence[StoreOutcome]]:
+        raise NotImplementedError(NOT_YET)
+
+    async def fetch_ids(
+        self, peer: RelayName, mailbox_id: MailboxId, envelope_ids: Sequence[EnvelopeId]
+    ) -> PeerReply[Sequence[Record]]:
+        raise NotImplementedError(NOT_YET)

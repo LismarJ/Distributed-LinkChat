@@ -723,7 +723,9 @@ because a primary died, would wait up to six ticks (found by the review).
 2. `P` compares each digest with its own. For each mailbox that differs, `P`
    returns its pairs.
 3. `X` pushes to `P` the records `P` lacks and `P` has no tombstone for, and
-   the tombstones `P` lacks. It applies `P`'s tombstones itself. It fetches
+   the tombstones `P` lacks. It applies `P`'s tombstones itself, **with the
+   expiry `P` sent** (corrected by ADR-0032: with an expiry of its own, two
+   relays would renew each other's tombstones for ever). It fetches
    the records it lacks (`fetch_ids`) only if it is itself in its own target
    set for that mailbox.
 4. Pushes return a per-record outcome (`stored`, `already_present`,
@@ -1146,6 +1148,11 @@ them.
 ---
 
 ## 8. Interface design
+
+> **Corrected 2026-12-22 by [ADR-0032](../decisions/0032-freeze-the-phase-2-interfaces-as-code.md).**
+> Build against [`../design/phase-2-interface-freeze.md`](../design/phase-2-interface-freeze.md)
+> and the code it points to, not against §8.1 and §8.2. They are kept as the
+> design record, and S8 brings them to *as built*.
 
 ### 8.1 Changes to the ports (`core/ports.py`)
 
