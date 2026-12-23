@@ -6,7 +6,6 @@ venv/
 *.egg-info/
 dist/
 build/
-uv.lock
 
 # Tooling caches
 .pytest_cache/
