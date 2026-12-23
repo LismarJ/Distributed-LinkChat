@@ -60,8 +60,8 @@ def relay_name(index: int) -> RelayName:
 # Phase 2, frozen at blueprint step S0. See docs/design/phase-2-interface-freeze.md.
 #
 # Only the numbers that two processes, or both developers, must agree on. The
-# timings one side tunes alone (probe interval, anti-entropy interval, drop grace)
-# are in the SDD, section 7.15, and live next to the code that uses them.
+# timings one side tunes alone (probe interval, anti-entropy interval) live next to
+# the code that uses them.
 # ---------------------------------------------------------------------------
 
 MESSAGE_TTL_S = 7 * 24 * 60 * 60
@@ -90,8 +90,10 @@ DIGEST_BATCH = 1_000
 MAX_LISTED_IDS = 8_000
 """Most envelope ids in one `digest` answer, over all its mailboxes.
 
-A full mailbox is 1 000, so an answer always has room for at least one and the exchange
-always advances.
+A whole mailbox must fit, so it is also the most one mailbox may hold, however the
+records arrive. Senders are stopped far earlier, at 1 000 per mailbox. That limit
+does not apply to repair, and seven relays that took different mail during a
+partition merge into at most 7 000 (ADR-0033).
 """
 
 MAX_ACK_IDS = 1_000

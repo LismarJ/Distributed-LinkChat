@@ -92,7 +92,9 @@ class MailboxFull(RelayError):
     """The mailbox is at its quota, or the relay is at its total cap.
 
     Unlike the errors above this one is definite: the record was not stored.
-    The sender keeps it in the outbox.
+    The sender keeps it in the outbox. The quota limits senders only. Repair may go
+    past it, because refusing a copy of a `sent` message would leave that message on
+    fewer than three relays (ADR-0033).
     """
 
 
@@ -203,7 +205,11 @@ class StoreOutcome(Enum):
     """Its `expires_at` has passed, so not stored."""
 
     FULL = "full"
-    """The mailbox or the relay is at its cap. The sender keeps it and retries."""
+    """No room. Whoever offered it keeps its copy and tries again later.
+
+    To a sender: the mailbox is at its quota, or the relay at its total cap. To
+    another relay: the relay is at its total cap, or the mailbox at
+    `MAX_LISTED_IDS`."""
 
     INVALID = "invalid"
     """Not a record we would ever store: see `BadRequest`."""
@@ -295,9 +301,8 @@ class PullResult:
 class PeerReply(Generic[T]):
     """An answer from another relay, and which run of that relay gave it.
 
-    The epoch is not decoration. A confirmation counts only while the relay that
-    gave it is still the same process, so an answer without its epoch cannot be
-    used by the drop rule (ADR-0024, ADR-0026).
+    A confirmation counts only while the relay that gave it is still the same
+    process: a restarted one is empty (ADR-0026).
     """
 
     epoch: Epoch
@@ -331,8 +336,7 @@ class DigestAnswer:
     """The answer to a `DigestQuery`.
 
     A mailbox in neither `equal` nor `differing` was **not compared**, because the
-    answer was full. Ask about it again. Never read its absence as agreement: an
-    agreement licenses deleting a copy.
+    answer was full. Ask about it again, and do not read its absence as agreement.
     """
 
     equal: frozenset[MailboxId]
@@ -545,7 +549,10 @@ class RelayPeers(Protocol):
     async def push(
         self, peer: RelayName, batch: PushBatch
     ) -> PeerReply[Sequence[StoreOutcome]]:
-        """Give `peer` records and bundles.
+        """Give `peer` copies of records and bundles. The caller keeps its own.
+
+        A relay never deletes a copy because another relay has one: only the
+        recipient's `ack`, the expiry or a crash removes it (ADR-0033).
 
         One outcome per record, in the order sent. Key what you remember by
         mailbox **and** id: the same bytes can sit in two mailboxes, so an id

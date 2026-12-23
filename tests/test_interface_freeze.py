@@ -17,7 +17,7 @@ from types import ModuleType
 import msgpack
 import pytest
 
-from linkchat.core import constants, ports
+from linkchat.core import constants, ports, roster
 from linkchat.core.crypto.acks import ACK_CREDENTIAL_SIZE
 from linkchat.core.envelope import ENVELOPE_SIZE
 from linkchat.core.mailbox import DEFAULT_MAX_RECORDS_PER_MAILBOX
@@ -179,7 +179,7 @@ def test_fields_are_the_agreed_ones(record: type) -> None:
 
 
 def test_the_outcomes_that_confirm_are_exactly_these_three() -> None:
-    """The drop rule deletes copies on the strength of this set."""
+    """`sent` rests on this set. `TOMBSTONED` is phase 1's, and goes in S1."""
     assert {outcome for outcome in StoreOutcome if outcome.accepted} == {
         StoreOutcome.STORED,
         StoreOutcome.ALREADY_PRESENT,
@@ -369,6 +369,9 @@ def test_the_largest_message_fits_in_a_frame(name: str) -> None:
     assert len(msgpack.packb(frame, use_bin_type=True)) <= MAX_FRAME_BYTES
 
 
-def test_a_digest_answer_always_has_room_for_one_full_mailbox() -> None:
-    """Otherwise that mailbox could never be compared, and never repaired."""
-    assert DEFAULT_MAX_RECORDS_PER_MAILBOX <= constants.MAX_LISTED_IDS
+def test_the_limits_leave_room_to_merge_every_relays_full_mailbox() -> None:
+    """The worst partition: no two relays took the same message. With less room, repair
+    would have to refuse some of it. That `absorb` really uses this limit is S1's test."""
+    relays = len(roster.DEFAULT_RELAY_NAMES)
+    merged = relays * DEFAULT_MAX_RECORDS_PER_MAILBOX
+    assert merged <= constants.MAX_LISTED_IDS
