@@ -31,7 +31,12 @@ import ray
 
 from linkchat.core.constants import RELAY_NAMES
 from linkchat.core.ports import (
+    DigestAnswer,
+    DigestQuery,
+    PeerReply,
+    PullPage,
     PullResult,
+    PushBatch,
     Record,
     RelayDirectory,
     RelayError,
@@ -40,10 +45,21 @@ from linkchat.core.ports import (
     RelayPeers,
     RelayStatus,
     RelayUnreachable,
+    StoreOutcome,
     Tombstone,
 )
-from linkchat.core.types import Credential, EnvelopeId, MailboxId, RelayName, UserId
+from linkchat.core.types import (
+    Credential,
+    EnvelopeId,
+    Epoch,
+    IdsDigest,
+    MailboxId,
+    RelayName,
+    UserId,
+)
 from linkchat.ray_runtime.bootstrap import NAMESPACE
+
+PHASE_2_ONLY = "a phase 2 call: the Ray runtime repairs with `pull` and `handoff`"
 
 DEFAULT_CALL_TIMEOUT_S = 5.0
 """Per-call timeout. A starting value for the spike: it must be longer than a
@@ -155,8 +171,8 @@ class _ActorRelayGateway(RelayGateway):
         self._directory = directory
         self._timeout_s = timeout_s
 
-    async def store(self, record: Record) -> None:
-        await _invoke(
+    async def store(self, record: Record) -> StoreOutcome:
+        return await _invoke(
             self._directory, self._name, lambda h: h.store.remote(record), self._timeout_s
         )
 
@@ -184,7 +200,11 @@ class _ActorRelayGateway(RelayGateway):
         )
 
     async def wait_for_mail(
-        self, mailbox_id: MailboxId, credential: Credential, timeout_s: float
+        self,
+        mailbox_id: MailboxId,
+        credential: Credential,
+        timeout_s: float,
+        known: IdsDigest | None = None,
     ) -> bool:
         # The relay-side park has its own timeout; the transport timeout must
         # outlast it, or the call would be abandoned before the relay returns.
@@ -192,7 +212,7 @@ class _ActorRelayGateway(RelayGateway):
         return await _invoke(
             self._directory,
             self._name,
-            lambda h: h.wait_for_mail.remote(mailbox_id, credential, timeout_s),
+            lambda h: h.wait_for_mail.remote(mailbox_id, credential, timeout_s, known),
             transport_timeout,
         )
 
@@ -252,3 +272,26 @@ class _RayRelayPeers(RelayPeers):
             lambda h: h.handoff.remote(list(records), list(tombstones)),
             self._timeout_s,
         )
+
+    async def probe(self, peer: RelayName) -> Epoch:
+        raise NotImplementedError(PHASE_2_ONLY)
+
+    async def pull_page(
+        self, peer: RelayName, for_relay: RelayName, cursor: str | None = None
+    ) -> PeerReply[PullPage]:
+        raise NotImplementedError(PHASE_2_ONLY)
+
+    async def digest(
+        self, peer: RelayName, query: DigestQuery
+    ) -> PeerReply[DigestAnswer]:
+        raise NotImplementedError(PHASE_2_ONLY)
+
+    async def push(
+        self, peer: RelayName, batch: PushBatch
+    ) -> PeerReply[Sequence[StoreOutcome]]:
+        raise NotImplementedError(PHASE_2_ONLY)
+
+    async def fetch_ids(
+        self, peer: RelayName, mailbox_id: MailboxId, envelope_ids: Sequence[EnvelopeId]
+    ) -> PeerReply[Sequence[Record]]:
+        raise NotImplementedError(PHASE_2_ONLY)

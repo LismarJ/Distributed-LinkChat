@@ -5,9 +5,15 @@ Ray actor calls in `linkchat.ray_runtime`; phase 2 replaces that implementation
 and leaves this file alone (ADR-0013). A fault-injecting fake implements them
 for tests.
 
-**Frozen 2026-11-12, gate G0.** Both work tracks are written against these
-signatures, so changing one blocks the other. Propose a change before making
-it, and record it here.
+**Frozen 2026-11-12, gate G0; amended for phase 2 at blueprint step S0.** Both
+work tracks are written against these signatures, so changing one blocks the
+other. `tests/test_interface_freeze.py` pins them, and
+docs/design/phase-2-interface-freeze.md says how to change one.
+
+Two phase 1 members are still here because phase 1 code still calls them:
+`RelayPeers.pull` goes in S3 and `RelayPeers.handoff` in S5, each with its last
+caller. Do not write new code against them. They have no wire operation, so
+`native/peers.py` raises `NotImplementedError` for both.
 
 Deliberately absent from this file: Ray handles, `ObjectRef`, Ray's exception
 types, actor names, namespaces, and anything about how a relay is addressed.
@@ -16,12 +22,23 @@ If one of those appears here, the phase 2 migration has already started leaking.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
-from dataclasses import dataclass
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
 from enum import Enum
-from typing import Protocol, runtime_checkable
+from typing import Generic, NamedTuple, Protocol, TypeVar, runtime_checkable
 
-from .types import Credential, EnvelopeId, MailboxId, RelayName, UserId
+from .types import (
+    Credential,
+    EnvelopeId,
+    Epoch,
+    IdsDigest,
+    MailboxDigest,
+    MailboxId,
+    RelayName,
+    UserId,
+)
+
+T = TypeVar("T")
 
 # ---------------------------------------------------------------------------
 # Failures
@@ -51,6 +68,9 @@ class RelayGone(RelayError):
     Unlike `RelayUnreachable` this is not ambiguous about liveness, but it is
     still ambiguous about whether the call ran. Treat the call as unknown and
     the relay as unusable until a later probe succeeds.
+
+    Phase 1 only. Without Ray nobody can confirm a death, so the native runtime
+    never raises this: a dead relay is a `RelayUnreachable` one.
     """
 
 
@@ -87,6 +107,33 @@ class BundleRejected(RelayError):
     """
 
 
+class RelayBusy(RelayError):
+    """The relay is at its limit for this kind of call and refused at once.
+
+    The call did not run. Use the next relay, or try again later.
+    """
+
+
+class BadRequest(RelayError):
+    """The relay will never accept this request: a field is malformed or too big.
+
+    Includes a `store` whose id is not the hash of its bytes, or whose expiry is
+    not a finite time within the TTL. Definite; retrying is pointless.
+    """
+
+
+class RosterMismatch(RelayError):
+    """The other relay places mail by a different roster, so neither may help.
+
+    Definite until an operator fixes the configuration. A probe that raises this
+    counts as a miss, so a misconfigured relay never enters a target set.
+    """
+
+
+class Unauthenticated(RelayError):
+    """A relay-only operation was called by something not proven to be a relay."""
+
+
 # ---------------------------------------------------------------------------
 # What crosses the boundary
 # ---------------------------------------------------------------------------
@@ -113,11 +160,10 @@ class Record:
     """
 
     hint: RelayName | None = None
-    """Set when this relay is standing in for an unreachable primary.
+    """Phase 1 only, and never on the wire. Goes with `handoff` in S5.
 
-    The stand-in keeps the record, serves it to readers, and hands it back once
-    the named primary answers again. `None` means this relay is a primary for
-    the mailbox and the record is simply its own.
+    It named the primary a stand-in was covering for. In phase 2 a stand-in is a
+    relay that is not in its own target set, which it can compute (ADR-0024).
     """
 
 
@@ -133,6 +179,41 @@ class Tombstone:
     mailbox_id: MailboxId
     envelope_id: EnvelopeId
     expires_at: float
+
+
+class StoreOutcome(Enum):
+    """What happened to one record offered to a relay. The values go on the wire."""
+
+    STORED = "stored"
+
+    ALREADY_PRESENT = "already_present"
+    """A record with this id is here. This is how a retry succeeds."""
+
+    TOMBSTONED = "tombstoned"
+    """Already acknowledged, so not stored: it must not come back."""
+
+    EXPIRED = "expired"
+    """Its `expires_at` has passed, so not stored."""
+
+    FULL = "full"
+    """The mailbox or the relay is at its cap. The sender keeps it and retries."""
+
+    INVALID = "invalid"
+    """Not a record we would ever store: see `BadRequest`."""
+
+    @property
+    def accepted(self) -> bool:
+        """Whether this counts as one of the three confirmations.
+
+        `TOMBSTONED` does: the recipient already has the message, and refusing to
+        count it would leave a delivered message `pending` for ever (SDD 7.9).
+        `EXPIRED` does not: nothing is held and nobody has read it.
+        """
+        return self in (
+            StoreOutcome.STORED,
+            StoreOutcome.ALREADY_PRESENT,
+            StoreOutcome.TOMBSTONED,
+        )
 
 
 class RelayState(Enum):
@@ -159,7 +240,7 @@ class RelayStatus:
     tombstones: int
     mailboxes: int
     hinted_records: int
-    """How many records this relay holds on behalf of an unreachable primary."""
+    """How many records it holds for mailboxes it is not a primary of."""
 
     loops_last_ok: dict[str, float]
     """Per background loop, when it last completed a round.
@@ -169,13 +250,117 @@ class RelayStatus:
     case 15.
     """
 
+    epoch: Epoch
+    """Which run of this relay is answering."""
+
+    roster_fingerprint: str
+    """`roster.roster_fingerprint` of the names this relay places by."""
+
+    reachable: Mapping[RelayName, bool]
+    """This relay's own view of every other roster relay."""
+
+    peer_epochs: Mapping[RelayName, Epoch]
+    """The last epoch it saw from each relay it has ever reached.
+
+    Lets a script tell "repaired" from "has not noticed yet": just after a relay
+    is replaced, `under_replicated` is still 0 everywhere.
+    """
+
+    under_replicated: int
+    """Unexpired records held here that are not known to be on three targets.
+
+    A target counts if it is this relay, or if it confirmed the record in its
+    current epoch, however long ago. If fewer than three relays are reachable,
+    every record counts.
+    """
+
 
 @dataclass(frozen=True, slots=True)
 class PullResult:
-    """What a peer sends to a relay that is catching up."""
+    """What a peer sends to a relay that is catching up. Phase 1; see `PullPage`."""
 
     records: Sequence[Record]
     tombstones: Sequence[Tombstone]
+
+
+@dataclass(frozen=True, slots=True)
+class PeerReply(Generic[T]):
+    """An answer from another relay, and which run of that relay gave it.
+
+    The epoch is not decoration. A confirmation counts only while the relay that
+    gave it is still the same process, so an answer without its epoch cannot be
+    used by the drop rule (ADR-0024, ADR-0026).
+    """
+
+    epoch: Epoch
+    value: T
+
+
+@dataclass(frozen=True, slots=True)
+class PullPage:
+    """One page of what the calling relay should hold."""
+
+    records: Sequence[Record]
+    tombstones: Sequence[Tombstone]
+    bundles: Mapping[UserId, bytes]
+    next_cursor: str | None
+    """Pass it back for the next page. None on the last one. Opaque: only the
+    relay that made it knows what is inside, and a restarted relay must accept
+    one made by its predecessor or answer `BadRequest`."""
+
+
+class Held(NamedTuple):
+    """One thing a relay holds in a mailbox: a record, or the memory of one."""
+
+    envelope_id: EnvelopeId
+    tombstone_expires_at: float | None = None
+    """None for a record. A tombstone travels with its own expiry, and whoever
+    copies it keeps that expiry. A relay that chose a new one would renew it, its
+    peers would copy it back, and no tombstone would ever expire."""
+
+    @property
+    def is_tombstone(self) -> bool:
+        return self.tombstone_expires_at is not None
+
+
+@dataclass(frozen=True, slots=True)
+class DigestQuery:
+    """ "Here is what I hold; tell me where you differ." At most `DIGEST_BATCH` each."""
+
+    mailboxes: Mapping[MailboxId, MailboxDigest]
+    users: Sequence[UserId] = ()
+    """Users whose prekey bundle the caller has. Ids only: a relay keeps the
+    bundle it already has, so there is never a difference to compare."""
+
+
+@dataclass(frozen=True, slots=True)
+class DigestAnswer:
+    """The answer to a `DigestQuery`.
+
+    A mailbox in neither `equal` nor `differing` was **not compared**, because the
+    answer was full. Ask about it again. Never read its absence as agreement: an
+    agreement licenses deleting a copy.
+    """
+
+    equal: frozenset[MailboxId]
+    """Holds exactly what the digest covered. Confirms every entry the caller held
+    **when it computed that digest**, not what arrived while it waited."""
+
+    differing: Mapping[MailboxId, Sequence[Held]]
+    """Everything the answering relay holds for that mailbox, never a part of it.
+    Confirms the entries listed. Empty means it holds nothing."""
+
+    missing_users: frozenset[UserId]
+    """Of the users asked about, those it has no bundle for."""
+
+
+@dataclass(frozen=True, slots=True)
+class PushBatch:
+    """What one relay gives another. Limits: the `CHUNK_*` constants."""
+
+    records: Sequence[Record] = ()
+    tombstones: Sequence[Tombstone] = ()
+    bundles: Mapping[UserId, bytes] = field(default_factory=dict)
 
 
 # ---------------------------------------------------------------------------
@@ -192,15 +377,18 @@ class RelayGateway(Protocol):
     is dead, because that verdict can take tens of seconds.
     """
 
-    async def store(self, record: Record) -> None:
+    async def store(self, record: Record) -> StoreOutcome:
         """Store `record`, or do nothing if this relay already has it.
 
-        Idempotent on `record.envelope_id`. Storing an id the relay holds, or
-        has a tombstone for, succeeds and changes nothing.
+        Idempotent on `record.envelope_id`. Returns `STORED`, `ALREADY_PRESENT`,
+        `TOMBSTONED` or `EXPIRED`. **Returning is not confirming:** count the relay
+        only if `outcome.accepted`.
+
+        Accepted while the relay is syncing: the copy is real (SDD 7.1).
 
         Raises:
-            MailboxFull: definite, the record was not stored.
-            RelayUnreachable, RelayGone, RelaySyncing: unknown, retry elsewhere.
+            MailboxFull, BadRequest: definite, the record was not stored.
+            RelayUnreachable: unknown, retry elsewhere.
         """
         ...
 
@@ -208,6 +396,14 @@ class RelayGateway(Protocol):
         self, mailbox_id: MailboxId, credential: Credential
     ) -> Sequence[Record]:
         """Return every record this relay holds for `mailbox_id`.
+
+        All of them, or an error. The implementation reads as many pages as it
+        takes and never returns some of them: a caller that acknowledged a part
+        could leave the rest behind unreadable ones for ever.
+
+        The implementation limits each page, not the whole. Do not put one call's
+        timeout around it: a full mailbox is eight pages, and on a slow link it
+        would be cut off every time and never delivered.
 
         There is deliberately no way to ask for history: a relay can only
         return what it is currently holding, which is what makes requirement R9
@@ -227,6 +423,10 @@ class RelayGateway(Protocol):
         must have committed the messages to its own storage first, so that a
         crash between the two loses nothing.
 
+        At most `MAX_ACK_IDS` ids, or `BadRequest`. The caller splits a longer list
+        **before signing**, because the signature covers the exact list. Reading
+        every relay can return more than one relay's quota.
+
         Raises `CredentialRejected` unless `credential` is the mailbox
         recipient's signature over these ids (`core.crypto.acks`): a mailbox id
         is computable by anyone who knows both user ids, so it proves nothing.
@@ -234,14 +434,22 @@ class RelayGateway(Protocol):
         ...
 
     async def wait_for_mail(
-        self, mailbox_id: MailboxId, credential: Credential, timeout_s: float
+        self,
+        mailbox_id: MailboxId,
+        credential: Credential,
+        timeout_s: float,
+        known: IdsDigest | None = None,
     ) -> bool:
-        """Block until a record arrives for `mailbox_id`, or the timeout passes.
+        """Block until this relay holds something the caller does not expect.
 
-        Returns True if mail arrived, False on timeout. The caller fetches
-        afterwards either way; this only avoids polling. Implemented on the
-        relay with an `asyncio.Event`, which is Ray's documented actor-sync
-        pattern.
+        `known` is `digests.ids_digest` of the records the caller expects *this*
+        relay to hold: those it returned, minus those just acknowledged. If its
+        unexpired records differ, the relay returns True at once. Otherwise it
+        parks until a record arrives, or returns False after `timeout_s` (at most
+        `MAX_WAIT_S`). None means "expect nothing", so any record returns True.
+
+        A lost acknowledgement also makes the sets differ, so it is repeated at
+        once instead of at the next message.
         """
         ...
 
@@ -259,7 +467,11 @@ class RelayGateway(Protocol):
         ...
 
     async def get_prekeys(self, user_id: UserId) -> bytes | None:
-        """Return a prekey bundle, or None if this relay has none for the user."""
+        """Return a prekey bundle, or None if this relay has none for the user.
+
+        A syncing relay that lacks it raises `RelaySyncing`, not None: None tells
+        the user that their contact has never been online.
+        """
         ...
 
     async def status(self) -> RelayStatus:
@@ -283,7 +495,10 @@ class RelayDirectory(Protocol):
 
     @property
     def relay_names(self) -> Sequence[RelayName]:
-        """Every relay name. Fixed in phase 1; see constants.RELAY_NAMES."""
+        """Every relay name in the roster, reachable or not.
+
+        Read it once per operation and use that snapshot throughout.
+        """
         ...
 
     def gateway(self, name: RelayName) -> RelayGateway:
@@ -301,17 +516,55 @@ class RelayDirectory(Protocol):
 class RelayPeers(Protocol):
     """What a relay needs from the **other** relays, to repair itself and them.
 
-    Deliberately missing: `digest`, the periodic comparison of what two relays
-    hold. ADR-0014 defers it from phase 1, so shipping the method would be dead
-    interface. When it arrives it belongs here, as
-    `async def digest(self, peer: RelayName, for_relay: RelayName)
-    -> Sequence[tuple[EnvelopeId, bool]]`
-    returning each id and whether it is a tombstone.
+    Every method makes one call to one peer and raises the errors above. None of
+    them retries, splits a batch or picks another peer: the caller decides that.
+    A batch over its limit raises `ValueError` before anything is sent.
     """
 
     @property
     def peer_names(self) -> Sequence[RelayName]:
         """Every relay name except this one."""
+        ...
+
+    async def probe(self, peer: RelayName) -> Epoch:
+        """Whether `peer` answers, has the same roster, and which run of it."""
+        ...
+
+    async def pull_page(
+        self, peer: RelayName, for_relay: RelayName, cursor: str | None = None
+    ) -> PeerReply[PullPage]:
+        """One page of what `peer` holds that `for_relay` is a primary of.
+
+        Also every prekey bundle. Start with no cursor and follow `next_cursor`.
+        Absorb each page as it arrives, so that a deadline part way keeps what
+        came before it. A syncing peer answers with what it has.
+        """
+        ...
+
+    async def digest(
+        self, peer: RelayName, query: DigestQuery
+    ) -> PeerReply[DigestAnswer]:
+        """Compare mailboxes with `peer`. Changes nothing on either side."""
+        ...
+
+    async def push(
+        self, peer: RelayName, batch: PushBatch
+    ) -> PeerReply[Sequence[StoreOutcome]]:
+        """Give `peer` records, tombstones and bundles. Tombstones apply first.
+
+        One outcome per record, in the order sent. Key what you remember by
+        mailbox **and** id: the same bytes can sit in two mailboxes, so an id
+        alone does not say which copy was confirmed.
+        """
+        ...
+
+    async def fetch_ids(
+        self, peer: RelayName, mailbox_id: MailboxId, envelope_ids: Sequence[EnvelopeId]
+    ) -> PeerReply[Sequence[Record]]:
+        """The named records, leaving out any `peer` no longer holds.
+
+        At most `CHUNK_RECORDS` ids.
+        """
         ...
 
     async def pull(self, peer: RelayName, for_relay: RelayName) -> PullResult:

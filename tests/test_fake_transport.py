@@ -8,12 +8,15 @@ from __future__ import annotations
 
 import pytest
 
+from linkchat.core.constants import CHUNK_RECORDS
+from linkchat.core.digests import ids_digest
 from linkchat.core.ports import (
     CredentialRejected,
     RelayGone,
     RelayState,
     RelaySyncing,
     RelayUnreachable,
+    StoreOutcome,
 )
 from linkchat.core.ring import primaries
 from linkchat.core.types import Credential, MailboxId
@@ -130,3 +133,74 @@ async def test_pull_and_handoff_between_peers():
     # Hand it to `other` and it holds it.
     await cluster.peers(holder).handoff(other, [record], [])
     assert cluster.stores[other].has(MailboxId(mailbox), record.envelope_id)
+
+
+async def test_store_reports_what_happened_to_the_record():
+    cluster = FakeCluster()
+    mailbox = "mb-outcome"
+    gateway = cluster.directory().gateway(_primary(mailbox))
+    record = make_record(mailbox=mailbox)
+    assert await gateway.store(record) is StoreOutcome.STORED
+    assert await gateway.store(record) is StoreOutcome.ALREADY_PRESENT
+
+
+async def test_a_wait_parks_while_the_relay_holds_only_what_is_known():
+    """Phase 1 returned at once, so one unreadable envelope made a client spin."""
+    cluster = FakeCluster()
+    mailbox = "mb-known"
+    gateway = cluster.directory().gateway(_primary(mailbox))
+    record = make_record(mailbox=mailbox)
+    await gateway.store(record)
+    known = ids_digest([record.envelope_id])
+
+    assert await gateway.wait_for_mail(MailboxId(mailbox), CRED, 25.0) is True
+    before = cluster.clock.now()
+    assert await gateway.wait_for_mail(MailboxId(mailbox), CRED, 25.0, known) is False
+    assert cluster.clock.now() == before + 25.0
+
+    await gateway.store(make_record(mailbox=mailbox, body=b"new"))
+    assert await gateway.wait_for_mail(MailboxId(mailbox), CRED, 25.0, known) is True
+
+
+async def test_a_restarted_relay_has_a_new_epoch():
+    cluster = FakeCluster()
+    name = _primary("mb-epoch")
+    gateway = cluster.directory().gateway(name)
+    before = (await gateway.status()).epoch
+    cluster.restart(name)
+    assert (await gateway.status()).epoch != before
+
+
+async def test_a_probe_reports_the_epoch_of_a_live_peer_only():
+    cluster = FakeCluster()
+    here, there = _primary("mb-probe"), primaries(MailboxId("mb-probe"))[1]
+    peers = cluster.peers(here)
+    before = await peers.probe(there)
+    cluster.restart(there)
+    assert await peers.probe(there) != before
+    cluster.kill(there)
+    with pytest.raises(RelayUnreachable):
+        await peers.probe(there)
+
+
+async def test_pull_page_returns_the_whole_share_over_several_pages():
+    cluster = FakeCluster()
+    mailbox = "mb-pages"
+    asker, holder = primaries(MailboxId(mailbox))[:2]
+    count = 2 * CHUNK_RECORDS + 1
+    sent = [make_record(mailbox=mailbox, body=str(n).encode()) for n in range(count)]
+    for record in sent:
+        cluster.stores[holder].store(record)
+
+    pages, cursor = [], None
+    while True:
+        reply = await cluster.peers(asker).pull_page(holder, asker, cursor)
+        assert reply.epoch == cluster.epochs[holder]
+        pages.append(reply.value.records)
+        cursor = reply.value.next_cursor
+        if cursor is None:
+            break
+
+    assert [len(page) for page in pages] == [CHUNK_RECORDS, CHUNK_RECORDS, 1]
+    received = {record.envelope_id for page in pages for record in page}
+    assert received == {record.envelope_id for record in sent}
