@@ -608,7 +608,7 @@ Ray. Containers start one by one, in any order, without Compose, under
 ```bash
 scripts/native/up.sh            # 7 relays + 2 clients, in a shuffled order
 scripts/native/status.sh        # every relay READY, every peer reachable
-scripts/native/kill-nodes.sh 2  # two relays; sending continues; nothing lost
+scripts/native/kill-nodes.sh 1 3  # two relays; sending continues; nothing lost
 ```
 
 **Exit criteria.** Two users exchange messages through the browser over seven
