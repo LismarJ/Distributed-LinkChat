@@ -17,7 +17,7 @@ import logging
 from collections.abc import Awaitable, Callable, Sequence
 
 from linkchat.core.client.history import History
-from linkchat.core.constants import RELAY_COUNT, WRITE_COPIES
+from linkchat.core.constants import MAX_ACK_IDS, RELAY_COUNT, WRITE_COPIES
 from linkchat.core.crypto import wire
 from linkchat.core.envelope import MalformedEnvelope, envelope_id
 from linkchat.core.ports import Clock, Record, RelayDirectory, RelayError
@@ -32,6 +32,9 @@ assert READ_COPIES + WRITE_COPIES > RELAY_COUNT, "reads must overlap writes"
 FETCH_TIMEOUT_S = 5.0
 WAIT_TIMEOUT_S = 25.0
 ERROR_PAUSE_S = 1.0
+
+LOGGED_ID_CHARS = 8
+"""Logs carry the start of an envelope id, and never a mailbox id (ADR-0028)."""
 
 AcceptFn = Callable[[UserId, EnvelopeId, bytes, float], Awaitable[bool]]
 """(peer, envelope id, envelope, received_at) -> True if new, False if seen.
@@ -76,20 +79,25 @@ class Receiver:
         mailbox = self._history.recv_mailbox(peer)
         answered = await self._read(mailbox)
         if len(answered) < READ_COPIES:
-            log.warning("read %s from %d relays only", mailbox, len(answered))
+            log.warning("read a mailbox from %d relays only", len(answered))
 
+        # Checked before merging: relays do not verify ids yet, and a forged copy
+        # merged first would hide the real one from another relay.
         merged: dict[EnvelopeId, Record] = {}
         for records in answered.values():
             for record in records:
-                merged.setdefault(record.envelope_id, record)
+                eid = record.envelope_id
+                if eid in merged:
+                    continue
+                if envelope_id(record.envelope) != eid:
+                    self._note_unreadable(eid, "id does not match its content")
+                    continue
+                merged[eid] = record
 
         new = 0
         to_ack: list[EnvelopeId] = []
         for record in sorted(merged.values(), key=_chain_position):
             eid = record.envelope_id
-            if envelope_id(record.envelope) != eid:
-                self._note_unreadable(eid, "id does not match its content")
-                continue
             try:
                 fresh = await self._accept(peer, eid, record.envelope, self._clock.now())
             except Exception as exc:  # unreadable: no ack, it stays until its TTL
@@ -137,19 +145,21 @@ class Receiver:
     async def _fetch(
         self, name: RelayName, mailbox: MailboxId
     ) -> Sequence[Record] | None:
-        """None if the relay is down, syncing or too slow: try the next one."""
-        gateway = self._directory.gateway(name)
+        """None if the relay is down, syncing or too slow: try the next one.
+
+        No timeout here, unlike the other calls. The gateway sets its own: in
+        phase 2 one per page, because a limit on the whole would cut off a long
+        backlog in every round.
+        """
         try:
-            return await asyncio.wait_for(
-                gateway.fetch(mailbox, self._credential), self._timeout_s
-            )
-        except (RelayError, TimeoutError):
+            return await self._directory.gateway(name).fetch(mailbox, self._credential)
+        except RelayError:
             return None
 
     def _note_unreadable(self, eid: EnvelopeId, why: str) -> None:
         if eid not in self._unreadable:  # log once, not every round
             self._unreadable.add(eid)
-            log.warning("cannot read envelope %s: %s", eid, why)
+            log.warning("cannot read envelope %s: %s", eid[:LOGGED_ID_CHARS], why)
 
     async def _ack(
         self,
@@ -161,17 +171,28 @@ class Receiver:
         """Best effort: a lost ack means the message comes back and `seen` drops it.
 
         Signed once for every relay: the signature covers the mailbox and the
-        ids, not which relay receives it.
+        ids, not which relay receives it. It covers the exact list, so a long one is
+        split before signing: relays refuse more than `MAX_ACK_IDS` at once.
         """
-        credential = (
-            self._sign_ack(peer, mailbox, eids) if self._sign_ack else self._credential
-        )
+        signed = [
+            (
+                batch,
+                self._sign_ack(peer, mailbox, batch)
+                if self._sign_ack
+                else self._credential,
+            )
+            for batch in (
+                eids[start : start + MAX_ACK_IDS]
+                for start in range(0, len(eids), MAX_ACK_IDS)
+            )
+        ]
 
         async def one(name: RelayName) -> None:
             gateway = self._directory.gateway(name)
-            await asyncio.wait_for(
-                gateway.ack(mailbox, credential, eids), self._timeout_s
-            )
+            for batch, credential in signed:
+                await asyncio.wait_for(
+                    gateway.ack(mailbox, credential, batch), self._timeout_s
+                )
 
         results = await asyncio.gather(*(one(n) for n in relays), return_exceptions=True)
         for name, result in zip(relays, results, strict=True):
