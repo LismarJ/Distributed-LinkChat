@@ -16,7 +16,9 @@ import ast
 import re
 from pathlib import Path
 
-CORE = Path(__file__).resolve().parent.parent / "src" / "linkchat" / "core"
+PACKAGE = Path(__file__).resolve().parent.parent / "src" / "linkchat"
+CORE = PACKAGE / "core"
+NATIVE = PACKAGE / "native"
 
 FORBIDDEN_ROOTS = {"ray"}
 
@@ -26,13 +28,15 @@ DYNAMIC_IMPORT = re.compile(
 
 
 def core_sources() -> list[Path]:
-    return sorted(CORE.rglob("*.py"))
+    """`core`, and `native`: phase 2 may not use Ray at all."""
+    return sorted(CORE.rglob("*.py")) + sorted(NATIVE.rglob("*.py"))
 
 
 def test_core_directory_exists() -> None:
     """Guard the guard: a renamed package would make this test vacuously pass."""
     assert CORE.is_dir(), f"{CORE} is missing; update this test if core moved"
-    assert core_sources(), f"no Python files under {CORE}"
+    assert NATIVE.is_dir(), f"{NATIVE} is missing; update this test if it moved"
+    assert list(CORE.rglob("*.py")) and list(NATIVE.rglob("*.py"))
 
 
 def test_core_does_not_import_ray() -> None:
@@ -53,7 +57,7 @@ def test_core_does_not_import_ray() -> None:
                 offenders.append(f"{path.name}:{node.lineno} from {node.module}")
 
     assert not offenders, (
-        "linkchat.core must not import Ray (ADR-0013). Found:\n  "
+        "core and native must not import Ray (ADR-0013). Found:\n  "
         + "\n  ".join(offenders)
         + "\nPut the Ray-facing code in linkchat.ray_runtime and reach it "
         "through a port in linkchat/core/ports.py."
@@ -71,7 +75,7 @@ def test_core_does_not_import_ray_dynamically() -> None:
             if match and match.group("name").split(".")[0] in FORBIDDEN_ROOTS:
                 offenders.append(f"{path.name}:{number}")
     assert not offenders, (
-        "linkchat.core must not reach Ray through importlib either. Found:\n  "
+        "core and native must not reach Ray through importlib. Found:\n  "
         + "\n  ".join(offenders)
     )
 
