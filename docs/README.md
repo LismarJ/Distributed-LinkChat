@@ -36,28 +36,21 @@ as submitted; and **phase 3 is 35% of the mark**. The third, the methodology's
 allowed Python for the whole project
 ([ADR-0019](decisions/0019-python-for-every-phase.md)).
 
-**Phase 2, from 2026-12-21.** The native design is written, and its twelve
-decisions were **accepted** the same day. Start with
-[`reports/Report3-Native-Software-Design-Document.md`](reports/Report3-Native-Software-Design-Document.md)
-(the SDD: one invariant, twelve decisions, the partition argument, every
-assumption and open question), then
-[`planning/phase-2-blueprint.md`](planning/phase-2-blueprint.md) (twelve steps,
-split between the two developers, with a cut list; due at the end of
-1 January, which is also the buffer). The submission itself is
-[`reports/Report4-Phase-2-Architecture-Report.md`](reports/Report4-Phase-2-Architecture-Report.md),
-drafted in the methodology's five-section template, with the seventeen
-required decisions answered and the decision table. Twelve ADRs, 0020 to 0031,
-record the decisions. Three of the designer's first positions were reversed by
-a council, recorded in
-[`design/phase-2-council-2026-12-21.md`](design/phase-2-council-2026-12-21.md).
-The report is due on 1 January, and the system is defended on 1 February 2027.
+**Phase 2, from 2026-12-21.** Three documents are current:
 
-**Before writing phase 2 code (2026-12-22):** read
-[`design/phase-2-interface-freeze.md`](design/phase-2-interface-freeze.md), the
-contract between the two developers. The definitions it freezes are in `src/`; no
-phase 2 mechanism is written yet. Its decision,
-[ADR-0032](decisions/0032-freeze-the-phase-2-interfaces-as-code.md), was accepted the
-same day.
+1. [`reports/Report4-Phase-2-Architecture-Report.md`](reports/Report4-Phase-2-Architecture-Report.md),
+   the design **and** the submission, in the methodology's five sections.
+2. [`design/phase-2-interface-freeze.md`](design/phase-2-interface-freeze.md), the contract
+   between the two developers.
+3. [`planning/phase-2-blueprint.md`](planning/phase-2-blueprint.md), who builds what and when.
+
+ADRs 0020 to 0033 record the decisions. The last one,
+[ADR-0033](decisions/0033-simplify-the-phase-2-design.md), simplified the design on
+22 December and says what each cut costs. Report 3 is history. The report is due on
+1 January, and the system is defended on 1 February 2027.
+
+**Before writing phase 2 code:** read the interface freeze. The definitions it freezes are
+in `src/`; no phase 2 mechanism is written yet.
 
 **Where to start reading (phase 1):** [`planning/phase-1-work-plan.md`](planning/phase-1-work-plan.md) for what to do next, [`design/ray-architecture.md`](design/ray-architecture.md) for the phase 1 design, [`design/fault-tolerance.md`](design/fault-tolerance.md) for failures, edge cases and tradeoffs, [`planning/phase-plan.md`](planning/phase-plan.md) for how the three phases relate, and [`design/behavioral-contract.md`](design/behavioral-contract.md) for the frozen contract both implementations are measured against.
 
@@ -69,7 +62,7 @@ same day.
 | [`reports/Report2-Architecture-and-Design.md`](reports/Report2-Architecture-and-Design.md) | Five candidate architectures compared and option C chosen (sections 1 to 8); the two phases, the phase 1 design on Ray, the two-failure analysis, edge cases and tradeoffs, phase 2 in outline, the stack (sections 9 to 15) |
 | [`reports/Report4-Phase-2-Architecture-Report.md`](reports/Report4-Phase-2-Architecture-Report.md) | **The phase 2 design, and the submission**, in the methodology's five sections: service and guarantees; the architecture without Ray; every component; one message traced from sender to an offline recipient; every pair of failures, with a pair traced through recovery. Then the seventeen required decisions, the trust table and the decision table |
 | [`reports/Report4-review-against-methodology-2026-12-21.md`](reports/Report4-review-against-methodology-2026-12-21.md) | Report 4 checked against the full methodology text: compliant in shape, with six findings. The two that change the plan: 1 January requires the *report*, with the native system defended at the oral exam; and Docker DNS and the restart policy fall under "ask first; silence means no" |
-| [`reports/Report3-Native-Software-Design-Document.md`](reports/Report3-Native-Software-Design-Document.md) | **Phase 2's SDD.** The Ray-free design: static roster, all-to-all probing, target sets, read-every-relay, anti-entropy with a three-confirmation drop rule, boot epochs, mutual TLS, AP under partitions. What replaced each Ray job, the fault analysis with partitions, the contract amendment, verification, the assumptions and open-questions register |
+| [`reports/Report3-Native-Software-Design-Document.md`](reports/Report3-Native-Software-Design-Document.md) | **History.** The first design of phase 2, before [ADR-0033](decisions/0033-simplify-the-phase-2-design.md) simplified it. Report 4 replaces it |
 
 The notes below are the sources the reports are built from; they keep the full detail and citations.
 

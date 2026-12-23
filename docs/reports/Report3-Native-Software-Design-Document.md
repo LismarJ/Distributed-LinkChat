@@ -1,6 +1,15 @@
 # Report 3: Software Design Document for the native LinkChat (phase 2)
 
-**Status:** accepted design · **Date:** 2026-12-21
+> **History since 2026-12-22. Do not build from this document.** It is the design as it
+> was before [ADR-0033](../decisions/0033-simplify-the-phase-2-design.md) simplified it.
+> It still describes parts that no longer exist: the drop rule and its proof (§7.8,
+> §10.1), tombstones, parked `wait` calls and one limit per kind of call.
+> What is current: [Report 4](Report4-Phase-2-Architecture-Report.md) for the design, the
+> [interface freeze](../design/phase-2-interface-freeze.md) for the messages, and the
+> [blueprint](../planning/phase-2-blueprint.md) for the work. Its analysis of edge cases
+> and its table of timings (§7.15) are still useful as background.
+
+**Status:** history, replaced by Report 4 · **Date:** 2026-12-21
 **Phase:** 2, the Ray-free system, due 2027-01-01 · **Weight:** 50% of the mark
 **Audience:** the two developers who build it, and the examiners who grade it.
 **Decisions:** [ADR-0020](../decisions/0020-ap-sloppy-quorum-under-partitions.md) to [ADR-0031](../decisions/0031-retire-the-ray-runtime.md), all accepted 2026-12-21

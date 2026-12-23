@@ -1,5 +1,10 @@
 # Guide to the interface freeze
 
+> **Simplified on 2026-12-22, after this guide was written**
+> ([ADR-0033](../decisions/0033-simplify-the-phase-2-design.md)). Ignore what it says about
+> tombstones, the drop rule, parked `wait` calls and work classes: they are gone. Report 3
+> is history. Read [Report 4](../reports/Report4-Phase-2-Architecture-Report.md) instead.
+
 **Written:** 2026-12-22 · **Branches:** `feat/p2-s0-interface-freeze`, then `fix/p2-s0-latent-defects` (section 5)
 **For:** both developers, and anyone new to the code. You need to know roughly what a relay and a mailbox are. If you do not, read sections 3 and 4 of the [phase 2 guide](2026-12-21-phase-2-documents-guide.md) first.
 
