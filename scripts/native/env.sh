@@ -8,6 +8,7 @@
 # docker sees them. This turns that off.
 export MSYS_NO_PATHCONV=1
 
+IMAGE="${LINKCHAT_IMAGE:-linkchat:dev}"
 NETWORK="${LINKCHAT_NETWORK:-linkchat-net}"
 NETWORK_B="${LINKCHAT_NETWORK_B:-linkchat-side-b}"
 
@@ -21,6 +22,10 @@ RELAY_PORT=7400
 
 # Relay 0 ends in .10, relay 1 in .11, and so on.
 FIRST_RELAY_HOST=10
+
+# Every container of ours carries it, so that `down.sh` finds them all, on whichever
+# network a test left them.
+LABEL="linkchat.system=native"
 
 relay_name() { echo "${RELAY_PREFIX}-$1"; }
 
@@ -44,4 +49,15 @@ require_docker() {
     echo "docker does not answer. Is it installed and running?" >&2
     exit 127
   fi
+}
+
+require_image() {
+  if ! docker image inspect "${IMAGE}" >/dev/null 2>&1; then
+    echo "image ${IMAGE} does not exist. Build it first." >&2
+    exit 1
+  fi
+}
+
+container_running() {
+  [ "$(docker inspect --format '{{.State.Running}}' "$1" 2>/dev/null)" = "true" ]
 }
