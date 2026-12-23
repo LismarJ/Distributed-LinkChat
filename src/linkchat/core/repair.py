@@ -99,21 +99,12 @@ async def resync(
         records = list(result.records)
         store.absorb(records, list(result.tombstones))
         answered += 1
-        # A record the peer sent that we are now neither holding nor
-        # suppressing was refused, and the only remaining reason is a full
-        # store. `absorb` reports "newly held", which cannot tell that apart
-        # from "already had it", so the store is asked directly. Counting it
+        # Counting what was refused, normally because the store is full,
         # matters because the caller must not call an incomplete sync a sync:
         # a relay that goes READY short of records looks healthy, is not
         # counted as one of the two tolerated failures, and so silently voids
         # the read-correctness argument instead of visibly breaking it.
-        refused += sum(
-            1
-            for record in records
-            if not store.has(record.mailbox_id, record.envelope_id)
-            and not store.is_tombstoned(record.mailbox_id, record.envelope_id)
-            and record.expires_at > clock.now()
-        )
+        refused += store.refused(records)
     return SyncOutcome(peers_answered=answered, records_refused=refused)
 
 
@@ -163,8 +154,8 @@ async def handoff_round(
         try:
             await peers.handoff(primary, payload, [])
         except RelayError:
-            # Primary still unreachable: keep our copies and serve them; the next
-            # round tries again.
+            # Primary still unreachable, or it refused at least one record: keep
+            # our copies and serve them; the next round tries again.
             continue
         for record in records:
             if store.forget_record(record.mailbox_id, record.envelope_id):

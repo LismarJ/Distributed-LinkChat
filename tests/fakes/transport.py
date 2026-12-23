@@ -29,6 +29,7 @@ from linkchat.core.constants import (
     CHUNK_BUNDLES,
     CHUNK_RECORDS,
     CHUNK_TOMBSTONES,
+    MAX_ACK_IDS,
     RELAY_NAMES,
 )
 from linkchat.core.crypto.acks import check_ack
@@ -36,6 +37,7 @@ from linkchat.core.crypto.bundle import check_published_bundle
 from linkchat.core.digests import ids_digest
 from linkchat.core.mailbox import MailboxStore
 from linkchat.core.ports import (
+    BadRequest,
     Clock,
     DigestAnswer,
     DigestQuery,
@@ -223,6 +225,8 @@ class _FakeGateway(RelayGateway):
             self._store().store(record)  # idempotent: must change nothing
         if outcome is StoreOutcome.FULL:
             raise MailboxFull(f"{self._name} is full")
+        if outcome is StoreOutcome.INVALID:
+            raise BadRequest(f"{self._name} would never keep this record")
         return outcome
 
     async def fetch(
@@ -240,6 +244,8 @@ class _FakeGateway(RelayGateway):
     ) -> None:
         await self._cluster._transport(self._name)
         self._require_ready()
+        if len(envelope_ids) > MAX_ACK_IDS:
+            raise BadRequest(f"{len(envelope_ids)} ids in one ack")
         check_ack(credential, mailbox_id, envelope_ids)  # what the real relay runs
         self._store().ack(mailbox_id, list(envelope_ids))
 
@@ -320,7 +326,10 @@ class _FakePeers(RelayPeers):
         tombstones: Sequence[Tombstone],
     ) -> None:
         await self._cluster._transport(peer)
-        self._cluster.stores[peer].absorb(list(records), list(tombstones))
+        store = self._cluster.stores[peer]
+        store.absorb(records, tombstones)
+        if refused := store.refused(records):
+            raise MailboxFull(f"{peer} refused {refused} handed-over records")
 
     async def probe(self, peer: RelayName) -> Epoch:
         await self._cluster._transport(peer)

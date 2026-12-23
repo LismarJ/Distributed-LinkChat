@@ -19,7 +19,8 @@ import pytest
 ray = pytest.importorskip("ray")
 
 from linkchat.core.constants import RELAY_COUNT, relay_name
-from linkchat.core.ports import RelayError, RelayState
+from linkchat.core.mailbox import DEFAULT_MAX_RECORDS_PER_MAILBOX
+from linkchat.core.ports import MailboxFull, RelayError, RelayState
 from linkchat.core.ring import primaries, stand_ins
 from linkchat.core.types import Credential, MailboxId
 from linkchat.ray_runtime.bootstrap import NAMESPACE, bootstrap
@@ -113,6 +114,21 @@ async def test_pull_and_handoff_between_relays(ray_cluster):
 
     pulled = await peers.pull(standin, primary)
     assert record.envelope_id in {r.envelope_id for r in pulled.records}
+
+
+async def test_a_relay_that_refuses_handed_over_records_says_so(ray_cluster):
+    """Silence here made the stand-in forget records that nobody else had taken."""
+    directory = RayRelayDirectory()
+    mailbox = "mb-handoff-full"
+    primary, other = primaries(MailboxId(mailbox))[0], stand_ins(MailboxId(mailbox))[0]
+    await _wait_ready(directory.gateway(primary))
+    too_many = [
+        make_record(mailbox=mailbox, body=str(n).encode(), expires_at=time.time() + 60)
+        for n in range(DEFAULT_MAX_RECORDS_PER_MAILBOX + 1)
+    ]
+
+    with pytest.raises(MailboxFull):
+        await directory.peers(other).handoff(primary, too_many, [])
 
 
 async def test_status_counts_and_ready(ray_cluster):

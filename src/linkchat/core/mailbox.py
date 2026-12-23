@@ -31,10 +31,16 @@ asked to.
 from __future__ import annotations
 
 import heapq
+import math
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 
-from .constants import RELAY_NAMES
+from .constants import (
+    MESSAGE_TTL_S,
+    RELAY_NAMES,
+    TOMBSTONE_GRACE_S,
+    TOMBSTONE_TTL_S,
+)
 from .ports import Clock, Record, StoreOutcome, Tombstone
 from .ring import is_primary
 from .types import EnvelopeId, MailboxId, RelayName
@@ -55,7 +61,7 @@ refused is a delay; being killed loses every mailbox the relay held and forces
 a full resync.
 """
 
-DEFAULT_TOMBSTONE_TTL_S = 7 * 24 * 60 * 60
+DEFAULT_TOMBSTONE_TTL_S = TOMBSTONE_TTL_S
 """Provisional, and the number here matters more than it looks.
 
 A tombstone has to outlive every record it could have to suppress. When a
@@ -63,9 +69,18 @@ client acknowledges an envelope on the two primaries it can reach, the third
 never learns, and the tombstone on the others must still be there if a late
 copy shows up. Since periodic digest comparison is deferred (ADR-0014), nothing
 actively spreads tombstones, so a tombstone must outlive the record it guards.
-The client's message TTL is defined as this same value (ADR-0006), and a
-tombstone is written at acknowledgement, after the record was sent, so it
-always expires later than the record.
+It is the message TTL plus a grace, for senders whose clock is a little ahead of
+ours, and no client can store a record that expires further away
+(`MAX_RECORD_LIFE_S`).
+"""
+
+MAX_RECORD_LIFE_S = MESSAGE_TTL_S + TOMBSTONE_GRACE_S
+"""The furthest expiry a relay accepts from a client, from now. SDD section 7.7.
+
+The sender chooses `expires_at`, so without this a faulty or hostile client could
+have a relay keep something for years, against requirement R9. Copies between
+relays are not checked again: they passed this on the way in, and a second check
+against a slower clock would refuse a record that is already `sent`.
 """
 
 
@@ -139,19 +154,28 @@ class MailboxStore:
     # -- writing ------------------------------------------------------------
 
     def store(self, record: Record) -> StoreOutcome:
-        """Take a record, or say why not. Never raises on a normal refusal.
+        """Take a record from a client, or say why not. Never raises on a refusal.
 
         Order of checks matters. A tombstone beats everything, because
         resurrecting an acknowledged message is worse than refusing a valid
         one. Expiry is checked before capacity, so that a relay at its cap
         still refuses junk for the honest reason.
         """
+        return self._take(record, latest=self._clock.now() + MAX_RECORD_LIFE_S)
+
+    def _take(self, record: Record, *, latest: float) -> StoreOutcome:
+        now = self._clock.now()
         mailbox = self._mailboxes.get(record.mailbox_id)
 
         if mailbox is not None and record.envelope_id in mailbox.tombstones:
             return StoreOutcome.TOMBSTONED
 
-        if record.expires_at <= self._clock.now():
+        # NaN and infinity would never expire. NaN also passes a ">" check, because
+        # every comparison with it is false.
+        if not math.isfinite(record.expires_at) or record.expires_at > latest:
+            return StoreOutcome.INVALID
+
+        if record.expires_at <= now:
             return StoreOutcome.EXPIRED
 
         if mailbox is not None and record.envelope_id in mailbox.records:
@@ -216,12 +240,14 @@ class MailboxStore:
 
         Tombstones are applied first, so that a batch containing both a record
         and its tombstone cannot leave the record behind depending on order.
-        Returns how many records and tombstones were newly held.
+        Returns how many records and tombstones were newly held. That does not say
+        whether anything was turned away: ask `refused`.
         """
         tombstones_added = 0
+        now = self._clock.now()
         for tombstone in tombstones:
             mailbox = self._mailboxes.setdefault(tombstone.mailbox_id, _Mailbox())
-            if tombstone.expires_at <= self._clock.now():
+            if not now < tombstone.expires_at < math.inf:  # also refuses NaN
                 continue
             if tombstone.envelope_id in mailbox.tombstones:
                 continue
@@ -235,12 +261,30 @@ class MailboxStore:
             tombstones_added += 1
 
         records_added = sum(
-            1 for record in records if self.store(record) is StoreOutcome.STORED
+            1
+            for record in records
+            if self._take(record, latest=math.inf) is StoreOutcome.STORED
         )
 
         for mailbox_id in {t.mailbox_id for t in tombstones}:
             self._drop_if_empty(mailbox_id)
         return records_added, tombstones_added
+
+    def refused(self, records: Sequence[Record]) -> int:
+        """How many of the records just given to `absorb` we did not take.
+
+        A record we hold, or know was acknowledged, or that has expired, needs no
+        other holder. Any other one was turned away, normally because we are full,
+        and the relay that sent it must keep its copy.
+        """
+        now = self._clock.now()
+        return sum(
+            1
+            for record in records
+            if not self.has(record.mailbox_id, record.envelope_id)
+            and not self.is_tombstoned(record.mailbox_id, record.envelope_id)
+            and not record.expires_at <= now
+        )
 
     def forget_record(self, mailbox_id: MailboxId, envelope_id: EnvelopeId) -> bool:
         """Drop a record without a tombstone, after handing it to its primary.

@@ -314,9 +314,13 @@ in-process test addressing. The Ray system must be tagged before S1 deletes it
 - tasks 1 and 8 are mostly done;
 - `ring.py` and `MailboxStore` take the relay **names**, not a `Roster`;
 - `MailboxStore` gains `entries`, `mailboxes` and an `absorb` that returns outcomes (from S5);
-- `send_to_three` counts only `accepted` outcomes, and `store` refuses an expiry that is not finite;
-- the receiver drops invalid copies before merging (from S4), splits acknowledgements at
-  `MAX_ACK_IDS` before signing, puts no overall limit on `fetch`, and stops logging the mailbox id.
+- **already fixed on 2026-12-22, with tests:** task 6 (the TTL constants), and the limit on
+  `expires_at` and the `tombstoned` outcome of task 3. `send_to_three` counts only
+  `accepted` outcomes. The receiver drops invalid copies before merging (from S4), splits
+  acknowledgements at `MAX_ACK_IDS` before signing, and puts no overall limit on `fetch`.
+  `handoff` raises `MailboxFull` when a record is refused, through `MailboxStore.refused`,
+  which goes once `absorb` returns outcomes.
+  Read these changes before you defend them: they are in the send and read paths.
 
 **Context.** The core assumes five fixed relay names
 (`constants.RELAY_NAMES`), and so do several modules:
@@ -552,8 +556,9 @@ and a restart, and refill a restarted relay.
 
 **Owner:** Dev B · **When:** 24–25 Dec; the end-to-end on 27 Dec afternoon, once S3 is merged · **Depends on:** S2a (directory); S3 (end to end) · **Model:** default
 
-**Changed by [ADR-0032](../decisions/0032-freeze-the-phase-2-interfaces-as-code.md) (2026-12-22):** also refuses a bundle over
-`MAX_BUNDLE_BYTES` and warns when a relay's roster fingerprint differs. The receiver's part of task 6 moves to S1.
+**Changed by [ADR-0032](../decisions/0032-freeze-the-phase-2-interfaces-as-code.md) (2026-12-22):** also warns when a
+relay's roster fingerprint differs. Already done on 2026-12-22: the limit on a bundle's
+size, and the receiver's part of task 6.
 
 **Context.** The client reaches relays through `RelayDirectory`. Phase 2
 implements it over the transport with the static roster (SDD §5.4). S1 left

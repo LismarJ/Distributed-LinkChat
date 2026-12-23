@@ -661,11 +661,16 @@ Unchanged mechanisms, with one constant adjusted:
 - `ack` requires the recipient's Ed25519 signature ([ADR-0018](../decisions/0018-signed-acknowledgements.md)), turns records into tombstones, and writes tombstones for ids it never held.
 - Expiry at `expires_at` on every relay, whether or not acknowledged. This is
   still the guarantee R9 rests on.
-- **A record's `expires_at` is capped.** A relay refuses `store` (and
-  ignores a pushed record) whose `expires_at` is later than its own clock plus
-  the TTL plus the grace below. Otherwise a buggy or hostile client could make
-  a record live for years, and anti-entropy would keep spreading it, against
-  R9.
+- **A record's `expires_at` is capped.** A relay refuses a `store` whose
+  `expires_at` is later than its own clock plus the TTL plus the grace below.
+  Otherwise a buggy or hostile client could make a record live for years, and
+  anti-entropy would keep spreading it, against R9.
+  *Corrected 2026-12-22:* the cap applies to `store` only. This section also
+  applied it to records that relays send each other. Those passed the cap when
+  a client stored them, and a second check on a slower clock would refuse a
+  record that is already `sent`. Between relays the expiry only has to be finite.
+  A client whose clock is more than 5 minutes fast is refused: its messages stay
+  `pending`, and are accepted once their expiry comes within the cap.
 - **Tombstone TTL becomes 7 days plus `TOMBSTONE_GRACE_S` (5 minutes).** The
   client's message TTL **must get its own constant (7 days)**. Today
   `client/client.py:41` defines it as the tombstone TTL, so raising one would

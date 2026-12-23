@@ -62,6 +62,18 @@ SDD §8 could not be built as written. Some of the gaps would have lost messages
 | S5 | Ports `test_fuzz_two_failures.py` to the new repair rounds | It calls `handoff_round`, which S5 deletes |
 | S6 | Waits for "converged", not for `under_replicated == 0` | Correction 10 |
 
+**Done early, on 2026-12-22**, because the defects are in code that already runs:
+the S1 rows on accepted outcomes, expiry, invalid copies, acknowledgements, `fetch` and
+the log, and the bundle size of S4. The message and tombstone lifetimes of S1's task 6
+came with them, since the expiry limit depends on them. Each has a test that failed
+before the fix.
+
+The review of those fixes found one more defect. In phase 1, a primary that was full
+dropped a handed-over record without an error, and the stand-in then deleted its own copy.
+Now `handoff` raises `MailboxFull` if any record was not taken. The same review showed
+that the limit on expiry must apply to `store` only, not between relays, so SDD §7.7 was
+corrected.
+
 S2a grows and S3 shrinks by the same work. S1 gains some work and loses some. The
 team has not re-estimated any step.
 
@@ -106,10 +118,14 @@ team has not re-estimated any step.
 
 ## Follow-up: Report 4
 
-Report 4 is the submission, so it was left alone until this was accepted. To change:
+Report 4 is the submission, so it was left alone until this was accepted. Changed on
+2026-12-22:
 - **§3.6**, the protocol row and "When something fails": relays compare fingerprints in every call between them, not only in probes.
 - **§3.9**: 16 status requests **and probes**.
-- **§3.14**, step 2: the list of ids comes with the expiry of each tombstone.
+- **§3.11**, step 3: the limit on expiry applies to what a client stores, not to copies between relays.
+- **§3.12**: a bundle has at most 512 bytes.
+- **§3.14**, step 2: the answer names the mailboxes that match, and gives the expiry of each tombstone.
+- **§4.2**: the field is `mailbox_id`.
 - **§3.16**: `under_replicated` returning to zero shows that repair has finished only once every relay has noticed the failure. `status` also gives the last epoch seen from each relay.
 
 ## Assumptions and open questions

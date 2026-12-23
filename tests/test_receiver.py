@@ -12,6 +12,7 @@ import pytest
 from linkchat.core.client.history import History
 from linkchat.core.client.mailbox_ids import mailbox_for
 from linkchat.core.client.receiver import Receiver
+from linkchat.core.constants import MAX_ACK_IDS
 from linkchat.core.crypto.acks import sign_ack
 from linkchat.core.envelope import envelope_id, pad_payload, unpad_payload
 from linkchat.core.payload import Clock2, Payload, decode, encode
@@ -210,3 +211,94 @@ def test_mailboxes_are_per_direction() -> None:
     )
     with pytest.raises(ValueError):
         mailbox_for(ME, ME)
+
+
+# -- a long backlog ------------------------------------------------------------
+
+
+async def accept_anything(peer, eid, envelope, received_at) -> bool:
+    return True
+
+
+async def test_more_ids_than_one_ack_may_carry_are_all_acknowledged(
+    cluster, history
+) -> None:
+    """After a partition the relays hold different mail, so together they return more
+    than one relay's quota. Sent as one ack it was refused whole, every round."""
+    first, second, _ = primaries(INBOX)
+    half = MAX_ACK_IDS // 2 + 1
+    batches = {
+        first: [message(cluster, n, "left") for n in range(half)],
+        second: [message(cluster, n, "right") for n in range(half)],
+    }
+    for name, records in batches.items():
+        for record in records:
+            put(cluster, record, name)
+    receiver = Receiver(
+        history,
+        cluster.directory(),
+        cluster.clock,
+        accept_anything,
+        sign_ack=functools.partial(sign_ack, READER),
+    )
+
+    assert await receiver.receive_once(PEER) == 2 * half
+    for name, records in batches.items():
+        assert cluster.stores[name].counts().records == 0
+        assert cluster.stores[name].is_tombstoned(INBOX, records[-1].envelope_id)
+
+
+async def test_a_fetch_of_many_pages_may_take_longer_than_one_call(
+    cluster, history, monkeypatch
+) -> None:
+    """The gateway limits each page. One limit around all of them cut a long backlog
+    off on a slow link, on every relay and in every round."""
+    put(cluster, message(cluster, 1), *primaries(INBOX))
+    gateway_type = type(cluster.directory().gateway(primaries(INBOX)[0]))
+    fetch_at_once = gateway_type.fetch
+
+    async def fetch_slowly(self, mailbox_id, credential):
+        await asyncio.sleep(0.05)
+        return await fetch_at_once(self, mailbox_id, credential)
+
+    monkeypatch.setattr(gateway_type, "fetch", fetch_slowly)
+    receiver = Receiver(
+        history,
+        cluster.directory(),
+        cluster.clock,
+        plain_accept(history),
+        sign_ack=functools.partial(sign_ack, READER),
+        timeout_s=0.01,
+    )
+
+    assert await receiver.receive_once(PEER) == 1
+
+
+async def test_a_forged_copy_on_one_relay_does_not_hide_the_real_one(
+    cluster, history, receiver
+) -> None:
+    real = message(cluster, 1)
+    forged = dataclasses.replace(message(cluster, 2), envelope_id=real.envelope_id)
+    first, second, third = primaries(INBOX)
+    put(cluster, forged, first)
+    put(cluster, real, second, third)
+
+    assert await receiver.receive_once(PEER) == 1
+    assert texts(history) == ["hola-1"]
+
+
+async def test_logs_name_no_mailbox_and_no_whole_envelope(
+    cluster, history, receiver, caplog
+) -> None:
+    """ADR-0028: a log outlives the mail, so it must not say whose mail it was."""
+    caplog.set_level("DEBUG")
+    real = message(cluster, 1)
+    forged = dataclasses.replace(message(cluster, 2), envelope_id=real.envelope_id)
+    put(cluster, forged, *preference_list(INBOX))
+    cluster.kill(*preference_list(INBOX)[:3])
+
+    await receiver.receive_once(PEER)
+
+    assert len(caplog.records) >= 2, "both warnings must have been logged"
+    assert INBOX not in caplog.text
+    assert real.envelope_id not in caplog.text

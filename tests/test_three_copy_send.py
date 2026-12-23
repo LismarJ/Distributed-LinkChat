@@ -93,3 +93,25 @@ async def test_resend_is_idempotent():
             if r.envelope_id == record.envelope_id
         ]
         assert len(held) == 1
+
+
+async def test_a_relay_that_refused_an_expired_record_did_not_confirm_it():
+    """`store` returns EXPIRED without raising. Nobody holds the record, so three of
+    those are not three copies, and the sender must not be told `sent`."""
+    cluster = FakeCluster()
+    record = make_record(mailbox=MAILBOX, expires_at=cluster.clock.now() - 1)
+
+    result = await send_to_three(record, cluster.directory(), clock=cluster.clock)
+
+    assert not result.sent
+    assert result.confirmed_relays == ()
+
+
+async def test_an_already_acknowledged_record_counts_as_sent():
+    """The recipient has it. Refusing would leave a delivered message `pending`."""
+    cluster = FakeCluster()
+    record = make_record(mailbox=MAILBOX)
+    for store in cluster.stores.values():
+        store.ack(MailboxId(MAILBOX), [record.envelope_id])
+
+    assert (await send_to_three(record, cluster.directory(), clock=cluster.clock)).sent

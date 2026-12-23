@@ -1,6 +1,6 @@
 # Guide to the interface freeze
 
-**Written:** 2026-12-22 · **Branch:** `feat/p2-s0-interface-freeze`
+**Written:** 2026-12-22 · **Branches:** `feat/p2-s0-interface-freeze`, then `fix/p2-s0-latent-defects` (section 5)
 **For:** both developers, and anyone new to the code. You need to know roughly what a relay and a mailbox are. If you do not, read sections 3 and 4 of the [phase 2 guide](2026-12-21-phase-2-documents-guide.md) first.
 
 ## 1. Why we did this before writing any feature
@@ -9,7 +9,7 @@ From today two of us write code at the same time. One builds what a relay *does*
 
 If each of us guesses what the other expects, we find out on the day we merge. So we agreed on the meeting points first, and wrote them as code. This is what "freezing the interfaces" means: neither of us changes them alone.
 
-**What is not here:** no feature works yet. There are names, types, limits and tests. The mechanisms we are graded on are still ours to write.
+**What is not here:** no phase 2 feature works yet. There are names, types, limits and tests, and fixes to nine old bugs (section 5). The mechanisms we are graded on are still ours to write.
 
 ## 2. An interface, a port, a contract
 
@@ -66,14 +66,36 @@ Writing every field down showed that the design had gaps. These three are worth 
 
 All thirteen corrections are in [ADR-0032](../decisions/0032-freeze-the-phase-2-interfaces-as-code.md).
 
-## 5. Where to start
+## 5. Bugs in code that already ran
+
+Comparing the frozen rules with the phase 1 code showed places where the code did not follow them. These are fixed, each with a test that failed first. They are in the sending and reading code, so whoever defends those parts should read them.
+
+| What happened | Why | Fix | Where |
+|---|---|---|---|
+| A message nobody stored could be shown as `sent` | A relay that finds a message expired answers "expired" without an error. The sender counted any answer without an error as a copy | Count only answers that mean "I have it" or "it was already read" | `core/replication.py` |
+| A message could lose a copy while it was being given back | A relay that covers for a dead one gives the message back later, then deletes its own copy. If the other relay was full, it dropped the message and said nothing | A relay that does not take every message says so, and the first one keeps its copies | `core/mailbox.py`, `ray_runtime/relay_actor.py` |
+| A message could stay in a relay for ever | The sender chooses the expiry, and nobody checked it. The special number `NaN` is never smaller than any time, so it never expired | Refuse an expiry that is not a real time, or is more than 7 days and 5 minutes away | `core/mailbox.py` |
+| A late copy could come back after its tombstone expired | Messages and tombstones lived exactly as long, so a sender's clock running slightly ahead was enough | Tombstones live 5 minutes longer | `core/constants.py`, used in `core/mailbox.py` and `client/client.py` |
+| A very long backlog would never be deleted from the relays | Relays will refuse more than 1 000 ids in one acknowledgement, and the client sent them all together | Split the list, then sign each part | `client/receiver.py` |
+| A long backlog on a slow network would never arrive | One 5-second limit covered the whole download | The limit applies to each page, not to all of them | `client/receiver.py` |
+| A fake copy on one relay could hide the real one on another | The client kept the first copy it saw and checked it later | Check first, then keep | `client/receiver.py` |
+| Someone could make relays store large junk as "public keys" | Extra fields were ignored, and so was the size. 900 KB was accepted | At most 512 bytes. A real one is 149 | `crypto/bundle.py` |
+| Logs and one error message named a mailbox | Written before we decided that logs must not say who talks to whom | Removed. Logs show 8 characters of a message id | `client/receiver.py`, `ray_runtime/relay_actor.py` |
+
+The two about long backlogs could not happen in phase 1, where one call returned everything. They would have appeared as soon as the native network code arrived.
+
+**A mistake we made while fixing.** Our first version checked "at most 7 days and 5 minutes away" on every message, including the ones relays give each other. Two clocks are never exactly equal. A message at the limit for one relay was over the limit for a slower one, which refused a message that was already `sent`. Now only a client's `store` has that limit. A relay checks what comes from outside once, at the door.
+
+**Try this:** open `core/mailbox.py` and find `math.isfinite`. The next check is `record.expires_at > latest`. Why is that one not enough for `NaN`? (Every comparison with `NaN` is false, so it would pass.)
+
+## 6. Where to start
 
 1. Read [the freeze](../design/phase-2-interface-freeze.md), sections 3 and 4: who owns which file, and the rules that types cannot show.
 2. Read `core/ports.py`, then `native/contracts.py`.
 3. Find your step in the [blueprint](../planning/phase-2-blueprint.md). Read the line "Changed by ADR-0032" first.
 4. We still have to write down who is Dev A and who is Dev B.
 
-## 6. Check yourself
+## 7. Check yourself
 
 1. Why does a relay refuse another one that has a different roster?
 2. `store` returned `EXPIRED` and did not raise an error. Does it count as one of the three copies?

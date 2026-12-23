@@ -89,13 +89,18 @@ async def send_to_three(
         knows to hand the record back later (R7). A failure of any kind — the
         relay unreachable, gone, syncing, full, or simply slow past the timeout —
         is a `False`, which the caller turns into a fall-through to the next relay.
+
+        So is an answer that is not a confirmation. A relay that finds the record
+        expired says so without raising, and holds nothing.
         """
         to_store = record if relay == primary else replace(record, hint=primary)
         try:
-            await asyncio.wait_for(directory.gateway(relay).store(to_store), timeout_s)
+            outcome = await asyncio.wait_for(
+                directory.gateway(relay).store(to_store), timeout_s
+            )
         except (RelayError, TimeoutError):
             return False
-        return True
+        return outcome.accepted
 
     while slots and len(confirmed) < WRITE_COPIES:
         outcomes = await asyncio.gather(
