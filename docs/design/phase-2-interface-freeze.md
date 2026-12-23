@@ -102,8 +102,7 @@ freeze test, the fake and `peers.py`. This is agreed here and needs no new agree
 These lose or duplicate messages if one side gets them wrong.
 
 1. **Returning is not confirming.** `store` returns `EXPIRED` without raising. Count
-   a relay only if `outcome.accepted`. `send_to_three` ignores the outcome today;
-   S1 fixes it.
+   a relay only if `outcome.accepted`.
 2. **A confirmation belongs to (peer, epoch, mailbox, envelope id).** Leave out any of
    the four and the drop rule can delete a last copy. The same envelope can be in two
    mailboxes, so the id alone does not say which copy was confirmed.
@@ -126,10 +125,10 @@ These lose or duplicate messages if one side gets them wrong.
 11. **Split an acknowledgement at `MAX_ACK_IDS` before signing it.** The signature covers
     the exact list, so nobody can split it later. Reading every relay can give more
     than 1 000 ids after a partition. Unsplit, every relay would refuse them all, every
-    time, and the mailbox would stay full. S1 changes `receiver.py`.
+    time, and the mailbox would stay full.
 12. **Do not put one call's timeout around `fetch`.** The gateway limits each page. A
-    full mailbox is eight pages, and `receiver.py` allows 5 s for all of them today. On
-    a slow link it would be cut off every round and never delivered. S1 removes it.
+    full mailbox is eight pages. On a slow link, one limit for all of them would cut it
+    off every round, and it would never be delivered.
 
 ## 5. Messages
 
@@ -176,8 +175,10 @@ cancels the call.
 - A missing field is `bad_request`. An unknown field is **ignored**, so an optional
   one can be added without a new `WIRE_VERSION`.
 - The server checks types and sizes. The **relay** checks what a value means: that a
-  record is 4 090 bytes and hashes to its id, and that its expiry is finite and not
-  too far away. That way the fake transport gets the same check.
+  record is 4 090 bytes and hashes to its id (S4), and that its expiry is finite (done).
+  That way the fake transport gets the same check. Only `store` also refuses an expiry
+  that is too far away (done). `push` and `pull` must not: relay clocks differ, and a
+  record that is already `sent` would be refused.
 
 ### 5.3 Operations
 
@@ -322,8 +323,7 @@ log.info("ae.push", extra={"fields": {"peer": peer, "records": 12}})
 | `loop.failed` | `loop`, `error`, `in_a_row` |
 
 `envelope` is the first 8 characters of the id. **Never log a mailbox id, a user id or
-content** (ADR-0028). `receiver.py` logs a mailbox id today when fewer than three relays
-answer; S1 removes it. An event may gain fields, so scripts ignore those they do not know.
+content** (ADR-0028). An event may gain fields, so scripts ignore those they do not know.
 
 ## 7. Core functions both use, landing in S1
 
@@ -352,6 +352,9 @@ MailboxStore.absorb(records, tombstones) -> list[StoreOutcome]   # one per recor
 - `store`, `fetch`, `ack`, `share_for`, `forget_record`, `expire` and `counts` keep
   their phase 1 signatures.
 - `store` and `absorb` never raise for one bad record: its outcome is `INVALID`.
+- Phase 1's `absorb` returns two counts, so `MailboxStore.refused(records)` says how many
+  records it turned away. Once `absorb` returns outcomes, S1 deletes `refused` and its
+  callers read the outcomes.
 - The tombstone caps of S4 evict the one with the smallest `(expires_at, envelope_id)`.
   A newcomer that would be the smallest is not kept. If relays chose differently, two
   of them could keep sending each other the same tombstones.

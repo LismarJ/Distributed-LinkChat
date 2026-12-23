@@ -8,7 +8,7 @@ LinkChat is one-to-one messaging for people whose devices may be switched off, w
 
 **Status of the implementation.** This version describes the design. The client core (cryptography, outbox, ordering, history), the relay's mailbox store and the HTTP interface already exist from part 1 and carry over with the changes noted here. The native runtime that replaces Ray is not yet implemented. Times are therefore marked as either *measured* (on the part 1 system) or *design values*.
 
-**Companion documents.** The [software design document](Report3-Native-Software-Design-Document.md) has the full edge-case analysis and test plan. Each decision has a record with its alternatives and sources in [`../decisions/`](../decisions/), numbered 0020 to 0031 for this part.
+**Companion documents.** The [software design document](Report3-Native-Software-Design-Document.md) has the full edge-case analysis and test plan. Each decision has a record with its alternatives and sources in [`../decisions/`](../decisions/), numbered 0020 to 0032 for this part.
 
 | Section | Content |
 |---|---|
@@ -281,7 +281,7 @@ If a dependency does not arrive, the message is held for 30 seconds and then sho
 | Inputs and outputs | A mailbox id, and which relays are reachable, in; an ordered list of relays out |
 | State owned | The roster: seven relay names with their addresses, read from configuration at start |
 | Dependencies | None at run time |
-| Protocol | None. A fingerprint of the roster is included in every probe |
+| Protocol | None. A fingerprint of the roster is included in every call between relays |
 
 **How it decides.** For a given mailbox, each relay gets a score: the hash of the mailbox id combined with the relay's name. Sorting by score gives the preference list. This is rendezvous hashing. The first three entries are the mailbox's *primaries*, and the first three *reachable* entries are its target set.
 
@@ -297,7 +297,7 @@ The shared ranking has a second use. The proof in section 5.3 that repair never 
 
 For the hash we first tried a consistent-hashing ring and measured it. With five relays, one could be the first choice for anywhere between 15.8% and 24.8% of mailboxes, against an ideal of 20%. Rendezvous hashing gave 19.6% to 20.3% with less code.
 
-**When something fails.** The library itself cannot fail at run time. Its failure is wrong configuration: a relay with a different list would misplace messages. Relays compare roster fingerprints in every probe and refuse any exchange with one that differs, which makes the mistake visible immediately. A client reads the fingerprint in each relay's `status` and warns the user if it differs from its own.
+**When something fails.** The library itself cannot fail at run time. Its failure is wrong configuration: a relay with a different list would misplace messages. Relays compare roster fingerprints in every call between them and refuse any exchange with one that differs, which makes the mistake visible immediately. A client reads the fingerprint in each relay's `status` and warns the user if it differs from its own.
 
 **Its limit.** Relays cannot be added or removed while messages are in flight. A relay started with a new list is refused by those holding the old one, so it could not collect its share. The list is changed by letting the mailboxes empty and restarting the relays. Replacing a dead relay with a new one under the same name and address is always possible.
 
@@ -365,7 +365,7 @@ A relay may be listed with two addresses, one per network, which our partition t
 | Dependencies | The other relay components |
 | Protocol | The transport's |
 
-**How it decides.** Calls fall into four classes, each with its own limit: 256 client operations, 1 000 parked `wait` calls, 16 relay-to-relay operations and 16 status requests. A `wait` beyond the limit is refused at once, and any other call waits for a place until the caller's timeout. A thousand idle conversations waiting for mail therefore cannot stop anyone from sending, and a relay refilling from its peers cannot starve users. The relay also accepts at most 1 500 connections and closes one that sends no complete request within five seconds.
+**How it decides.** Calls fall into four classes, each with its own limit: 256 client operations, 1 000 parked `wait` calls, 16 relay-to-relay operations, and 16 status requests and probes. Probes are kept apart from repair because a relay that is busy sending copies must not look dead. A `wait` beyond the limit is refused at once, and any other call waits for a place until the caller's timeout. A thousand idle conversations waiting for mail therefore cannot stop anyone from sending, and a relay refilling from its peers cannot starve users. The relay also accepts at most 1 500 connections and closes one that sends no complete request within five seconds.
 
 Relay-to-relay operations require a relay's certificate and a matching roster. While the relay is still collecting its share after a start, it accepts `store` and refuses `fetch` and `wait`. A stored copy is real from the first moment, but an answer of "nothing here" would be misleading.
 
@@ -413,7 +413,7 @@ It never waits longer and never exits for lack of peers. A relay that is alone, 
 
 1. **Is it exactly 4 090 bytes, and is the id their hash?** If not, it is refused.
 2. **Is there a tombstone for it?** Then it was already delivered, and nothing is stored.
-3. **Has it expired, or does it ask to live longer than seven days and five minutes?** Then it is refused. The five minutes allow for clocks that differ slightly.
+3. **Has it expired, or does a client ask for it to live longer than seven days and five minutes?** Then it is refused. The five minutes allow for clocks that differ slightly. Copies from other relays passed this limit when they were first stored, so it is not applied to them again.
 4. **Is it already here?** Then nothing changes, and the answer is success.
 5. **Is there room?** The limits are 1 000 envelopes per mailbox and 50 000 per relay, about 200 MB.
 
@@ -440,7 +440,7 @@ Check 1 and the tombstone limit are corrections to part 1. Without the check, an
 
 **How it decides.** A bundle holds the user's identity key, a second key used to start sessions, and a signature of the second by the first. It is accepted only if the identity key hashes to the user id it claims *and* the signature is valid. The first check stops anyone from publishing their own keys as Bob's. The second stops anyone from pairing Bob's identity key, which is public, with a made-up second key. The client repeats both checks and skips a bundle that fails.
 
-When two relays compare bundles, each keeps those it has and takes those it lacks. Valid bundles for one user cannot conflict, because only that user can produce one and their keys do not change. A relay keeps at most 10 000 bundles and refuses new users beyond that.
+When two relays compare bundles, each keeps those it has and takes those it lacks. Valid bundles for one user cannot conflict, because only that user can produce one and their keys do not change. A relay keeps at most 10 000 bundles, of at most 512 bytes each, and refuses new users beyond that.
 
 Part 1's relays made only the first check. A forged bundle could then have made Bob unreachable to new contacts, though not have exposed any message.
 
@@ -483,7 +483,7 @@ This component replaces Ray's supervision, and it is where most of the correctne
 **How it copies.** Every two seconds a relay picks the next reachable relay in turn, so it visits all of them in about twelve seconds. When the prober reports a change, it immediately visits any relay that has just entered one of its target sets. In one visit from relay X to relay P:
 
 1. X takes the mailboxes it holds something for and for which P is in the target set, and sends a hash summarising each one's contents.
-2. P compares these with its own and returns its list of ids for each mailbox that differs.
+2. P compares these with its own. It names the mailboxes that match, and returns its list of ids for each one that differs. Each tombstone in the list comes with its expiry, which X keeps. If X chose a new one, relays would keep renewing each other's tombstones and none would ever expire.
 3. X sends P the envelopes and tombstones P lacks. It adopts any tombstones it did not know about, and requests envelopes it lacks itself if it belongs to the target set.
 
 If the hashes match, nothing else is sent, so an idle system exchanges only summaries.
@@ -533,7 +533,7 @@ Systems such as Dynamo and Cassandra compare data with deep hash trees, since th
 | Dependencies | All relay components |
 | Protocol | `status`; one JSON object per log line |
 
-**What it reports.** `status` gives the relay's state, epoch, roster fingerprint, which relays it can reach, its counts of messages and tombstones, when each background task last succeeded, and `under_replicated`: how many of its messages are not yet confirmed on three targets. That number returning to zero is how we observe that repair has finished.
+**What it reports.** `status` gives the relay's state, epoch, roster fingerprint, which relays it can reach, its counts of messages and tombstones, when each background task last succeeded, and `under_replicated`: how many of its messages are not yet confirmed on three targets. It also gives the last epoch seen from each of the other relays. Repair has finished when every relay has noticed the failure and that number is zero on all of them. Zero alone is not enough, because just after a failure nobody has noticed it yet.
 
 Log events have fixed names (`probe.unreachable`, `probe.epoch_changed`, `sync.done`, `ae.push`, `ae.drop` and others), so a test can check the sequence of events after a failure.
 
@@ -572,7 +572,7 @@ For Bob's mailbox from Alice, which we call *m*, suppose the preference list is 
 
 ```
 { v: 1, op: "store", id: 7, from: "client",
-  body: { mailbox: m, envelope_id: "5f2c...", envelope: <4090 bytes>, expires_at: <now + 7 days> } }
+  body: { mailbox_id: m, envelope_id: "5f2c...", envelope: <4090 bytes>, expires_at: <now + 7 days> } }
 ```
 
 **5. Each relay checks and stores.**

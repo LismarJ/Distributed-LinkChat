@@ -15,6 +15,14 @@ This number was reserved on 2026-11-10 and left "pending" while the code that
 depends on it was written. The constants carried "provisional, settle it with
 ADR-0006" in their docstrings. This ADR records what was built.
 
+> **Amended 2026-12-22.** Tombstones now live five minutes longer than the message
+> TTL (`TOMBSTONE_TTL_S = MESSAGE_TTL_S + TOMBSTONE_GRACE_S`), and relays refuse to
+> store a record whose expiry is further away than that. Both were decided in the phase 2
+> design (SDD §7.7): with equal lifetimes, a sender whose clock ran slightly ahead of a
+> relay's could have a record outlive its tombstone. The message TTL is still seven days.
+> The cost: if a client's clock is more than five minutes fast, its messages stay
+> `pending` until their expiry comes within the limit. They are late, not lost.
+
 ## Decision
 
 **One TTL, seven days, for every message record.** The client stamps
