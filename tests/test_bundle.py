@@ -13,10 +13,11 @@ import msgpack
 import pytest
 from x3dh import Bundle, KeyAgreementException
 
-from linkchat.core.constants import RELAY_NAMES
+from linkchat.core.constants import MAX_BUNDLE_BYTES, RELAY_NAMES
 from linkchat.core.crypto.bundle import (
     InvalidBundle,
     NoRelayAnswered,
+    check_published_bundle,
     decode_bundle,
     encode_bundle,
     fetch_bundle,
@@ -322,3 +323,15 @@ async def test_every_relay_hanging_is_no_answer(monkeypatch) -> None:
 
     with pytest.raises(NoRelayAnswered):
         await fetch_bundle(directory, bob_id)
+
+
+def test_a_padded_bundle_is_refused_by_relays_and_readers() -> None:
+    """The decoder ignores fields it does not know, so a relay kept a 900 KB one."""
+    alice, alice_id = identity()
+    fields = msgpack.unpackb(encode_bundle(without_prekeys(alice.bundle)))
+    padded = msgpack.packb({**fields, "junk": b"x" * MAX_BUNDLE_BYTES})
+
+    with pytest.raises(BundleRejected):
+        check_published_bundle(alice_id, padded)
+    with pytest.raises(InvalidBundle):
+        decode_bundle(padded, expected=alice_id)

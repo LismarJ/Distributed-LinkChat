@@ -106,7 +106,7 @@ MAX_BUNDLE_BYTES = 512
 """Largest prekey bundle a relay accepts. A real one is 149 bytes.
 
 Bounding how many bundles a relay keeps bounds nothing without this: the decoder
-ignores unknown fields, so a phase 1 relay accepts a 900 KB bundle.
+ignores unknown fields, so relays used to accept a 900 KB bundle.
 """
 
 MAX_TOMBSTONES_PER_MAILBOX = 2_000

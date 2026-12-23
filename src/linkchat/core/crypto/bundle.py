@@ -20,6 +20,7 @@ import logging
 import msgpack
 from x3dh import Bundle
 
+from linkchat.core.constants import MAX_BUNDLE_BYTES
 from linkchat.core.crypto.identity import user_id_of
 from linkchat.core.ports import BundleRejected, RelayDirectory, RelayError
 from linkchat.core.types import RelayName, UserId
@@ -78,9 +79,14 @@ def decode_bundle(data: bytes, expected: UserId) -> Bundle:
     """Parse a bundle and check that it belongs to `expected`.
 
     Raises:
-        InvalidBundle: on malformed bytes, an unknown version, bad key
-            lengths, or an identity key whose hash is not `expected`.
+        InvalidBundle: on malformed or too many bytes, an unknown version, bad
+            key lengths, or an identity key whose hash is not `expected`.
     """
+    # Unknown fields are ignored below, so without this anyone could have a relay
+    # keep as much as fits in a message under their own user id.
+    if len(data) > MAX_BUNDLE_BYTES:
+        raise InvalidBundle(f"{len(data)} bytes, more than {MAX_BUNDLE_BYTES}")
+
     try:
         document = msgpack.unpackb(data, raw=False, strict_map_key=True)
     except Exception as exc:
