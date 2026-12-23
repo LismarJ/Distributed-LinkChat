@@ -23,11 +23,16 @@ RELAY_PORT=7400
 # Relay 0 ends in .10, relay 1 in .11, and so on.
 FIRST_RELAY_HOST=10
 
+CLIENT_PREFIX="linkchat-client"
+# Client 0 is on http://localhost:8100, client 1 on 8101, and so on.
+CLIENT_BASE_PORT="${LINKCHAT_CLIENT_BASE_PORT:-8100}"
+
 # Every container of ours carries it, so that `down.sh` finds them all, on whichever
 # network a test left them.
 LABEL="linkchat.system=native"
 
 relay_name() { echo "${RELAY_PREFIX}-$1"; }
+client_name() { echo "${CLIENT_PREFIX}-$1"; }
 
 # relay_ip <index> <1|2>: 1 is NETWORK, and 2 is NETWORK_B.
 relay_ip() { echo "${SUBNET_PREFIX}.$2.$((FIRST_RELAY_HOST + $1))"; }
