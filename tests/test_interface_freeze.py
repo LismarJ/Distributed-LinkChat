@@ -113,11 +113,10 @@ FROZEN_FIELDS = {
     ports.RelayStatus: "name state records tombstones mailboxes hinted_records"
     " loops_last_ok epoch roster_fingerprint reachable peer_epochs under_replicated",
     ports.PeerReply: "epoch value",
-    ports.Held: "envelope_id tombstone_expires_at",
-    ports.PullPage: "records tombstones bundles next_cursor",
+    ports.PullPage: "records bundles next_cursor",
     ports.DigestQuery: "mailboxes users",
     ports.DigestAnswer: "equal differing missing_users",
-    ports.PushBatch: "records tombstones bundles",
+    ports.PushBatch: "records bundles",
     contracts.RecordPage: "records next_cursor",
 }
 
@@ -234,17 +233,13 @@ FROZEN_NUMBERS = {
         "WRITE_COPIES": 3,
         "MESSAGE_TTL_S": 604_800,
         "CLOCK_GRACE_S": 300,
-        "TOMBSTONE_TTL_S": 605_100,
         "CHUNK_RECORDS": 128,
-        "CHUNK_TOMBSTONES": 1_000,
         "CHUNK_BUNDLES": 256,
         "DIGEST_BATCH": 1_000,
-        "MAX_DIGEST_ENTRIES": 8_000,
+        "MAX_LISTED_IDS": 8_000,
         "MAX_ACK_IDS": 1_000,
         "MAX_WAIT_S": 30.0,
         "MAX_BUNDLE_BYTES": 512,
-        "MAX_TOMBSTONES_PER_MAILBOX": 2_000,
-        "MAX_TOMBSTONES_TOTAL": 100_000,
         "MAX_BUNDLES": 10_000,
     },
 }
@@ -315,22 +310,19 @@ def ids(count: int) -> list[str]:
 
 
 ID = "f" * 64
-LATE = 1.8e9
 RECORDS = [
     {
         "mailbox_id": ID,
         "envelope_id": ID,
         "envelope": os.urandom(ENVELOPE_SIZE),
-        "expires_at": LATE,
+        "expires_at": 1.8e9,
     }
 ] * constants.CHUNK_RECORDS
-TOMBSTONES = [
-    {"mailbox_id": ID, "envelope_id": ID, "expires_at": LATE}
-] * constants.CHUNK_TOMBSTONES
 BUNDLES = {
     user: os.urandom(constants.MAX_BUNDLE_BYTES) for user in ids(constants.CHUNK_BUNDLES)
 }
 BATCH_IDS = ids(constants.DIGEST_BATCH)
+LISTED_IDS = ids(constants.MAX_LISTED_IDS)
 CURSOR = "c" * contracts.MAX_CURSOR_CHARS
 
 LARGEST_BODIES: dict[str, object] = {
@@ -343,7 +335,6 @@ LARGEST_BODIES: dict[str, object] = {
     },
     "pull response": {
         "records": RECORDS,
-        "tombstones": TOMBSTONES,
         "bundles": BUNDLES,
         "next_cursor": CURSOR,
     },
@@ -353,12 +344,11 @@ LARGEST_BODIES: dict[str, object] = {
     },
     "digest response": {
         "equal": BATCH_IDS,
-        "differing": {ID: [[i, LATE] for i in ids(constants.MAX_DIGEST_ENTRIES)]},
+        "differing": {ID: LISTED_IDS},
         "missing_users": BATCH_IDS,
     },
     "push request": {
         "records": RECORDS,
-        "tombstones": TOMBSTONES,
         "bundles": BUNDLES,
     },
 }
@@ -381,9 +371,4 @@ def test_the_largest_message_fits_in_a_frame(name: str) -> None:
 
 def test_a_digest_answer_always_has_room_for_one_full_mailbox() -> None:
     """Otherwise that mailbox could never be compared, and never repaired."""
-    full = DEFAULT_MAX_RECORDS_PER_MAILBOX + constants.MAX_TOMBSTONES_PER_MAILBOX
-    assert full <= constants.MAX_DIGEST_ENTRIES
-
-
-def test_a_tombstone_outlives_the_record_it_guards() -> None:
-    assert constants.TOMBSTONE_TTL_S > constants.MESSAGE_TTL_S
+    assert DEFAULT_MAX_RECORDS_PER_MAILBOX <= constants.MAX_LISTED_IDS

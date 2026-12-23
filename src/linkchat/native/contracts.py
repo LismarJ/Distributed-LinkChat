@@ -291,7 +291,7 @@ class RelayService(Protocol):
 
     async def push(self, batch: PushBatch) -> Sequence[StoreOutcome]:
         """One outcome per record, in order. Never raises for one bad record, and
-        ignores a bad tombstone or bundle. While syncing: yes."""
+        ignores a bad bundle. While syncing: yes."""
         ...
 
     async def fetch_ids(

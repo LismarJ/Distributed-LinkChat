@@ -81,20 +81,17 @@ TOMBSTONE_TTL_S = MESSAGE_TTL_S + CLOCK_GRACE_S
 CHUNK_RECORDS = 128
 """Most records in one `fetch`, `pull`, `push` or `fetch_ids` message."""
 
-CHUNK_TOMBSTONES = 1_000
-"""Most tombstones in one `pull` or `push` message."""
-
 CHUNK_BUNDLES = 256
 """Most prekey bundles in one `pull` or `push` message."""
 
 DIGEST_BATCH = 1_000
 """Most mailboxes, and most user ids, in one `digest` request."""
 
-MAX_DIGEST_ENTRIES = 8_000
-"""Most `Held` entries in one `digest` answer, over all its mailboxes.
+MAX_LISTED_IDS = 8_000
+"""Most envelope ids in one `digest` answer, over all its mailboxes.
 
-A full mailbox is 3 000 (records plus tombstones), so an answer always has room
-for at least one and the exchange always advances.
+A full mailbox is 1 000, so an answer always has room for at least one and the exchange
+always advances.
 """
 
 MAX_ACK_IDS = 1_000
@@ -111,7 +108,5 @@ Bounding how many bundles a relay keeps bounds nothing without this: the decoder
 ignores unknown fields, so relays used to accept a 900 KB bundle.
 """
 
-MAX_TOMBSTONES_PER_MAILBOX = 2_000
-MAX_TOMBSTONES_TOTAL = 100_000
 MAX_BUNDLES = 10_000
-"""Caps per relay (SDD section 7.14, items 2 and 8)."""
+"""Most prekey bundles one relay keeps (SDD section 7.14, item 8)."""

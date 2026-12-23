@@ -10,10 +10,14 @@ work tracks are written against these signatures, so changing one blocks the
 other. `tests/test_interface_freeze.py` pins them, and
 docs/design/phase-2-interface-freeze.md says how to change one.
 
-Two phase 1 members are still here because phase 1 code still calls them:
-`RelayPeers.pull` goes in S3 and `RelayPeers.handoff` in S5, each with its last
-caller. Do not write new code against them. They have no wire operation, so
-`native/peers.py` raises `NotImplementedError` for both.
+**Phase 1 leftovers.** Some members are still here only because phase 1 code calls
+them. Each goes with its last caller, and none has a wire operation. Do not write
+new code against them:
+
+- S1, with Ray: `Tombstone` and everything named after it,
+  `StoreOutcome.TOMBSTONED`, `RelayStatus.tombstones`.
+- S3: `RelayPeers.pull` and `PullResult`.
+- S5: `RelayPeers.handoff` and `Record.hint`.
 
 Deliberately absent from this file: Ray handles, `ObjectRef`, Ray's exception
 types, actor names, namespaces, and anything about how a relay is addressed.
@@ -25,7 +29,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Generic, NamedTuple, Protocol, TypeVar, runtime_checkable
+from typing import Generic, Protocol, TypeVar, runtime_checkable
 
 from .types import (
     Credential,
@@ -169,7 +173,10 @@ class Record:
 
 @dataclass(frozen=True, slots=True)
 class Tombstone:
-    """A record that was acknowledged, remembered so it cannot come back.
+    """A record that was acknowledged, remembered so it cannot come back. Phase 1.
+
+    Phase 2 has none. A copy that comes back is offered again, the client finds its
+    id in the table of seen messages, and acknowledges it again (ADR-0033).
 
     Needed because a copy can still arrive from a stand-in or a peer after the
     recipient acknowledged. Without the tombstone the relay would accept it and
@@ -190,7 +197,7 @@ class StoreOutcome(Enum):
     """A record with this id is here. This is how a retry succeeds."""
 
     TOMBSTONED = "tombstoned"
-    """Already acknowledged, so not stored: it must not come back."""
+    """Phase 1. Already acknowledged, so not stored: it must not come back."""
 
     EXPIRED = "expired"
     """Its `expires_at` has passed, so not stored."""
@@ -205,9 +212,8 @@ class StoreOutcome(Enum):
     def accepted(self) -> bool:
         """Whether this counts as one of the three confirmations.
 
-        `TOMBSTONED` does: the recipient already has the message, and refusing to
-        count it would leave a delivered message `pending` for ever (SDD 7.9).
-        `EXPIRED` does not: nothing is held and nobody has read it.
+        `EXPIRED` does not: nothing is held and nobody has read it. `TOMBSTONED`
+        does (phase 1): the recipient already has the message.
         """
         return self in (
             StoreOutcome.STORED,
@@ -238,6 +244,8 @@ class RelayStatus:
     state: RelayState
     records: int
     tombstones: int
+    """Phase 1."""
+
     mailboxes: int
     hinted_records: int
     """How many records it holds for mailboxes it is not a primary of."""
@@ -301,26 +309,11 @@ class PullPage:
     """One page of what the calling relay should hold."""
 
     records: Sequence[Record]
-    tombstones: Sequence[Tombstone]
     bundles: Mapping[UserId, bytes]
     next_cursor: str | None
     """Pass it back for the next page. None on the last one. Opaque: only the
     relay that made it knows what is inside, and a restarted relay must accept
     one made by its predecessor or answer `BadRequest`."""
-
-
-class Held(NamedTuple):
-    """One thing a relay holds in a mailbox: a record, or the memory of one."""
-
-    envelope_id: EnvelopeId
-    tombstone_expires_at: float | None = None
-    """None for a record. A tombstone travels with its own expiry, and whoever
-    copies it keeps that expiry. A relay that chose a new one would renew it, its
-    peers would copy it back, and no tombstone would ever expire."""
-
-    @property
-    def is_tombstone(self) -> bool:
-        return self.tombstone_expires_at is not None
 
 
 @dataclass(frozen=True, slots=True)
@@ -343,12 +336,12 @@ class DigestAnswer:
     """
 
     equal: frozenset[MailboxId]
-    """Holds exactly what the digest covered. Confirms every entry the caller held
+    """Holds exactly what the digest covered. Confirms every record the caller held
     **when it computed that digest**, not what arrived while it waited."""
 
-    differing: Mapping[MailboxId, Sequence[Held]]
-    """Everything the answering relay holds for that mailbox, never a part of it.
-    Confirms the entries listed. Empty means it holds nothing."""
+    differing: Mapping[MailboxId, Sequence[EnvelopeId]]
+    """Every id the answering relay holds for that mailbox, never a part of them.
+    Confirms the records listed. Empty means it holds nothing."""
 
     missing_users: frozenset[UserId]
     """Of the users asked about, those it has no bundle for."""
@@ -359,7 +352,6 @@ class PushBatch:
     """What one relay gives another. Limits: the `CHUNK_*` constants."""
 
     records: Sequence[Record] = ()
-    tombstones: Sequence[Tombstone] = ()
     bundles: Mapping[UserId, bytes] = field(default_factory=dict)
 
 
@@ -380,9 +372,9 @@ class RelayGateway(Protocol):
     async def store(self, record: Record) -> StoreOutcome:
         """Store `record`, or do nothing if this relay already has it.
 
-        Idempotent on `record.envelope_id`. Returns `STORED`, `ALREADY_PRESENT`,
-        `TOMBSTONED` or `EXPIRED`. **Returning is not confirming:** count the relay
-        only if `outcome.accepted`.
+        Idempotent on `record.envelope_id`. Returns `STORED`, `ALREADY_PRESENT` or
+        `EXPIRED`. **Returning is not confirming:** count the relay only if
+        `outcome.accepted`.
 
         Accepted while the relay is syncing: the copy is real (SDD 7.1).
 
@@ -417,11 +409,14 @@ class RelayGateway(Protocol):
         credential: Credential,
         envelope_ids: Sequence[EnvelopeId],
     ) -> None:
-        """Replace these records with tombstones.
+        """Delete these records. The only way to delete one before it expires.
 
         Idempotent. Acknowledging something already gone succeeds. The caller
         must have committed the messages to its own storage first, so that a
         crash between the two loses nothing.
+
+        A relay that missed the acknowledgement still offers its copy, and may give it
+        back to others through repair. The caller then acknowledges it again.
 
         At most `MAX_ACK_IDS` ids, or `BadRequest`. The caller splits a longer list
         **before signing**, because the signature covers the exact list. Reading
@@ -550,7 +545,7 @@ class RelayPeers(Protocol):
     async def push(
         self, peer: RelayName, batch: PushBatch
     ) -> PeerReply[Sequence[StoreOutcome]]:
-        """Give `peer` records, tombstones and bundles. Tombstones apply first.
+        """Give `peer` records and bundles.
 
         One outcome per record, in the order sent. Key what you remember by
         mailbox **and** id: the same bytes can sit in two mailboxes, so an id

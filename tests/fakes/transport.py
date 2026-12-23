@@ -28,7 +28,6 @@ from collections.abc import Sequence
 from linkchat.core.constants import (
     CHUNK_BUNDLES,
     CHUNK_RECORDS,
-    CHUNK_TOMBSTONES,
     MAX_ACK_IDS,
     RELAY_NAMES,
 )
@@ -339,7 +338,7 @@ class _FakePeers(RelayPeers):
         self, peer: RelayName, for_relay: RelayName, cursor: str | None = None
     ) -> PeerReply[PullPage]:
         await self._cluster._transport(peer)
-        records, tombstones = self._cluster.stores[peer].share_for(for_relay)
+        records, _ = self._cluster.stores[peer].share_for(for_relay)
         bundles = sorted(self._cluster.prekeys[peer].items())
         # The cursor is a page number: enough while nothing changes between pages.
         page = int(cursor or 0)
@@ -349,14 +348,12 @@ class _FakePeers(RelayPeers):
 
         done = (
             len(records) <= (page + 1) * CHUNK_RECORDS
-            and len(tombstones) <= (page + 1) * CHUNK_TOMBSTONES
             and len(bundles) <= (page + 1) * CHUNK_BUNDLES
         )
         return PeerReply(
             self._cluster.epochs[peer],
             PullPage(
                 records=records[this_page(CHUNK_RECORDS)],
-                tombstones=tombstones[this_page(CHUNK_TOMBSTONES)],
                 bundles=dict(bundles[this_page(CHUNK_BUNDLES)]),
                 next_cursor=None if done else str(page + 1),
             ),
