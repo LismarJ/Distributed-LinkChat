@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 
+from linkchat.core.client.overlay import OVERLAY_TIMEOUT_S
 from linkchat.core.ports import (
     MailboxFull,
     RelayDirectory,
@@ -21,7 +22,7 @@ from linkchat.core.ports import (
 from linkchat.core.replication import send_to_three
 from linkchat.core.roster import Address, Roster
 from linkchat.core.types import Credential, RelayName, UserId
-from linkchat.native.contracts import Op
+from linkchat.native.contracts import FETCH_TIMEOUT_S, Op
 from linkchat.native.directory import (
     QUARANTINE_S,
     SILENT_S,
@@ -184,11 +185,15 @@ async def test_a_relay_abandoned_after_a_long_silence_has_failed(
             await directory.gateway(ME).store(RECORD)
 
 
-async def test_a_relay_abandoned_at_once_has_not(relay: Relay, clock: FakeClock) -> None:
+def test_a_caller_with_the_shortest_limit_still_notices_a_silent_relay() -> None:
+    assert min(OVERLAY_TIMEOUT_S, FETCH_TIMEOUT_S) > SILENT_S
+
+
+async def test_a_relay_abandoned_sooner_has_not(relay: Relay, clock: FakeClock) -> None:
     """Reading a bundle asks every relay and drops the rest after the first answer."""
     async with serving(relay) as address:
         directory = client(Door(address), clock)
-        await abandon_a_call(relay, directory, clock, after=SILENT_S / 2)
+        await abandon_a_call(relay, directory, clock, after=1.7)  # slow, and healthy
         await directory.gateway(ME).store(RECORD)
 
 

@@ -47,12 +47,13 @@ log = logging.getLogger(__name__)
 QUARANTINE_S = 3.0
 """How long a relay that did not answer is skipped."""
 
-SILENT_S = 1.0
+SILENT_S = 1.9
 """A call abandoned by its caller counts as a failure if it had waited this long.
 
 Several callers have a limit of their own, as long as the transport's or shorter. When
 theirs ends first, the call is cancelled and nobody says that the relay was silent. A
 call abandoned sooner says nothing: its caller may have the answer from another relay.
+So it is just under the shortest of those limits, `OVERLAY_TIMEOUT_S`.
 """
 
 _LOGGED_ROSTER_CHARS = 32

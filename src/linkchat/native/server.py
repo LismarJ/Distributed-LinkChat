@@ -15,7 +15,6 @@ from __future__ import annotations
 import asyncio
 import logging
 import ssl
-import traceback
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, assert_never
 
@@ -278,14 +277,8 @@ def _common_name(certificate: Mapping[str, Any] | None) -> str | None:
 
 
 def _log_bug(op: Op, error: Exception) -> None:
-    """Say what failed and where, but not the message: it may hold a mailbox id."""
-    frame = traceback.extract_tb(error.__traceback__)[-1]
-    fields = {
-        "op": op.value,
-        "error": type(error).__name__,
-        "where": f"{frame.filename}:{frame.lineno}",
-    }
-    log.error("server.internal", extra={"fields": fields})
+    """`native/logs.py` writes what failed and where, but not the message."""
+    log.error("server.internal", exc_info=error, extra={"fields": {"op": op.value}})
 
 
 if TYPE_CHECKING:
