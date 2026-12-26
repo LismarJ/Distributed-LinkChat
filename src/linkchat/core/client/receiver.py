@@ -93,7 +93,7 @@ class Receiver:
             try:
                 _, more = await self._round(peer)
             except Exception:
-                log.exception("receive loop for %s failed", peer)
+                log.exception("a round of reading failed")
             await asyncio.sleep(0 if more else self._poll_interval_s)
 
     # -- internals ----------------------------------------------------------

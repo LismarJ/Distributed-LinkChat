@@ -25,7 +25,7 @@ from linkchat.core.client.ordering import (
 )
 from linkchat.core.client.outbox import Outbox, SendFn
 from linkchat.core.client.overlay import RelayView, overlay
-from linkchat.core.client.receiver import Receiver
+from linkchat.core.client.receiver import POLL_INTERVAL_S, Receiver
 from linkchat.core.constants import MESSAGE_TTL_S
 from linkchat.core.crypto.acks import identity_signer, sign_ack
 from linkchat.core.crypto.bundle import encode_bundle, fetch_bundle, publish_bundle
@@ -57,6 +57,7 @@ class ChatClient:
         ttl_s: float = DEFAULT_TTL_S,
         hold_timeout_s: float = DEFAULT_HOLD_TIMEOUT_S,
         republish_s: float = REPUBLISH_S,
+        poll_interval_s: float = POLL_INTERVAL_S,
     ) -> None:
         self.history = history
         self.identity = load_or_create_identity(history)
@@ -80,6 +81,7 @@ class ChatClient:
             clock,
             self._accept,
             sign_ack=functools.partial(sign_ack, identity_signer(self.identity)),
+            poll_interval_s=poll_interval_s,
             on_new=self._received,
         )
         self._tasks: dict[str, asyncio.Task[None]] = {}

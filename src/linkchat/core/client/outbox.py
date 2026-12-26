@@ -13,6 +13,7 @@ import random
 from collections.abc import Awaitable, Callable
 
 from linkchat.core.client.history import History, OutboxItem, Seal
+from linkchat.core.client.receiver import LOGGED_ID_CHARS
 from linkchat.core.ports import Clock, Record
 from linkchat.core.replication import SendResult
 from linkchat.core.types import EnvelopeId, UserId
@@ -70,7 +71,8 @@ class Outbox:
         )
         for item, result in zip(due, results, strict=True):
             if isinstance(result, Exception):
-                log.error("outbox item %s failed", item.envelope_id, exc_info=result)
+                eid = item.envelope_id[:LOGGED_ID_CHARS]
+                log.error("outbox item %s failed", eid, exc_info=result)
             elif isinstance(result, BaseException):
                 raise result  # cancellation and the like must still propagate
 
@@ -90,7 +92,7 @@ class Outbox:
             sent = (await self._send(record)).sent
         except Exception:
             # A failed attempt, not a reason to stop the loop.
-            log.exception("send of %s failed", item.envelope_id)
+            log.exception("send of %s failed", item.envelope_id[:LOGGED_ID_CHARS])
             sent = False
         if sent:
             self._history.confirm_sent(item.envelope_id)

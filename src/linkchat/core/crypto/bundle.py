@@ -117,7 +117,7 @@ def decode_bundle(data: bytes, expected: UserId) -> Bundle:
     # prekey of its own perfectly well, but it cannot make its key hash to
     # Bob's UserId.
     if user_id_of(identity_key) != expected:
-        raise InvalidBundle(f"bundle identity key does not belong to {expected}")
+        raise InvalidBundle("the identity key belongs to another user")
 
     return Bundle(
         identity_key=identity_key,
@@ -157,7 +157,7 @@ async def publish_bundle(
         if isinstance(result, BaseException):
             log.warning("publish to %s raised: %r", name, result)
     confirmed = sum(1 for result in results if result is True)
-    log.debug("bundle for %s confirmed by %d relays", user_id, confirmed)
+    log.debug("bundle confirmed by %d relays", confirmed)
     return confirmed
 
 
@@ -172,7 +172,7 @@ def check_published_bundle(user_id: UserId, raw: bytes) -> None:
     try:
         decode_bundle(raw, expected=user_id)
     except InvalidBundle as exc:
-        raise BundleRejected(f"bundle refused for {user_id}: {exc}") from exc
+        raise BundleRejected(f"bundle refused: {exc}") from exc
 
 
 async def fetch_bundle(directory: RelayDirectory, user_id: UserId) -> Bundle | None:
@@ -203,9 +203,7 @@ async def fetch_bundle(directory: RelayDirectory, user_id: UserId) -> Bundle | N
         try:
             return True, decode_bundle(raw, expected=user_id)
         except InvalidBundle as exc:
-            log.warning(
-                "relay %s served an invalid bundle for %s: %s", name, user_id, exc
-            )
+            log.warning("relay %s served an invalid bundle: %s", name, exc)
             return True, None
 
     tasks = [asyncio.create_task(one(name)) for name in directory.relay_names]
@@ -215,7 +213,7 @@ async def fetch_bundle(directory: RelayDirectory, user_id: UserId) -> Bundle | N
             try:
                 did_answer, bundle = await finished
             except Exception as exc:  # one relay misbehaving is never fatal
-                log.warning("fetch of %s's bundle raised: %r", user_id, exc)
+                log.warning("fetch of a bundle raised: %r", exc)
                 continue
             if bundle is not None:
                 return bundle
