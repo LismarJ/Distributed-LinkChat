@@ -7,6 +7,9 @@ feature they exercise.
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from dataclasses import replace
+
 import pytest
 
 from linkchat.core.constants import (
@@ -15,8 +18,9 @@ from linkchat.core.constants import (
     MAX_LISTED_IDS,
     MESSAGE_TTL_S,
 )
+from linkchat.core.envelope import ENVELOPE_SIZE, envelope_id
 from linkchat.core.mailbox import MailboxStore
-from linkchat.core.ports import StoreOutcome
+from linkchat.core.ports import Record, StoreOutcome
 from linkchat.core.ring import primaries, stand_ins
 from linkchat.core.roster import DEFAULT_RELAY_NAMES
 from linkchat.core.types import MailboxId
@@ -343,6 +347,54 @@ def test_nothing_from_a_peer_is_kept_for_ever(clock: FakeClock, expiry: float) -
 
     assert store.absorb([record]) == [StoreOutcome.INVALID]
     assert store.counts().records == 0
+
+
+# -- only what a client could have made ----------------------------------------
+
+
+def of_size(size: int) -> Record:
+    envelope = bytes(size)
+    return replace(make_record(), envelope=envelope, envelope_id=envelope_id(envelope))
+
+
+NOT_RECORDS = {
+    "another id": lambda: replace(
+        make_record(), envelope=make_record(body=b"x").envelope
+    ),
+    "short": lambda: of_size(ENVELOPE_SIZE - 1),
+    "long": lambda: of_size(ENVELOPE_SIZE + 1),
+    "empty": lambda: replace(make_record(), envelope=b""),
+}
+
+
+@pytest.mark.parametrize("junk", NOT_RECORDS.values(), ids=NOT_RECORDS)
+def test_what_is_not_an_envelope_is_refused_from_anyone(
+    clock: FakeClock, junk: Callable[[], Record]
+) -> None:
+    store = a_store(clock)
+    assert store.store(junk()) is StoreOutcome.INVALID
+    assert store.absorb([junk(), make_record()]) == [
+        StoreOutcome.INVALID,
+        StoreOutcome.STORED,
+    ]
+
+
+def test_junk_under_a_real_id_does_not_keep_the_real_record_out(
+    clock: FakeClock, caplog: pytest.LogCaptureFixture
+) -> None:
+    store = a_store(clock)
+    real = make_record()
+    junk = replace(real, envelope=bytes(ENVELOPE_SIZE))
+
+    assert store.store(junk) is StoreOutcome.INVALID
+    assert store.store(real) is StoreOutcome.STORED
+    assert store.store(junk) is StoreOutcome.INVALID  # and it confirms nothing
+    assert store.fetch(MAILBOX) == [real]
+
+    events = [r for r in caplog.records if r.message == "store.bad_id"]
+    assert [r.__dict__["fields"] for r in events] == [
+        {"envelope": real.envelope_id[:8]}
+    ] * 2
 
 
 # -- phase 2: what repair and the new read path need ------------------------

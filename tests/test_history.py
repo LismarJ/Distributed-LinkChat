@@ -15,7 +15,7 @@ import pytest
 
 from linkchat.core.client.history import History, MessageState, UnknownConversation
 from linkchat.core.client.mailbox_ids import mailbox_for
-from linkchat.core.envelope import pad_payload
+from linkchat.core.envelope import ENVELOPE_SIZE, pad_payload
 from linkchat.core.payload import Clock2, Payload, encode
 from linkchat.core.types import EnvelopeId, MailboxId, UserId
 
@@ -27,7 +27,7 @@ INBOX = MailboxId("mb-in")
 
 def seal(payload: Payload) -> bytes:
     """Stand-in for encryption until C6."""
-    return pad_payload(encode(payload))
+    return pad_payload(encode(payload)).ljust(ENVELOPE_SIZE, b"\x00")
 
 
 @pytest.fixture
