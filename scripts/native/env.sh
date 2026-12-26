@@ -66,3 +66,25 @@ require_image() {
 container_running() {
   [ "$(docker inspect --format '{{.State.Running}}' "$1" 2>/dev/null)" = "true" ]
 }
+
+# our_nodes <relay number or container name>...  Sets NODES to the container names.
+# All are checked before anything is done to one. Only ours count, so that a wrong
+# name cannot kill something else on this machine.
+our_nodes() {
+  local node
+  NODES=()
+  for node in "$@"; do
+    if [[ "${node}" =~ ^[0-9]+$ ]]; then
+      node="$(relay_name "${node}")"
+    fi
+    if ! container_running "${node}"; then
+      echo "${node} is not running. Nothing was killed." >&2
+      exit 1
+    fi
+    if [ "$(docker inspect --format '{{index .Config.Labels "linkchat.system"}}' "${node}")" != "native" ]; then
+      echo "${node} is not part of this system. Nothing was killed." >&2
+      exit 1
+    fi
+    NODES+=("${node}")
+  done
+}

@@ -15,24 +15,7 @@ if [ $# -eq 0 ]; then
   exit 64
 fi
 
-names=()
-for node in "$@"; do
-  if [[ "${node}" =~ ^[0-9]+$ ]]; then
-    node="$(relay_name "${node}")"
-  fi
-  # Checked for all before killing any. Only ours, so that a wrong name cannot kill
-  # something else on this machine.
-  if ! container_running "${node}"; then
-    echo "${node} is not running. Nothing was killed." >&2
-    exit 1
-  fi
-  if [ "$(docker inspect --format '{{index .Config.Labels "linkchat.system"}}' "${node}")" != "native" ]; then
-    echo "${node} is not part of this system. Nothing was killed." >&2
-    exit 1
-  fi
-  names+=("${node}")
-done
-
-docker kill "${names[@]}" >/dev/null
-echo "killed at $(date -u +%H:%M:%S) UTC: ${names[*]}"
+our_nodes "$@"
+docker kill "${NODES[@]}" >/dev/null
+echo "killed at $(date -u +%H:%M:%S) UTC: ${NODES[*]}"
 echo "They stay dead until up-relay.sh or up-client.sh starts them again."
