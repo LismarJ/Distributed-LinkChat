@@ -1,10 +1,7 @@
-"""Behaviour of three-copy send with stand-ins (R5). These are RED until R5 is
-implemented in `linkchat.core.replication.send_to_three`.
+"""Behaviour of three-copy send with stand-ins (R5).
 
-They are the specification: make them pass by writing the mechanism. They say
-nothing about *how* stand-ins are chosen beyond the invariants the
-fault-tolerance argument needs, so they do not prescribe your algorithm, only its
-guarantees.
+They say nothing about *how* stand-ins are chosen beyond the invariants the
+fault-tolerance argument needs: they pin the guarantees, not the algorithm.
 """
 
 from __future__ import annotations

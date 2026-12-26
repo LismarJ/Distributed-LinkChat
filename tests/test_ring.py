@@ -8,14 +8,15 @@ tests are mostly about agreement and shape rather than about any single answer.
 from __future__ import annotations
 
 import collections
+import hashlib
 import itertools
+from collections.abc import Sequence
 
 import pytest
 
 from linkchat.core.constants import PRIMARY_COUNT
 from linkchat.core.ring import (
     is_primary,
-    placement_fingerprint,
     preference_list,
     primaries,
     stand_ins,
@@ -35,6 +36,17 @@ other half does not look. Changing the hash, the relay names, the relay count or
 `PRIMARY_COUNT` all move it. Update it in the same commit as the change, and
 say in the message why.
 """
+
+
+def placement_fingerprint(names: Sequence[RelayName]) -> str:
+    """A digest of where a fixed sample of mailboxes is placed."""
+    digest = hashlib.blake2b(digest_size=16)
+    for index in range(64):
+        probe = f"probe-{index}"
+        digest.update(probe.encode())
+        for relay in preference_list(MailboxId(probe), names):
+            digest.update(b"\x00" + relay.encode())
+    return digest.hexdigest()
 
 
 def test_placement_is_pinned() -> None:

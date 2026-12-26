@@ -1,10 +1,8 @@
 """Three-copy send with stand-ins. Task R5.
 
-**This is a graded mechanism — write the body yourself (work plan section 7).**
-At the delivery you have to defend why two simultaneous failures cannot lose a
-confirmed message, and reading an implementation is not the same as having built
-it. This file is only the *contract*; the behaviour is pinned by failing tests
-in `tests/test_three_copy_send.py`. Make them pass.
+This is why two simultaneous failures cannot lose a confirmed message: it is
+confirmed only when three relays hold it. `tests/test_three_copy_send.py` pins
+the behaviour.
 
 The shape of the mechanism:
 

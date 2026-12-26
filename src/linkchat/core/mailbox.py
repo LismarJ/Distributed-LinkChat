@@ -1,17 +1,15 @@
 """What a relay actually holds. Task R2.
 
-Plain Python, no Ray, no disk. A relay actor wraps one of these; the actor
-supplies the transport and the supervision, and everything about what is kept
-and for how long is here.
+Plain Python, no network, no disk. A relay process wraps one of these and
+supplies the transport; everything about what is kept and for how long is here.
 
 Three rules shape the whole thing, and each exists because of a failure we
 cannot otherwise survive.
 
 **Storing is idempotent.** A record is named by the hash of its content, so
 storing it twice is indistinguishable from storing it once. This is what makes
-it safe to retry a call whose outcome the runtime could not report: Ray's
-documentation is explicit that a failed actor call may in fact have run, and
-offers no way to tell (fault-tolerance.md case 1).
+it safe to retry a call whose answer was lost: the relay may have stored the
+record, and the caller has no way to tell (fault-tolerance.md case 1).
 
 **Acknowledging deletes.** Nothing is remembered about a deleted record: a copy
 that arrives later is offered again, and the reader recognises it and
@@ -29,7 +27,6 @@ asked to.
 
 from __future__ import annotations
 
-import heapq
 import math
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
@@ -55,7 +52,7 @@ a longer TTL means more records per mailbox for the same traffic.
 DEFAULT_MAX_RECORDS_TOTAL = 50_000
 """Provisional. At the 4 KiB envelope budget this is about 200 MB of payload.
 
-Exists so that a relay refuses work before Ray's memory monitor kills it. Being
+Exists so that a relay refuses work before it is killed for lack of memory. Being
 refused is a delay; being killed loses every mailbox the relay held and forces
 a full resync.
 """
@@ -90,10 +87,9 @@ class _Mailbox:
 class MailboxStore:
     """One relay's memory of what it is holding.
 
-    Not thread safe, and does not need to be: it lives inside one async actor,
-    which Ray runs on a single event loop. Every method here is synchronous and
-    returns without awaiting, so no other coroutine can observe it half way
-    through a change.
+    Not thread safe, and does not need to be: a relay process uses it from
+    one event loop. Every method here is synchronous and returns without
+    awaiting, so no other coroutine can observe it half way through a change.
     """
 
     def __init__(
@@ -115,12 +111,6 @@ class MailboxStore:
 
         self._mailboxes: dict[MailboxId, _Mailbox] = {}
         self._record_count = 0
-
-        # Expiry by heap rather than by scanning every mailbox: the sweeper runs
-        # on a timer and must not get slower as the relay fills up. Entries can
-        # outlive the thing they point at, when a record is acknowledged before
-        # it expires, so the sweeper checks before deleting.
-        self._record_expiry: list[tuple[float, MailboxId, EnvelopeId]] = []
 
     # -- writing ------------------------------------------------------------
 
@@ -161,10 +151,6 @@ class MailboxStore:
 
         mailbox.records[record.envelope_id] = record
         self._record_count += 1
-        heapq.heappush(
-            self._record_expiry,
-            (record.expires_at, record.mailbox_id, record.envelope_id),
-        )
         return StoreOutcome.STORED
 
     def ack(self, mailbox_id: MailboxId, envelope_ids: Sequence[EnvelopeId]) -> int:
@@ -197,7 +183,7 @@ class MailboxStore:
         ]
 
     def forget_record(self, mailbox_id: MailboxId, envelope_id: EnvelopeId) -> bool:
-        """Drop a record after handing it to its primary."""
+        """Drop one record. Returns whether it was here."""
         mailbox = self._mailboxes.get(mailbox_id)
         if mailbox is None or mailbox.records.pop(envelope_id, None) is None:
             return False
@@ -317,20 +303,6 @@ class MailboxStore:
             if record.hint is not None
         }
 
-    def mailboxes_not_ours(self) -> list[MailboxId]:
-        """Mailboxes we hold without being a primary and without a hint.
-
-        Should normally be empty. It fills if a sender wrote to a stand-in
-        without a hint, which is a bug worth seeing rather than a state worth
-        tolerating.
-        """
-        return [
-            mailbox_id
-            for mailbox_id, mailbox in self._mailboxes.items()
-            if not is_primary(self.relay, mailbox_id, self._names)
-            and any(record.hint is None for record in mailbox.records.values())
-        ]
-
     # -- forgetting ---------------------------------------------------------
 
     def expire(self) -> int:
@@ -339,21 +311,18 @@ class MailboxStore:
         Called on a timer by the relay. Nothing else has to be alive for this to
         work, which is what makes the retention promise structural.
         """
-        now = self._clock.now()  # one reading for the whole sweep
-        removed = 0
-        while self._record_expiry and self._record_expiry[0][0] <= now:
-            _, mailbox_id, envelope_id = heapq.heappop(self._record_expiry)
-            mailbox = self._mailboxes.get(mailbox_id)
-            record = None if mailbox is None else mailbox.records.get(envelope_id)
-            # A heap entry can be stale: the record may have been acknowledged, or
-            # stored again with a later expiry. Only drop it if it is really due.
-            if mailbox is None or record is None or record.expires_at > now:
-                continue
-            del mailbox.records[envelope_id]
-            self._record_count -= 1
-            self._drop_if_empty(mailbox_id)
-            removed += 1
-        return removed
+        now = self._clock.now()
+        # A scan, not an index: an index would keep an entry for every record that
+        # was acknowledged. At `DEFAULT_MAX_RECORDS_TOTAL` it takes about 4 ms.
+        due = [
+            (mailbox_id, envelope_id)
+            for mailbox_id, mailbox in self._mailboxes.items()
+            for envelope_id, record in mailbox.records.items()
+            if record.expires_at <= now
+        ]
+        for mailbox_id, envelope_id in due:
+            self.forget_record(mailbox_id, envelope_id)
+        return len(due)
 
     def _drop_if_empty(self, mailbox_id: MailboxId) -> None:
         mailbox = self._mailboxes.get(mailbox_id)

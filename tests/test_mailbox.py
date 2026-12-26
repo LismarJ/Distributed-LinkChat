@@ -125,7 +125,6 @@ def test_a_record_already_past_its_time_is_refused(clock: FakeClock) -> None:
 def test_sweeping_is_safe_when_a_record_was_acknowledged_first(
     clock: FakeClock,
 ) -> None:
-    """The expiry heap keeps an entry for a record that is already gone."""
     store = a_store(clock)
     record = make_record(expires_at=clock.now() + 60)
     store.store(record)
@@ -134,6 +133,16 @@ def test_sweeping_is_safe_when_a_record_was_acknowledged_first(
     clock.advance(61)
     assert store.expire() == 0
     assert len(store) == 0
+
+
+def test_nothing_is_left_of_a_record_once_it_is_acknowledged(clock: FakeClock) -> None:
+    """The quotas count records only, so anything else left would grow unbounded."""
+    store = a_store(clock)
+    record = make_record()
+    store.store(record)
+    store.ack(MAILBOX, [record.envelope_id])
+
+    assert not any(v for v in vars(store).values() if isinstance(v, dict | list))
 
 
 def test_an_empty_mailbox_is_dropped(clock: FakeClock) -> None:
@@ -286,34 +295,6 @@ def test_a_stand_in_serves_the_record_while_it_holds_it(clock: FakeClock) -> Non
 
 
 # -- reporting ---------------------------------------------------------------
-
-
-def test_holding_a_mailbox_we_should_not_is_visible(clock: FakeClock) -> None:
-    """A diagnostic, not a normal state.
-
-    A record on a relay that is neither a primary nor standing in for one means
-    a sender wrote without a hint, which is a bug. It should be visible on the
-    status rather than sit there looking like ordinary data.
-    """
-    outsider = stand_ins(MAILBOX, DEFAULT_RELAY_NAMES)[-1]
-    store = MailboxStore(outsider, DEFAULT_RELAY_NAMES, clock)
-    store.store(make_record(hint=None))
-
-    assert store.mailboxes_not_ours() == [MAILBOX]
-
-
-def test_a_stand_in_with_a_hint_is_not_flagged(clock: FakeClock) -> None:
-    covering = stand_ins(MAILBOX, DEFAULT_RELAY_NAMES)[0]
-    store = MailboxStore(covering, DEFAULT_RELAY_NAMES, clock)
-    store.store(make_record(hint=primaries(MAILBOX, DEFAULT_RELAY_NAMES)[0]))
-
-    assert store.mailboxes_not_ours() == []
-
-
-def test_a_primary_is_never_flagged(clock: FakeClock) -> None:
-    store = a_store(clock)
-    store.store(make_record())
-    assert store.mailboxes_not_ours() == []
 
 
 def test_counts_describe_the_store(clock: FakeClock) -> None:

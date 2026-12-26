@@ -1,8 +1,7 @@
-"""Behaviour of repair: sync on restart (R6) and hinted handoff (R7). These are
-RED until `linkchat.core.repair.resync` and `handoff_round` are implemented.
+"""Behaviour of repair: sync on restart (R6) and hinted handoff (R7).
 
-They use the real `MailboxStore` behind the fake transport, so when you make them
-pass you have exercised the same store the relay actor wraps in production.
+They use the real `MailboxStore` behind the fake transport, so they exercise the
+same store a relay process wraps.
 """
 
 from __future__ import annotations

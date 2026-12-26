@@ -1,15 +1,10 @@
 """Sync on restart (R6) and hinted handoff (R7). Repair over the RelayPeers port.
 
-**These are graded mechanisms — write the bodies yourself (work plan section 7).**
-They are the heart of "two failures cannot lose a confirmed message", so you
-have to be able to explain them. This file is the *contract*; the behaviour is
-pinned by failing tests in `tests/test_repair.py`.
+They bring a message back to three copies after a failure, so that the next two
+failures cannot lose it either. `tests/test_repair.py` pins the behaviour.
 
-Both are Ray-free: they work through `RelayPeers` and a `MailboxStore`, so they
-run under the fake transport in tests and under the real relay actor in
-production without changing.
-
-The shapes, from `ray-architecture.md` section 6:
+Both work through `RelayPeers` and a `MailboxStore`, so they run the same over
+the fake transport of the tests and over the real network.
 
 - **R6, sync on restart.** A relay that starts empty asks every reachable peer
   for the records of every mailbox it is a primary of

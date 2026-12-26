@@ -20,7 +20,7 @@ MAX_FAILURES = 2
 """How many relays may be down at once without losing a `sent` message."""
 
 PRIMARY_COUNT = 3
-"""How many relays hold each record, and how many a reader asks. ADR-0005.
+"""How many relays hold each record. A reader asks every relay. ADR-0005.
 
 To survive `f` crashes a record needs `f + 1` copies, and `f = 2` here.
 """
