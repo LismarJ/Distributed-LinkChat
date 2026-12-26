@@ -17,9 +17,10 @@ due **2027-01-01**. Phase 3 (35%) is the fault campaign, the Ray/native
 comparison and the individual oral defence. Every phase is in Python, with the
 examiners' permission ([ADR-0019](docs/decisions/0019-python-for-every-phase.md)).
 
-**Phase 2 is being built.** The Ray runtime has been removed and the native one
-is not wired yet, so there is no cluster to start on this branch. What is done
-and what is next is in
+**Phase 2 is being built.** The Ray runtime has been removed. A relay now runs on
+our own runtime (`python -m linkchat.native relay`, configured as in the
+[interface freeze](docs/design/phase-2-interface-freeze.md), section 6), but the
+client is not wired to it yet. What is done and what is next is in
 [`docs/planning/phase-2-blueprint.md`](docs/planning/phase-2-blueprint.md).
 
 To run phase 1 as submitted, use the `ray-prototype` branch or the

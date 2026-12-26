@@ -1,0 +1,308 @@
+"""`RelayNode`: one relay called directly, then seven of them on localhost."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import re
+import signal
+import socket
+import subprocess
+import sys
+import time
+from collections.abc import AsyncIterator, Callable
+from contextlib import suppress
+from dataclasses import replace
+
+import pytest
+
+from linkchat.core.constants import CHUNK_RECORDS
+from linkchat.core.ports import (
+    BadRequest,
+    BundleRejected,
+    Record,
+    RelayState,
+    RelaySyncing,
+    RosterMismatch,
+    StoreOutcome,
+)
+from linkchat.core.ring import primaries
+from linkchat.core.roster import DEFAULT_RELAY_NAMES, Address, Roster
+from linkchat.core.types import MailboxId, RelayName, UserId
+from linkchat.native.__main__ import main
+from linkchat.native.logs import JsonLines
+from linkchat.native.peers import connect_peers
+from linkchat.native.relay import RelayNode
+from linkchat.native.server import Server, start_server
+
+from .conftest import make_record
+
+ROSTER = Roster.parse(",".join(DEFAULT_RELAY_NAMES))
+MAILBOX = MailboxId("ab" * 32)
+
+
+def later(body: bytes = b"x", mailbox: str = MAILBOX) -> Record:
+    """A record that a relay with a real clock keeps."""
+    return make_record(mailbox=mailbox, body=body, expires_at=time.time() + 600)
+
+
+class Cluster:
+    """Relays in this process, each behind a real server on a port of its own."""
+
+    def __init__(self) -> None:
+        self.ports: dict[RelayName, int] = {}
+        self.nodes: dict[RelayName, RelayNode] = {}
+        self._servers: dict[RelayName, Server] = {}
+        self._running: dict[RelayName, asyncio.Task[None]] = {}
+
+    def resolve(self, name: RelayName) -> list[Address]:
+        # A relay that was never started refuses the connection, like a dead one.
+        return [Address("127.0.0.1", self.ports.get(name, _closed_port()))]
+
+    def node(self, name: RelayName, roster: Roster = ROSTER) -> RelayNode:
+        peers = connect_peers(name, roster, resolve=self.resolve)
+        return RelayNode(name, roster, peers, probe_interval_s=0.05, sync_deadline_s=1.0)
+
+    async def start(self, name: RelayName, roster: Roster = ROSTER) -> RelayNode:
+        node = self.node(name, roster)
+        server = await start_server(node, roster, host="127.0.0.1", port=0)
+        self.ports[name] = server.port
+        self.nodes[name], self._servers[name] = node, server
+        self._running[name] = asyncio.create_task(node.run())
+        return node
+
+    async def stop(self, name: RelayName) -> None:
+        await self._servers.pop(name).close()
+        running = self._running.pop(name)
+        running.cancel()
+        with suppress(asyncio.CancelledError):
+            await running
+        del self.nodes[name]
+        del self.ports[name]
+
+    def running(self, name: RelayName) -> bool:
+        return not self._running[name].done()
+
+    async def close(self) -> None:
+        for name in list(self.nodes):
+            await self.stop(name)
+
+
+def _closed_port() -> int:
+    with socket.socket() as free:
+        free.bind(("127.0.0.1", 0))
+        return int(free.getsockname()[1])
+
+
+@pytest.fixture
+async def cluster() -> AsyncIterator[Cluster]:
+    them = Cluster()
+    yield them
+    await them.close()
+
+
+async def until(true: Callable[[], bool], within_s: float = 3.0) -> None:
+    async with asyncio.timeout(within_s):
+        while not true():  # noqa: ASYNC110 -- nothing signals the change
+            await asyncio.sleep(0.02)
+
+
+async def state_of(node: RelayNode) -> RelayState:
+    return (await node.status()).state
+
+
+async def ready(node: RelayNode) -> None:
+    async with asyncio.timeout(3):
+        while await state_of(node) is not RelayState.READY:  # noqa: ASYNC110
+            await asyncio.sleep(0.02)
+
+
+def alone() -> RelayNode:
+    """A relay nobody runs: it stays SYNCING."""
+    return Cluster().node(DEFAULT_RELAY_NAMES[0])
+
+
+# -- one relay ------------------------------------------------------------
+
+
+async def test_a_syncing_relay_takes_mail_but_does_not_serve_it() -> None:
+    node = alone()
+    record = later()
+
+    assert await node.store(record) is StoreOutcome.STORED
+    with pytest.raises(RelaySyncing):
+        await node.fetch(MAILBOX, [])
+    with pytest.raises(RelaySyncing):
+        await node.get_prekeys(UserId("c" * 64))
+
+    status = await node.status()
+    assert (status.state, status.records, status.mailboxes) == (
+        RelayState.SYNCING,
+        1,
+        1,
+    )
+    assert status.under_replicated == 1
+    assert status.reachable == dict.fromkeys(DEFAULT_RELAY_NAMES[1:], False)
+    assert status.roster_fingerprint == ROSTER.fingerprint
+
+
+async def test_a_record_that_is_not_one_is_refused() -> None:
+    with pytest.raises(BadRequest):
+        await alone().store(replace(later(), expires_at=float("inf")))
+
+
+async def test_a_bundle_that_is_not_the_users_is_refused() -> None:
+    with pytest.raises(BundleRejected):
+        await alone().publish_prekeys(UserId("c" * 64), b"junk")
+
+
+async def test_pull_pages_give_every_record_once_even_while_some_go() -> None:
+    node = alone()
+    peer = primaries(MAILBOX, DEFAULT_RELAY_NAMES)[0]
+    records = [later(f"m{n}".encode()) for n in range(CHUNK_RECORDS * 2 + 5)]
+    for record in records:
+        await node.store(record)
+
+    first = await node.pull_page(peer, None)
+    gone = first.records[0].envelope_id
+    node._store.ack(MAILBOX, [gone])  # acknowledged between two pages
+
+    seen = [record.envelope_id for record in first.records]
+    cursor = first.next_cursor
+    while cursor is not None:
+        page = await node.pull_page(peer, cursor)
+        seen += [record.envelope_id for record in page.records]
+        cursor = page.next_cursor
+
+    assert sorted(seen) == sorted(record.envelope_id for record in records)
+
+
+async def test_a_cursor_that_is_not_one_is_refused() -> None:
+    with pytest.raises(BadRequest):
+        await alone().pull_page(DEFAULT_RELAY_NAMES[1], "nonsense")
+
+
+async def test_logs_never_hold_a_mailbox_id(caplog: pytest.LogCaptureFixture) -> None:
+    node = alone()
+    record = later()
+    with caplog.at_level(logging.DEBUG):
+        await node.store(record)
+        with suppress(BundleRejected):
+            await node.publish_prekeys(UserId(MAILBOX), b"junk")
+        lines = [
+            JsonLines("linkchat-relay-0", node.epoch).format(r) for r in caplog.records
+        ]
+
+    assert any('"event": "store"' in line for line in lines)
+    assert not any(re.search(r"[0-9a-f]{64}", line) for line in lines)
+
+
+# -- seven relays -----------------------------------------------------------
+
+
+async def test_the_others_notice_a_stop_and_a_restart(
+    cluster: Cluster, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.INFO)
+    for name in DEFAULT_RELAY_NAMES:
+        await cluster.start(name)
+    victim, *others = DEFAULT_RELAY_NAMES
+    seen = lambda up: all(  # noqa: E731
+        cluster.nodes[name].view.reachable[victim] is up for name in others
+    )
+    await until(lambda: seen(True))
+    first_epoch = cluster.nodes[victim].epoch
+
+    await cluster.stop(victim)
+    await until(lambda: seen(False))
+
+    restarted = await cluster.start(victim)
+    await until(lambda: seen(True))
+
+    assert restarted.epoch != first_epoch
+    for name in others:
+        assert cluster.nodes[name].view.epochs[victim] == restarted.epoch
+    assert [r.message for r in caplog.records].count("probe.epoch_changed") == 6
+
+
+async def test_a_restarted_relay_is_refilled_by_the_one_holder_left(
+    cluster: Cluster,
+) -> None:
+    for name in DEFAULT_RELAY_NAMES:
+        await cluster.start(name)
+    first, second, third = primaries(MAILBOX, DEFAULT_RELAY_NAMES)
+    record = later()
+    for name in (first, second, third):
+        await cluster.nodes[name].store(record)
+
+    await cluster.stop(first)
+    await cluster.stop(second)
+    restarted = await cluster.start(first)
+    await ready(restarted)
+
+    assert await restarted.fetch(MAILBOX, []) == [record]
+
+
+async def test_a_relay_started_alone_becomes_ready_and_stays_up(
+    cluster: Cluster,
+) -> None:
+    node = await cluster.start(DEFAULT_RELAY_NAMES[0])
+    await ready(node)
+    assert cluster.running(node.name)
+
+
+async def test_a_relay_with_another_roster_is_refused(cluster: Cluster) -> None:
+    ours, theirs = DEFAULT_RELAY_NAMES[:2]
+    await cluster.start(ours)
+    other = Roster.parse(",".join(DEFAULT_RELAY_NAMES[:3]))
+    peers = connect_peers(theirs, other, resolve=cluster.resolve)
+
+    with pytest.raises(RosterMismatch):
+        await peers.probe(ours)
+    with pytest.raises(RosterMismatch):
+        await peers.pull_page(ours, theirs)
+
+
+# -- the command ----------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "arguments, env",
+    [
+        (["relay"], {}),
+        (["relay"], {"LINKCHAT_NODE_NAME": "nobody"}),
+        (["relay"], {"LINKCHAT_NODE_NAME": "linkchat-relay-0", "LINKCHAT_RELAYS": ""}),
+        (
+            ["relay"],
+            {"LINKCHAT_NODE_NAME": "linkchat-relay-0", "LINKCHAT_RELAY_PORT": "x"},
+        ),
+        (["nonsense"], {}),
+    ],
+)
+def test_bad_configuration_is_one_line_and_exit_2(
+    arguments: list[str],
+    env: dict[str, str],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert main(arguments, env) == 2
+    assert len(capsys.readouterr().err.strip().splitlines()) == 1
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows has no SIGTERM")
+def test_the_relay_exits_0_after_sigterm() -> None:
+    env = {
+        "LINKCHAT_NODE_NAME": "linkchat-relay-0",
+        "LINKCHAT_RELAY_PORT": str(_closed_port()),
+        "LINKCHAT_SYNC_DEADLINE_S": "0.2",
+    }
+    relay = subprocess.Popen(
+        [sys.executable, "-m", "linkchat.native", "relay"],
+        env=env,
+        stdout=subprocess.PIPE,
+        text=True,
+    )
+    assert relay.stdout is not None
+    assert '"sync.start"' in relay.stdout.readline()
+    relay.send_signal(signal.SIGTERM)
+    assert relay.wait(timeout=5) == 0
+    relay.stdout.close()
