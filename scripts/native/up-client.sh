@@ -41,7 +41,7 @@ for index in "$@"; do
     --label linkchat.role=client \
     --network "${NETWORK}" \
     --publish "127.0.0.1:${port}:8000" \
-    --volume "linkchat-native-client-${index}:/data" \
+    --volume "${PREFIX}-native-client-${index}:/data" \
     "${FAULT_OPTIONS[@]}" \
     --env "LINKCHAT_RELAYS=$(roster)" \
     --env "LINKCHAT_NODE_NAME=${name}" \

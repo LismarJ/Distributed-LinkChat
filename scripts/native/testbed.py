@@ -1,0 +1,485 @@
+"""What the scenarios stand on: a system in Docker, its two users, and the checks.
+
+It breaks things only through the scripts next to it, the same ones a person uses, and
+sees them only as a person could: the pages of the clients and `inspect`.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import threading
+import time
+import urllib.error
+import urllib.request
+from collections import Counter
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+HERE = Path(__file__).resolve().parent
+
+PREFIX = "linkchat-test"
+"""As in `scenario.sh`. Never the prefix of a system that someone uses."""
+
+BASE_PORT = int(os.environ.get("LINKCHAT_CLIENT_BASE_PORT", "8200"))
+RELAYS = tuple(range(7))
+
+WAIT_S = 60.0
+"""How long anything may take. A client waits up to 30 s between two attempts to send."""
+
+POLL_S = 0.25
+HTTP_TIMEOUT_S = 10.0
+COMMAND_TIMEOUT_S = 120.0
+
+Status = Mapping[str, Any]
+"""One relay's answer to `inspect --json`."""
+
+
+class ScenarioFailed(Exception):
+    """The system did not do what it should."""
+
+
+# ---------------------------------------------------------------------------
+# The checks. Each returns what is wrong, or None.
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class Message:
+    envelope_id: str
+    author: str
+    text: str
+    state: str
+    after_gap: bool = False
+
+
+def history_problem(
+    alice: Sequence[Message], bob: Sequence[Message], accepted: Iterable[str]
+) -> str | None:
+    """Both must show the same messages in the same order, each of them once.
+
+    `accepted` are the texts a client took. There may be others: a client that dies
+    while it takes a message cannot say whether it kept it.
+    """
+    for name, history in (("alice", alice), ("bob", bob)):
+        shown = Counter(message.text for message in history)
+        if twice := [text for text, times in shown.items() if times > 1]:
+            return f"{name} sees twice: {_some(twice)}"
+        if missing := [text for text in accepted if text not in shown]:
+            return f"{name} does not have: {_some(missing)}"
+        for message in history:
+            right = "sent" if message.author == name else "received"
+            if message.state != right:
+                return f"{name} has {message.text!r} as {message.state}, not {right}"
+        if gaps := [message.text for message in history if message.after_gap]:
+            return f"{name} is told that something is missing before: {_some(gaps)}"
+
+    one, other = ([(m.envelope_id, m.author, m.text) for m in h] for h in (alice, bob))
+    if set(one) != set(other):
+        return f"only one of them has: {_some(m[2] for m in set(one) ^ set(other))}"
+    if one != other:
+        return "they see the same messages in a different order"
+    return None
+
+
+def view_problem(statuses: Mapping[int, Status | None]) -> str | None:
+    """Every relay in `statuses` must be ready and know the others as they are now.
+
+    A relay that died and came back has a new epoch. Until the others have it, they
+    still believe that it holds what it held before.
+    """
+    for number, status in statuses.items():
+        if status is None:
+            return f"relay {number} does not answer"
+        if status["state"] != "ready":
+            return f"relay {number} is {status['state']}"
+        for peer, theirs in statuses.items():
+            if peer == number or theirs is None:
+                continue
+            if not status["reachable"].get(relay_name(peer)):
+                return f"relay {number} does not see relay {peer}"
+            if status["peer_epochs"].get(relay_name(peer)) != theirs["epoch"]:
+                return f"relay {number} has not noticed that relay {peer} started again"
+    return None
+
+
+def convergence_problem(statuses: Mapping[int, Status | None]) -> str | None:
+    """As `view_problem`, and nothing may be short of copies."""
+    if problem := view_problem(statuses):
+        return problem
+    for number, status in statuses.items():
+        if status and status["under_replicated"]:
+            short = status["under_replicated"]
+            return f"relay {number} has {short} message(s) without three known copies"
+    return None
+
+
+def split_problem(
+    statuses: Mapping[int, Status | None], sides: Sequence[Iterable[int]]
+) -> str | None:
+    """Every relay must see its own side and nobody else."""
+    for side in map(set, sides):
+        for number in side:
+            status = statuses.get(number)
+            if status is None:
+                return f"relay {number} does not answer"
+            if (sees := _seen_by(status)) != side - {number}:
+                return f"relay {number} sees {sorted(sees)}, its side is {sorted(side)}"
+    return None
+
+
+def _seen_by(status: Status) -> set[int]:
+    return {relay_number(name) for name, seen in status["reachable"].items() if seen}
+
+
+def _some(items: Iterable[str], most: int = 5) -> str:
+    ordered = sorted(items)
+    more = len(ordered) - most
+    return ", ".join(ordered[:most]) + (f" and {more} more" if more > 0 else "")
+
+
+# ---------------------------------------------------------------------------
+# The system
+# ---------------------------------------------------------------------------
+
+
+def relay_name(number: int) -> str:
+    return f"{PREFIX}-relay-{number}"
+
+
+def relay_number(name: str) -> int:
+    return int(name.rpartition("-")[2])
+
+
+class User:
+    """One client, used through the same address as its page."""
+
+    def __init__(self, name: str, index: int) -> None:
+        self.name = name
+        self.index = index
+        self.container = f"{PREFIX}-client-{index}"
+        self.user_id = ""
+        self.peer = ""
+
+    def call(self, path: str, body: object = None) -> Any:
+        """Raises `OSError` if the client does not answer or refuses."""
+        request = urllib.request.Request(
+            f"http://127.0.0.1:{BASE_PORT + self.index}/api{path}",
+            data=None if body is None else json.dumps(body).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+        with urllib.request.urlopen(request, timeout=HTTP_TIMEOUT_S) as answer:
+            return json.load(answer)
+
+    def send(self, text: str) -> None:
+        self.call(f"/conversations/{self.peer}/messages", {"text": text})
+
+    def history(self) -> list[Message]:
+        other = "bob" if self.name == "alice" else "alice"
+        return [
+            Message(
+                envelope_id=message["envelope_id"],
+                author=self.name if message["from_me"] else other,
+                text=message["text"],
+                state=message["state"],
+                after_gap=message["after_gap"],
+            )
+            for message in self.call(f"/conversations/{self.peer}")["messages"]
+        ]
+
+    def primaries(self) -> list[int]:
+        """The three relays where this user's messages go first."""
+        relays = self.call(f"/relays?peer={self.peer}")
+        holders = [relay for relay in relays if relay["holds_mailbox"]]
+        holders.sort(key=lambda relay: relay["rank"])
+        return [relay_number(relay["name"]) for relay in holders]
+
+
+@dataclass
+class Testbed:
+    """One system, from `start` to `remove`, and everything its users were told."""
+
+    __test__ = False  # not a test, whatever pytest makes of its name
+
+    say: Callable[[str], None]
+    alice: User = field(default_factory=lambda: User("alice", 0))
+    bob: User = field(default_factory=lambda: User("bob", 1))
+    accepted: list[str] = field(default_factory=list)
+    """Every text that a client took. All must be on both sides at the end."""
+
+    _numbers: Counter[str] = field(default_factory=Counter)
+
+    # -- running it -----------------------------------------------------------
+
+    def start(self) -> None:
+        self.remove()
+        self.script("up.sh")
+        for user in (self.alice, self.bob):
+            user.user_id = user.call("/me")["user_id"]
+        self.alice.peer, self.bob.peer = self.bob.user_id, self.alice.user_id
+        for user in (self.alice, self.bob):
+            user.call("/contacts", {"user_id": user.peer})
+        self.send(self.alice, 1)
+        self.send(self.bob, 1)
+        self.wait_delivered()
+        self.say("seven relays and two clients are up, and alice and bob have talked")
+
+    def remove(self) -> None:
+        """The containers and the two users. Their prefix is only ever the tests'."""
+        self.script("down.sh")
+        volumes = [
+            f"{PREFIX}-native-client-{user.index}" for user in (self.alice, self.bob)
+        ]
+        _run(["docker", "volume", "rm", "--force", *volumes])
+
+    def script(self, name: str, *arguments: object) -> str:
+        return _run(["bash", str(HERE / name), *map(str, arguments)])
+
+    def missed_by(self, relay: int, *, since: float) -> list[int]:
+        """The relays that wrote in their log that they lost `relay`."""
+        missed = []
+        for other in RELAYS:
+            if other == relay:
+                continue
+            lines = _run(["docker", "logs", relay_name(other)]).splitlines()
+            events = [json.loads(line) for line in lines if line[:1] == "{"]
+            if any(
+                event["event"] == "probe.unreachable"
+                and event["peer"] == relay_name(relay)
+                and event["ts"] >= since
+                for event in events
+            ):
+                missed.append(other)
+        return missed
+
+    def logs(self) -> str:
+        """The last lines of every container, for when something failed."""
+        found = _run(["docker", "ps", "-a", "--format", "{{.Names}}"]).split()
+        parts = []
+        for name in sorted(name for name in found if name.startswith(f"{PREFIX}-")):
+            tail = _run(["docker", "logs", "--tail", "15", name])
+            parts.append(f"--- {name}\n{tail}")
+        return "\n".join(parts)
+
+    # -- breaking it ----------------------------------------------------------
+
+    def kill_nodes(self, *nodes: int | User) -> None:
+        self.script("kill-nodes.sh", *map(_node, nodes))
+        self.say(f"killed together, whole containers: {_names(nodes)}")
+
+    def kill_processes(self, *nodes: int | User) -> None:
+        self.script("kill-process.sh", *map(_node, nodes))
+        self.say(f"killed together, only the programs: {_names(nodes)}")
+
+    def kill_one_of_each(self, node: int, process: int) -> None:
+        together(
+            lambda: self.script("kill-nodes.sh", node),
+            lambda: self.script("kill-process.sh", process),
+        )
+        self.say(
+            f"killed together: container of relay {node}, program of relay {process}"
+        )
+
+    def write_faults(self, rules: list[dict[str, object]]) -> None:
+        command = 'source "$1/env.sh"; write_faults "$2"'
+        _run(["bash", "-euc", command, "bash", str(HERE), json.dumps(rules)])
+
+    def split(self, side: Sequence[int], other: Sequence[int], *, real: bool) -> None:
+        """Bob and the relays of `side` on one side; alice and `other` on the other."""
+        options = ["--network"] if real else []
+        self.script("partition.sh", *options, *side, self.bob.container)
+        how = "real, two Docker networks" if real else "simulated, by the fault file"
+        self.say(f"split ({how}): bob {list(side)} | alice {list(other)}")
+
+        def statuses() -> dict[int, Status | None]:
+            return {
+                **self.inspect(self.bob, side),
+                **self.inspect(self.alice, other),
+            }
+
+        self.wait("the split", lambda: split_problem(statuses(), (side, other)))
+        self.say("which relays each relay can talk to, as they report it:")
+        for number, status in sorted(statuses().items()):
+            if status is not None:
+                self.say(f"  relay {number}: {sorted(_seen_by(status))}")
+
+    def heal(self) -> None:
+        self.script("heal.sh")
+        self.say("healed")
+
+    # -- bringing back what died ----------------------------------------------
+
+    def start_relays(self, *numbers: int) -> None:
+        self.script("up-relay.sh", *numbers)
+        self.say(f"started new, empty relays: {_names(numbers)}")
+
+    def restart_container(self, relay: int) -> None:
+        """Faster than a new one. The relay is as empty: it keeps nothing on disk."""
+        _run(["docker", "start", relay_name(relay)])
+
+    def start_user(self, user: User) -> None:
+        self.script("up-client.sh", user.index)
+
+        def problem() -> str | None:
+            try:
+                user.call("/me")
+            except OSError as error:
+                return str(error)
+            return None
+
+        self.wait(f"{user.name} to come back", problem)
+        self.say(f"{user.name} is back")
+
+    # -- using it -------------------------------------------------------------
+
+    def send(self, user: User, count: int, *, pause_s: float = 0) -> None:
+        """`count` more messages from `user`. Returns when the client has taken them.
+
+        Stops early if the client dies.
+        """
+        for _ in range(count):
+            self._numbers[user.name] += 1
+            text = f"{user.name} {self._numbers[user.name]}"
+            if not self._send_one(user, text):
+                return
+            self.accepted.append(text)
+            time.sleep(pause_s)
+
+    def _send_one(self, user: User, text: str) -> bool:
+        """The first message needs the other's keys, which may not be published yet."""
+        deadline = time.monotonic() + WAIT_S
+        while True:
+            try:
+                user.send(text)
+                return True
+            except urllib.error.HTTPError as error:
+                if error.code not in (409, 503) or time.monotonic() > deadline:
+                    raise ScenarioFailed(f"{user.name}: {error}") from error
+                time.sleep(POLL_S)
+            except OSError:
+                return False
+
+    def burst(self, user: User, count: int = 40, *, before: int = 10) -> threading.Thread:
+        """Send in the background. Returns once `before` messages have been taken."""
+        start = len(self.accepted)
+        thread = threading.Thread(
+            target=self.send, args=(user, count), kwargs={"pause_s": 0.1}, daemon=True
+        )
+        thread.start()
+        self.wait(
+            "the first messages",
+            lambda: None if len(self.accepted) >= start + before else "too few",
+        )
+        return thread
+
+    # -- waiting and checking -------------------------------------------------
+
+    def wait(self, what: str, problem: Callable[[], str | None]) -> None:
+        """Until there is no problem. Fails with the last one after `WAIT_S`."""
+        deadline = time.monotonic() + WAIT_S
+        while (last := problem()) is not None:
+            if time.monotonic() > deadline:
+                raise ScenarioFailed(f"waited {WAIT_S:.0f} s for {what}: {last}")
+            time.sleep(POLL_S)
+
+    def wait_sent(self, user: User) -> None:
+        """Until three relays have confirmed every message of `user`."""
+
+        def problem() -> str | None:
+            waiting = self.texts(user, "pending")
+            return f"still pending: {_some(waiting)}" if waiting else None
+
+        started = time.monotonic()
+        self.wait(f"{user.name}'s messages to be sent", problem)
+        seconds = time.monotonic() - started
+        self.say(f"every message of {user.name} is `sent`, after {seconds:.1f} s")
+
+    def texts(self, user: User, state: str) -> list[str]:
+        return [message.text for message in user.history() if message.state == state]
+
+    def wait_delivered(self) -> None:
+        self.wait("both to have everything", self._history_problem)
+
+    def _history_problem(self) -> str | None:
+        return history_problem(self.alice.history(), self.bob.history(), self.accepted)
+
+    def inspect(self, seen_from: User, relays: Iterable[int]) -> dict[int, Status | None]:
+        """What those relays answer to that client. None: no answer."""
+        names = [relay_name(number) for number in relays]
+        program = ["python", "-m", "linkchat.native", "inspect", "--json", *names]
+        # Exit code 1 only says that a relay did not answer.
+        lines = _run(["docker", "exec", seen_from.container, *program], allowed=(0, 1))
+        answers = [json.loads(line) for line in lines.splitlines() if line[:1] == "{"]
+        return {relay_number(a["name"]): a.get("status") for a in answers}
+
+    def wait_relays(
+        self,
+        problem: Callable[[Mapping[int, Status | None]], str | None],
+        relays: Iterable[int] = RELAYS,
+    ) -> None:
+        relays = tuple(relays)
+        self.wait("the relays", lambda: problem(self.inspect(self.alice, relays)))
+
+    def finish(self) -> None:
+        """All must be up. Everything delivered once, and no relay left with anything."""
+        started = time.monotonic()
+        self.wait_delivered()
+        self.say(f"all delivered after {time.monotonic() - started:.1f} s")
+        self.wait_relays(convergence_problem)
+        # Again: a copy that a relay still had could have been shown a second time.
+        if problem := self._history_problem():
+            raise ScenarioFailed(problem)
+        self.say(
+            f"both histories are equal: {len(self.alice.history())} messages, "
+            "same order, none twice, none missing"
+        )
+        self.say("the seven relays are ready, see each other and hold nothing more")
+
+
+def together(*actions: Callable[[], object]) -> None:
+    """Run them at the same time, and fail if one fails."""
+    errors: list[Exception] = []
+
+    def run(action: Callable[[], object]) -> None:
+        try:
+            action()
+        except Exception as error:
+            errors.append(error)
+
+    threads = [threading.Thread(target=run, args=(action,)) for action in actions]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    if errors:
+        raise errors[0]
+
+
+def _node(node: int | User) -> str:
+    return node.container if isinstance(node, User) else str(node)
+
+
+def _names(nodes: Iterable[int | User]) -> str:
+    return ", ".join(n.name if isinstance(n, User) else f"relay {n}" for n in nodes)
+
+
+def _run(command: list[str], *, allowed: Sequence[int] = (0,)) -> str:
+    """What it printed. `docker logs` prints on both outputs, so both are returned."""
+    try:
+        done = subprocess.run(
+            command,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            encoding="utf-8",
+            errors="replace",
+            timeout=COMMAND_TIMEOUT_S,
+        )
+    except subprocess.TimeoutExpired as error:
+        raise ScenarioFailed(f"{command[:3]} did not end") from error
+    if done.returncode not in allowed:
+        raise ScenarioFailed(f"{command[:3]} failed: {done.stdout.strip()}")
+    return done.stdout

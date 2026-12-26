@@ -55,6 +55,17 @@ def test_the_addresses_can_be_moved_out_of_the_way() -> None:
     assert entries[0].addresses[0].host == "10.99.1.10"
 
 
+def test_another_prefix_is_a_system_with_nothing_in_common() -> None:
+    """The scenarios rely on it: they delete the users of the system they start."""
+    names = '"$LABEL" "$(relay_name 0)" "$(client_name 0)"'
+    command = f'printf "%s\\n" {names}'
+    ours = run(command).splitlines()
+    tests = run(command, LINKCHAT_PREFIX="other").splitlines()
+    assert len(ours) == len(tests) == 3
+    assert not set(ours) & set(tests)
+    assert "${PREFIX}-native-client-" in (SCRIPTS / "up-client.sh").read_text()
+
+
 # -- partition.sh, with the fault file ------------------------------------------
 
 CLIENTS = ("linkchat-client-0", "linkchat-client-1")

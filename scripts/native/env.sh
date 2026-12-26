@@ -12,24 +12,30 @@ IMAGE="${LINKCHAT_IMAGE:-linkchat:dev}"
 NETWORK="${LINKCHAT_NETWORK:-linkchat-net}"
 NETWORK_B="${LINKCHAT_NETWORK_B:-linkchat-side-b}"
 
+# What the name of every container and volume starts with. With another prefix, and
+# other networks, addresses, ports and fault folder, a second system runs next to this
+# one and shares nothing with it. The scenarios do that, so that they never touch your
+# conversations.
+PREFIX="${LINKCHAT_PREFIX:-linkchat}"
+
 # The first half of every address. Change it if your own network uses 10.77.
 SUBNET_PREFIX="${LINKCHAT_SUBNET_PREFIX:-10.77}"
 
 # The names and the port are the defaults of src/linkchat/core/roster.py.
-RELAY_PREFIX="linkchat-relay"
+RELAY_PREFIX="${PREFIX}-relay"
 RELAY_COUNT=7
 RELAY_PORT=7400
 
 # Relay 0 ends in .10, relay 1 in .11, and so on.
 FIRST_RELAY_HOST=10
 
-CLIENT_PREFIX="linkchat-client"
+CLIENT_PREFIX="${PREFIX}-client"
 # Client 0 is on http://localhost:8100, client 1 on 8101, and so on.
 CLIENT_BASE_PORT="${LINKCHAT_CLIENT_BASE_PORT:-8100}"
 
 # Every container of ours carries it, so that `down.sh` finds them all, on whichever
 # network a test left them.
-LABEL="linkchat.system=native"
+LABEL="${PREFIX}.system=native"
 
 # The folder with the fault file, which every container sees at /faults and can only
 # read. `partition.sh` and `heal.sh` write it. It is the folder that is shared and not
@@ -114,7 +120,7 @@ our_nodes() {
       echo "${node} is not running. Nothing was changed." >&2
       exit 1
     fi
-    if [ "$(docker inspect --format '{{index .Config.Labels "linkchat.system"}}' "${node}")" != "${LABEL#*=}" ]; then
+    if [ "$(docker inspect --format '{{index .Config.Labels "'"${LABEL%%=*}"'"}}' "${node}")" != "${LABEL#*=}" ]; then
       echo "${node} is not part of this system. Nothing was changed." >&2
       exit 1
     fi
