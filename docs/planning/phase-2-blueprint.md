@@ -164,9 +164,9 @@ What this changes:
 | Step | Owner | Person-days | Calendar | State, 25 Dec |
 |---|---|---|---|---|
 | S0 | Both | 0.25 each | 22 Dec morning | Done, except the joint reading and X3 |
-| S1 | A | 1.75 | 22–23 Dec | Written, not merged: `feat/p2-s1-roster-placement` |
+| S1 | A | 1.75 | 22–23 Dec | **Merged** (pull request 24) |
 | S2a | B | 1.75 | 22–23 Dec | **Merged** (pull request 22) |
-| S3 | A | 3.0 | 24–26 Dec | Written, not merged: `feat/p2-s3-relay-node`. `inspect` waits for S4 |
+| S3 | A | 3.0 | 24–26 Dec | **Merged** (pull request 25), except `inspect`, which waits for S4 |
 | S4 | B | 2.5 | 24–25 Dec, and the end-to-end on 27 Dec afternoon | Started: `feat/p2-s4-directory` has the directory and some of the scripts |
 | S2b (TLS) | B | 1.0 | 26 Dec | — |
 | S5f | B | 0.5 | 27 Dec morning | — |
@@ -325,7 +325,7 @@ in-process test addressing. The Ray system must be tagged before S1 deletes it
 
 **Owner:** Dev A · **When:** 22–23 Dec · **Depends on:** S0 (tag, frozen ports) · **Model:** strongest
 **Parallel with:** S2a
-**Written, 2026-12-25** ([guide](../guides/2026-12-25-relay-without-ray-guide.md)). What differs from the tasks below:
+**Merged, 2026-12-25** ([guide](../guides/2026-12-25-relay-without-ray-guide.md)). What differs from the tasks below:
 - `mailboxes_not_ours` is deleted and `placement_fingerprint` moved into `tests/test_ring.py`: only tests used them;
 - `LINKCHAT_POLL_INTERVAL_S` is not read yet, because the client's entry point is a stub until S4.
 
@@ -521,7 +521,7 @@ revert freely.
 
 **Changed by [ADR-0032](../decisions/0032-freeze-the-phase-2-interfaces-as-code.md) (2026-12-22):** `native/peers.py` moves to S2a, and this step deletes the old `RelayPeers.pull`.
 
-**Written, 2026-12-25** ([guide](../guides/2026-12-25-relay-without-ray-guide.md)), except
+**Merged, 2026-12-25** ([guide](../guides/2026-12-25-relay-without-ray-guide.md)), except
 `inspect` (task 6), which needs S4's `directory.py`.
 
 **Context.** A relay is now a plain process: one event loop, a `MailboxStore`,
