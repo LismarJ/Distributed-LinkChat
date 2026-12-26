@@ -44,7 +44,7 @@ that belongs to the team.
 | F3 | X3 (the recipient deletes junk) is not decided. X2 (signed tombstones) is withdrawn: there are no tombstones left to sign | Nothing. X3 changes no message | Team | 17 Jan |
 | F4 | Docker's DNS is not approved yet, so scripts put fixed addresses in the roster (ADR-0021) | The default roster, names only, works unchanged | Examiners | Open |
 | F5 | All relays share one host's clock (SDD A4) | `CLOCK_GRACE_S` must grow | — | Assumed |
-| F6 | A client that sees a relay with another roster fingerprint must warn its user (Report 4 §3.6). No step builds this | Give it to S4 (proposed), or remove the sentence from Report 4 | Team | S4 |
+| F6 | A client that sees a relay with another roster fingerprint must warn its user (Report 4 §3.6). Today it writes `roster.mismatch` in its log, and only while the relay panel is open, because only `status` carries the fingerprint | Keep the line in the log, and say so in Report 4 (proposed), or show it in the panel | Team | S8 |
 | F7 | `tests/test_fuzz_two_failures.py` "stays as it is" (blueprint S5), but it calls `handoff_round`, which S5 deletes | Not a decision: S5 has to port it to the new repair rounds | Dev A | S5 |
 
 ## 3. Who writes what
@@ -261,7 +261,8 @@ Dev A builds the process. Dev B starts it, stops it and reads what it prints.
 | `LINKCHAT_CERTS_DIR` | Every process | Unset: plain TCP | S2b. **Not read yet**: setting it changes nothing |
 | `LINKCHAT_FAULTS` | Every process | Unset: no faults | The path of the fault file. The process reads it again when it changes. Format owned by Dev B |
 | `LINKCHAT_LOG_LEVEL` | Every process | `INFO` | |
-| `LINKCHAT_DATA_DIR` | Client | `data` | The folder of its SQLite file |
+| `LINKCHAT_DATA_DIR` | Client | `data` | The folder of its SQLite file. One client at a time: a second one exits with code 2 |
+| `LINKCHAT_HOST` | Client | `127.0.0.1` | The address its page listens on. The page asks for no password, so by default only this machine reaches it. In a container it must be `0.0.0.0`, and `up-client.sh` sets it |
 | `LINKCHAT_PORT` | Client | `8000` | The port of its page |
 | `LINKCHAT_<PARAMETER>` | The process that uses it | In the table below | **Only timings that one process uses alone** |
 
@@ -355,6 +356,9 @@ log.info("ae.push", extra={"fields": {"peer": peer, "records": 12}})
 | `server.internal` | `op`, `error`, `where` |
 
 `ae.round` and `ae.push` (S5) are not written yet.
+
+A line about an exception also has `error`, its type, and `where`, the file and line that
+raised it. Never its text.
 
 `envelope` is the first 8 characters of the id. **Never log a mailbox id, a user id or
 content** (ADR-0028). An event may gain fields, so scripts ignore those they do not know.

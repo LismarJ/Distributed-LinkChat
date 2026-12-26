@@ -23,7 +23,7 @@ problems:
 
 | Requirement | Ray, phase 1 | Native candidates | Selected | Trade-off |
 |---|---|---|---|---|
-| Relay count | 5 relay actors (7 nodes) | 5 · 6 · 7 · 9 | **7** | About 0.5 GB of RAM, to be measured |
+| Relay count | 5 relay actors (7 nodes) | 5 · 6 · 7 · 9 | **7** | About 200 MiB of RAM, measured with a few messages |
 | Read path | First 3 ready on the preference list | First 3 reachable · N−W+1 (5 of 7) · every reachable relay | **Every reachable relay, merged; park on the client's target set** | O(N) fetches per read |
 
 ## Decision
@@ -88,7 +88,7 @@ problems:
 - Seven fetches per round per conversation. A round happens on wake, at most every 25 s while idle. Above about fifteen relays, read the target set plus the holders that digests reveal; documented, not built.
 
 ### Risks
-- Memory for seven relays plus clients without Ray is unmeasured (SDD Q9), and is measured in S4.
+- Memory grows with the messages held. Measured with a few: 28 MiB per relay and 42 MiB per client (SDD Q9).
 
 ## Assumptions and open questions
-- Open (SDD Q9): memory per relay without Ray.
+- Memory per relay without Ray (SDD Q9): measured, see Risks.

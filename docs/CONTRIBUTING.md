@@ -48,7 +48,7 @@ development, and both are optional:
 | Variable | Read by | Default |
 |---|---|---|
 | `LINKCHAT_API_PORT` | `npm run dev`: the port of the client it talks to | `8000` |
-| `LINKCHAT_IMAGE` | `scripts/build.sh`: the name of the image | `linkchat:dev` |
+| `LINKCHAT_IMAGE` | `scripts/build.sh` and `scripts/native/`: the name of the image | `linkchat:native` |
 
 ## Tests
 

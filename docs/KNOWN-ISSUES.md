@@ -79,7 +79,7 @@ as in K3: it calculates where every mailbox belongs.
 |---|---|---|---|
 | K11 | Repair between running relays | A relay that misses a copy while it is running gets it back only if it restarts | S5 |
 | K12 | TLS | A program that says it is a relay is believed. Tested: a stranger downloaded envelopes that way. Their content is encrypted, but the mailbox ids are visible. When S5 adds `push`, a stranger will be able to store that way too | S2b, the first step to be cut if time runs out |
-| K14 | The client's warning when a relay has another list of relays | Report 4 §3.6 says that the client warns. No step builds it | None (question F6 of the freeze) |
+| K14 | Telling the user when a relay has another list of relays | Report 4 §3.6 says that the client warns the user. It only writes `roster.mismatch` in its log, while the relay panel is open | None (question F6 of the freeze) |
 | K15 | Deleting junk that nobody can open | A mailbox full of junk accepts nothing new until the junk expires | Not decided (candidate X3) |
 
 ## 3. Not tested since Ray was removed
@@ -104,6 +104,7 @@ These follow from the design. The document in the last column explains each one.
 | A relay that lies can confirm a message and discard it | Report 4 §5.7 |
 | Anyone who knows the two user ids can download the encrypted messages of a mailbox | [ADR-0018](decisions/0018-signed-acknowledgements.md) |
 | The first message of a conversation is protected less than the rest if a key is stolen | [ADR-0015](decisions/0015-how-the-cryptography-is-used.md) |
+| A container on the same Docker network can open a client's page, which asks for no password, and read its messages. From outside the machine nobody can | [Interface freeze](design/phase-2-interface-freeze.md) §6.1 |
 | Losing a client's data loses that user, who has only one device | [ADR-0015](decisions/0015-how-the-cryptography-is-used.md) |
 | Relays cannot be added or removed while messages wait | [ADR-0021](decisions/0021-static-relay-roster.md) |
 | A very busy computer can make a healthy relay look unreachable | [ADR-0022](decisions/0022-all-to-all-reachability-probing.md) |
@@ -129,7 +130,7 @@ K2 as well. Remember it when phase 3 compares the two versions.
 | Comments in the graded files described Ray, five relays or unwritten code | `8e828a1` |
 | Seven important lines could break without any test failing | `9e9a31a` |
 | A relay told to stop could wait for the probe timer | `9e9a31a` |
-| K4: client logs held full user ids | `d9c00d0`: no user id is logged, and envelope ids are cut |
+| K4: client logs held full user ids | `d9c00d0`, and S4 for the text of `CannotOpen` and the `DEBUG` lines of the web server: no user id is logged, and envelope ids are cut |
 | K1: a relay did not check the size or the id of an envelope | S4: `core/mailbox.py` refuses it from clients and from relays |
 | K2: a relay accepted a key bundle with a false key | S4: `core/crypto/bundle.py` checks the signature |
 | K9: the client had no connection to the relays | `179726d` |
