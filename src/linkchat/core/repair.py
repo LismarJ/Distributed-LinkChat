@@ -28,7 +28,7 @@ from dataclasses import replace
 from typing import NamedTuple
 
 from .mailbox import MailboxStore
-from .ports import Clock, RelayError, RelayPeers
+from .ports import Clock, RelayError, RelayPeers, StoreOutcome
 from .types import RelayName
 
 
@@ -97,14 +97,14 @@ async def resync(
             # each record is reachable, so skipping one loses nothing.
             continue
         records = list(result.records)
-        store.absorb(records, list(result.tombstones))
+        outcomes = store.absorb(records, list(result.tombstones))
         answered += 1
         # Counting what was refused, normally because the store is full,
         # matters because the caller must not call an incomplete sync a sync:
         # a relay that goes READY short of records looks healthy, is not
         # counted as one of the two tolerated failures, and so silently voids
         # the read-correctness argument instead of visibly breaking it.
-        refused += store.refused(records)
+        refused += sum(o in (StoreOutcome.FULL, StoreOutcome.INVALID) for o in outcomes)
     return SyncOutcome(peers_answered=answered, records_refused=refused)
 
 

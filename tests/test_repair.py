@@ -11,6 +11,7 @@ from linkchat.core.constants import CLOCK_GRACE_S, MESSAGE_TTL_S
 from linkchat.core.mailbox import MailboxStore
 from linkchat.core.repair import handoff_round, resync
 from linkchat.core.ring import primaries, stand_ins
+from linkchat.core.roster import DEFAULT_RELAY_NAMES
 from linkchat.core.types import MailboxId
 
 from .conftest import FakeClock, make_record
@@ -23,7 +24,7 @@ R6_MAILBOX = "mb-r6"
 
 async def test_resync_refills_a_restarted_relay_from_peers():
     cluster = FakeCluster()
-    prim = primaries(MailboxId(R6_MAILBOX))
+    prim = primaries(MailboxId(R6_MAILBOX), DEFAULT_RELAY_NAMES)
     record = make_record(mailbox=R6_MAILBOX, body=b"durable")
     for p in prim:
         await cluster.directory().gateway(p).store(record)
@@ -40,7 +41,7 @@ async def test_resync_refills_a_restarted_relay_from_peers():
 
 async def test_resync_survives_a_down_peer():
     cluster = FakeCluster()
-    prim = primaries(MailboxId(R6_MAILBOX))
+    prim = primaries(MailboxId(R6_MAILBOX), DEFAULT_RELAY_NAMES)
     record = make_record(mailbox=R6_MAILBOX, body=b"from-the-survivor")
     for p in prim:
         await cluster.directory().gateway(p).store(record)
@@ -62,8 +63,8 @@ R7_MAILBOX = "mb-r7"
 
 async def test_handoff_returns_record_to_primary_and_drops_copy():
     cluster = FakeCluster()
-    primary = primaries(MailboxId(R7_MAILBOX))[0]
-    standin = stand_ins(MailboxId(R7_MAILBOX))[0]
+    primary = primaries(MailboxId(R7_MAILBOX), DEFAULT_RELAY_NAMES)[0]
+    standin = stand_ins(MailboxId(R7_MAILBOX), DEFAULT_RELAY_NAMES)[0]
     record = make_record(mailbox=R7_MAILBOX, body=b"covered", hint=str(primary))
     cluster.stores[standin].absorb([record], [])
 
@@ -78,8 +79,8 @@ async def test_handoff_returns_record_to_primary_and_drops_copy():
 
 async def test_handoff_keeps_copy_while_primary_is_down():
     cluster = FakeCluster()
-    primary = primaries(MailboxId(R7_MAILBOX))[0]
-    standin = stand_ins(MailboxId(R7_MAILBOX))[0]
+    primary = primaries(MailboxId(R7_MAILBOX), DEFAULT_RELAY_NAMES)[0]
+    standin = stand_ins(MailboxId(R7_MAILBOX), DEFAULT_RELAY_NAMES)[0]
     record = make_record(mailbox=R7_MAILBOX, body=b"still-covered", hint=str(primary))
     cluster.stores[standin].absorb([record], [])
     cluster.kill(primary)
@@ -115,8 +116,8 @@ async def test_resync_does_not_leave_a_primary_standing_in_for_itself():
     """
     cluster = FakeCluster()
     mailbox = MailboxId(LOSS_MAILBOX)
-    primary = primaries(mailbox)[0]
-    standin = stand_ins(mailbox)[0]
+    primary = primaries(mailbox, DEFAULT_RELAY_NAMES)[0]
+    standin = stand_ins(mailbox, DEFAULT_RELAY_NAMES)[0]
 
     # A send that happened while `primary` was down: the stand-in holds it for it.
     record = make_record(mailbox=LOSS_MAILBOX, body=b"hinted", hint=str(primary))
@@ -124,7 +125,7 @@ async def test_resync_does_not_leave_a_primary_standing_in_for_itself():
 
     # Only the stand-in can answer, so its hinted copy is what lands.
     cluster.restart(primary)
-    for other in primaries(mailbox)[1:]:
+    for other in primaries(mailbox, DEFAULT_RELAY_NAMES)[1:]:
         cluster.kill(other)
 
     await resync(
@@ -147,7 +148,7 @@ async def test_handoff_never_hands_a_record_to_this_relay_itself():
     """
     cluster = FakeCluster()
     mailbox = MailboxId(LOSS_MAILBOX)
-    primary = primaries(mailbox)[0]
+    primary = primaries(mailbox, DEFAULT_RELAY_NAMES)[0]
 
     # However it got here, this relay holds its own mailbox's record under a
     # hint naming itself. It must not act on that hint.
@@ -174,8 +175,8 @@ async def test_two_failures_cannot_lose_a_confirmed_message_across_repair():
     """
     cluster = FakeCluster()
     mailbox = MailboxId(LOSS_MAILBOX)
-    prim = primaries(mailbox)
-    standin = stand_ins(mailbox)[0]
+    prim = primaries(mailbox, DEFAULT_RELAY_NAMES)
+    standin = stand_ins(mailbox, DEFAULT_RELAY_NAMES)[0]
     record = make_record(mailbox=LOSS_MAILBOX, body=b"confirmed-and-must-survive")
 
     # Confirmed on three relays: two primaries plus a stand-in covering prim[0].
@@ -222,9 +223,12 @@ async def test_a_stand_in_keeps_its_copy_when_the_primary_is_full():
     success, and forgot what could be the last copy of a `sent` message."""
     cluster = FakeCluster()
     mailbox = MailboxId(R7_MAILBOX)
-    primary, standin = primaries(mailbox)[0], stand_ins(mailbox)[0]
+    primary, standin = (
+        primaries(mailbox, DEFAULT_RELAY_NAMES)[0],
+        stand_ins(mailbox, DEFAULT_RELAY_NAMES)[0],
+    )
     cluster.stores[primary] = MailboxStore(
-        primary, cluster.clock, max_records_per_mailbox=1
+        primary, DEFAULT_RELAY_NAMES, cluster.clock, max_records_total=1
     )
     cluster.stores[primary].store(make_record(mailbox=R7_MAILBOX, body=b"in the way"))
     record = make_record(mailbox=R7_MAILBOX, body=b"stand-in's", hint=primary)
@@ -243,12 +247,15 @@ async def test_a_record_one_relay_accepted_is_accepted_by_a_slower_clock():
     record that is already `sent`, because the clocks differ by a few minutes."""
     cluster = FakeCluster()
     mailbox = MailboxId(R7_MAILBOX)
-    primary, standin = primaries(mailbox)[0], stand_ins(mailbox)[0]
+    primary, standin = (
+        primaries(mailbox, DEFAULT_RELAY_NAMES)[0],
+        stand_ins(mailbox, DEFAULT_RELAY_NAMES)[0],
+    )
     latest = cluster.clock.now() + MESSAGE_TTL_S + CLOCK_GRACE_S
     record = make_record(mailbox=R7_MAILBOX, expires_at=latest, hint=primary)
     await cluster.directory().gateway(standin).store(record)
     behind = FakeClock(cluster.clock.now() - 60)
-    cluster.stores[primary] = MailboxStore(primary, behind)
+    cluster.stores[primary] = MailboxStore(primary, DEFAULT_RELAY_NAMES, behind)
 
     handed = await handoff_round(
         standin, cluster.stores[standin], cluster.peers(standin), clock=cluster.clock
@@ -256,8 +263,8 @@ async def test_a_record_one_relay_accepted_is_accepted_by_a_slower_clock():
     assert handed == 1
     assert cluster.stores[primary].has(mailbox, record.envelope_id)
 
-    cluster.stores[primary] = MailboxStore(primary, behind)
-    for other in primaries(mailbox)[1:]:
+    cluster.stores[primary] = MailboxStore(primary, DEFAULT_RELAY_NAMES, behind)
+    for other in primaries(mailbox, DEFAULT_RELAY_NAMES)[1:]:
         await cluster.directory().gateway(other).store(record)
     outcome = await resync(
         primary, cluster.stores[primary], cluster.peers(primary), clock=behind

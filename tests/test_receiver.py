@@ -11,14 +11,15 @@ import pytest
 
 from linkchat.core.client.history import History
 from linkchat.core.client.mailbox_ids import mailbox_for
-from linkchat.core.client.receiver import Receiver
-from linkchat.core.constants import MAX_ACK_IDS
+from linkchat.core.client.receiver import SKIP_RESET_S, Receiver
+from linkchat.core.constants import CHUNK_RECORDS
 from linkchat.core.crypto.acks import sign_ack
 from linkchat.core.envelope import envelope_id, pad_payload, unpad_payload
 from linkchat.core.payload import Clock2, Payload, decode, encode
 from linkchat.core.ports import Record
 from linkchat.core.ring import preference_list, primaries
-from linkchat.core.types import RelayName, UserId
+from linkchat.core.roster import DEFAULT_RELAY_NAMES
+from linkchat.core.types import EnvelopeId, RelayName, UserId
 
 from .conftest import SENDER, make_reader
 from .fakes.transport import FakeCluster
@@ -94,18 +95,18 @@ def texts(history: History) -> list[str]:
 
 async def test_receives_and_acks_on_every_relay_read(cluster, history, receiver) -> None:
     record = message(cluster, 1)
-    put(cluster, record, *primaries(INBOX))
+    put(cluster, record, *primaries(INBOX, DEFAULT_RELAY_NAMES))
 
     assert await receiver.receive_once(PEER) == 1
 
     assert texts(history) == ["hola-1"]
-    for name in primaries(INBOX):
+    for name in primaries(INBOX, DEFAULT_RELAY_NAMES):
         assert cluster.stores[name].is_tombstoned(INBOX, record.envelope_id)
 
 
 async def test_two_relays_down_still_receives(cluster, history, receiver) -> None:
     record = message(cluster, 1)
-    first, second, third = primaries(INBOX)
+    first, second, third = primaries(INBOX, DEFAULT_RELAY_NAMES)
     put(cluster, record, first, second, third)
     cluster.kill(first, second)
 
@@ -116,7 +117,7 @@ async def test_two_relays_down_still_receives(cluster, history, receiver) -> Non
 async def test_finds_a_copy_held_only_by_a_stand_in(cluster, history, receiver) -> None:
     """Written while two primaries were down; now one of them is down again."""
     record = message(cluster, 1)
-    order = preference_list(INBOX)
+    order = preference_list(INBOX, DEFAULT_RELAY_NAMES)
     standin = order[3]
     put(cluster, dataclasses.replace(record, hint=order[0]), standin)
     put(cluster, record, order[1], order[2])
@@ -129,8 +130,8 @@ async def test_finds_a_copy_held_only_by_a_stand_in(cluster, history, receiver) 
 async def test_the_same_envelope_on_three_relays_is_one_message(
     cluster, history, receiver
 ) -> None:
-    put(cluster, message(cluster, 1), *primaries(INBOX))
-    put(cluster, message(cluster, 2), *primaries(INBOX))
+    put(cluster, message(cluster, 1), *primaries(INBOX, DEFAULT_RELAY_NAMES))
+    put(cluster, message(cluster, 2), *primaries(INBOX, DEFAULT_RELAY_NAMES))
 
     assert await receiver.receive_once(PEER) == 2
     assert await receiver.receive_once(PEER) == 0
@@ -140,13 +141,13 @@ async def test_the_same_envelope_on_three_relays_is_one_message(
 async def test_killed_between_commit_and_ack(cluster, history, receiver) -> None:
     """fault-tolerance.md: committed locally, the ack never left. No duplicate."""
     record = message(cluster, 1)
-    put(cluster, record, *primaries(INBOX))
+    put(cluster, record, *primaries(INBOX, DEFAULT_RELAY_NAMES))
     payload = open_plain(PEER, record.envelope)
     history.commit_incoming(PEER, record.envelope_id, payload, received_at=0.0)
 
     assert await receiver.receive_once(PEER) == 0  # the seen-set drops it
     assert texts(history) == ["hola-1"]
-    for name in primaries(INBOX):  # and this time it is acknowledged
+    for name in primaries(INBOX, DEFAULT_RELAY_NAMES):  # and this time it is acknowledged
         assert cluster.stores[name].is_tombstoned(INBOX, record.envelope_id)
 
 
@@ -161,22 +162,22 @@ async def test_unreadable_envelope_is_not_acked_and_does_not_block(
             raise ValueError("cannot decrypt")
         return payload
 
-    put(cluster, good, *primaries(INBOX))
-    put(cluster, bad, *primaries(INBOX))
+    put(cluster, good, *primaries(INBOX, DEFAULT_RELAY_NAMES))
+    put(cluster, bad, *primaries(INBOX, DEFAULT_RELAY_NAMES))
     receiver = Receiver(
         history, cluster.directory(), cluster.clock, plain_accept(history, picky_open)
     )
 
     assert await receiver.receive_once(PEER) == 1
     assert texts(history) == ["hola-1"]
-    first = primaries(INBOX)[0]
+    first = primaries(INBOX, DEFAULT_RELAY_NAMES)[0]
     assert cluster.stores[first].has(INBOX, bad.envelope_id)  # left for its TTL
 
 
 async def test_forged_envelope_id_is_ignored(cluster, history, receiver) -> None:
     real = message(cluster, 1)
     forged = dataclasses.replace(message(cluster, 2), envelope_id=real.envelope_id)
-    put(cluster, forged, *primaries(INBOX))
+    put(cluster, forged, *primaries(INBOX, DEFAULT_RELAY_NAMES))
 
     assert await receiver.receive_once(PEER) == 0
     assert not history.is_seen(real.envelope_id)
@@ -184,7 +185,7 @@ async def test_forged_envelope_id_is_ignored(cluster, history, receiver) -> None
 
 async def test_syncing_relay_is_skipped(cluster, history, receiver) -> None:
     record = message(cluster, 1)
-    order = preference_list(INBOX)
+    order = preference_list(INBOX, DEFAULT_RELAY_NAMES)
     put(cluster, record, *order)
     cluster.restart(order[0])  # empty and SYNCING
 
@@ -195,7 +196,7 @@ async def test_syncing_relay_is_skipped(cluster, history, receiver) -> None:
 async def test_run_keeps_receiving(cluster, history, receiver) -> None:
     task = asyncio.create_task(receiver.run(PEER))
     await asyncio.sleep(0)
-    put(cluster, message(cluster, 1), *primaries(INBOX))
+    put(cluster, message(cluster, 1), *primaries(INBOX, DEFAULT_RELAY_NAMES))
     for _ in range(20):
         await asyncio.sleep(0)
     task.cancel()
@@ -220,55 +221,20 @@ async def accept_anything(peer, eid, envelope, received_at) -> bool:
     return True
 
 
-async def test_more_ids_than_one_ack_may_carry_are_all_acknowledged(
-    cluster, history, monkeypatch
-) -> None:
-    """After a partition the relays hold different mail, so together they return more
-    than one relay's quota. Sent as one ack it was refused whole, every round.
-
-    Only phase 1's `fetch` can cause this, because it returns the whole mailbox. In
-    S1 this test goes, and the splitting in `Receiver._ack` with it."""
-    first, second, _ = primaries(INBOX)
-    half = MAX_ACK_IDS // 2 + 1
-    batches = {
-        first: [message(cluster, n, "left") for n in range(half)],
-        second: [message(cluster, n, "right") for n in range(half)],
-    }
-    for name, records in batches.items():
-        for record in records:
-            put(cluster, record, name)
-
-    async def fetch_everything(self, mailbox_id, credential):
-        return self._store().fetch(mailbox_id)
-
-    gateway_type = type(cluster.directory().gateway(first))
-    monkeypatch.setattr(gateway_type, "fetch", fetch_everything)
-    receiver = Receiver(
-        history,
-        cluster.directory(),
-        cluster.clock,
-        accept_anything,
-        sign_ack=functools.partial(sign_ack, READER),
-    )
-
-    assert await receiver.receive_once(PEER) == 2 * half
-    for name, records in batches.items():
-        assert cluster.stores[name].counts().records == 0
-        assert cluster.stores[name].is_tombstoned(INBOX, records[-1].envelope_id)
-
-
 async def test_a_fetch_of_many_pages_may_take_longer_than_one_call(
     cluster, history, monkeypatch
 ) -> None:
     """The gateway limits each page. One limit around all of them cut a long backlog
     off on a slow link, on every relay and in every round."""
-    put(cluster, message(cluster, 1), *primaries(INBOX))
-    gateway_type = type(cluster.directory().gateway(primaries(INBOX)[0]))
+    put(cluster, message(cluster, 1), *primaries(INBOX, DEFAULT_RELAY_NAMES))
+    gateway_type = type(
+        cluster.directory().gateway(primaries(INBOX, DEFAULT_RELAY_NAMES)[0])
+    )
     fetch_at_once = gateway_type.fetch
 
-    async def fetch_slowly(self, mailbox_id, credential):
+    async def fetch_slowly(self, mailbox_id, credential, skip=()):
         await asyncio.sleep(0.05)
-        return await fetch_at_once(self, mailbox_id, credential)
+        return await fetch_at_once(self, mailbox_id, credential, skip)
 
     monkeypatch.setattr(gateway_type, "fetch", fetch_slowly)
     receiver = Receiver(
@@ -288,7 +254,7 @@ async def test_a_forged_copy_on_one_relay_does_not_hide_the_real_one(
 ) -> None:
     real = message(cluster, 1)
     forged = dataclasses.replace(message(cluster, 2), envelope_id=real.envelope_id)
-    first, second, third = primaries(INBOX)
+    first, second, third = primaries(INBOX, DEFAULT_RELAY_NAMES)
     put(cluster, forged, first)
     put(cluster, real, second, third)
 
@@ -303,11 +269,125 @@ async def test_logs_name_no_mailbox_and_no_whole_envelope(
     caplog.set_level("DEBUG")
     real = message(cluster, 1)
     forged = dataclasses.replace(message(cluster, 2), envelope_id=real.envelope_id)
-    put(cluster, forged, *preference_list(INBOX))
-    cluster.kill(*preference_list(INBOX)[:3])
+    put(cluster, forged, *preference_list(INBOX, DEFAULT_RELAY_NAMES))
+    cluster.kill(*preference_list(INBOX, DEFAULT_RELAY_NAMES)[:3])
 
     await receiver.receive_once(PEER)
 
     assert len(caplog.records) >= 2, "both warnings must have been logged"
     assert INBOX not in caplog.text
     assert real.envelope_id not in caplog.text
+
+
+# -- phase 2: read every relay, skip what will not open ------------------------
+
+
+async def test_a_copy_on_the_least_preferred_relay_is_found(
+    cluster, history, receiver
+) -> None:
+    """Repair and stand-ins can leave the only copy anywhere in the roster."""
+    put(cluster, message(cluster, 1), preference_list(INBOX, DEFAULT_RELAY_NAMES)[-1])
+
+    assert await receiver.receive_once(PEER) == 1
+
+
+async def test_every_relay_that_answered_gets_the_ack(cluster, history, receiver) -> None:
+    record = message(cluster, 1)
+    put(cluster, record, *DEFAULT_RELAY_NAMES)
+    cluster.kill(DEFAULT_RELAY_NAMES[0])
+
+    assert await receiver.receive_once(PEER) == 1
+    for name in DEFAULT_RELAY_NAMES[1:]:
+        assert not cluster.stores[name].has(INBOX, record.envelope_id)
+
+    cluster.revive(
+        DEFAULT_RELAY_NAMES[0]
+    )  # it missed the ack, so it offers the message again
+    assert await receiver.receive_once(PEER) == 0
+    assert texts(history) == ["hola-1"]
+    assert not cluster.stores[DEFAULT_RELAY_NAMES[0]].has(INBOX, record.envelope_id)
+
+
+def accept_except(
+    history: History,
+    unreadable: set[EnvelopeId],
+    calls: list[EnvelopeId] | None = None,
+):
+    plain = plain_accept(history)
+
+    async def accept(peer, eid, envelope, received_at) -> bool:
+        if calls is not None:
+            calls.append(eid)
+        if eid in unreadable:
+            raise ValueError("cannot decrypt")
+        return bool(await plain(peer, eid, envelope, received_at))
+
+    return accept
+
+
+@pytest.mark.parametrize("round_s", [0, 2])
+async def test_good_mail_behind_much_unreadable_mail_all_arrives(
+    cluster, history, round_s
+) -> None:
+    junk = [message(cluster, n, "junk") for n in range(2600)]
+    good = [
+        dataclasses.replace(message(cluster, n), expires_at=cluster.clock.now() + 7200)
+        for n in range(50)
+    ]
+    cluster.stores[DEFAULT_RELAY_NAMES[0]].absorb(junk + good)
+    receiver = Receiver(
+        history,
+        cluster.directory(),
+        cluster.clock,
+        accept_except(history, {r.envelope_id for r in junk}),
+    )
+
+    for _ in range(2650 // CHUNK_RECORDS + 2):
+        await receiver.receive_once(PEER)
+        cluster.clock.advance(round_s)
+
+    assert len(texts(history)) == 50
+
+
+async def test_an_envelope_is_tried_again_only_after_the_skip_list_empties(
+    cluster, history
+) -> None:
+    record = message(cluster, 1)
+    put(cluster, record, *primaries(INBOX, DEFAULT_RELAY_NAMES))
+    unreadable = {record.envelope_id}
+    calls: list[EnvelopeId] = []
+    receiver = Receiver(
+        history,
+        cluster.directory(),
+        cluster.clock,
+        accept_except(history, unreadable, calls),
+    )
+
+    await receiver.receive_once(PEER)
+    await receiver.receive_once(PEER)
+    assert len(calls) == 1, "skipped, so not fetched again"
+
+    unreadable.clear()  # the message it depended on has arrived
+    cluster.clock.advance(SKIP_RESET_S)
+    await receiver.receive_once(PEER)  # empties the list
+    await receiver.receive_once(PEER)
+    assert texts(history) == ["hola-1"]
+
+
+async def test_run_asks_again_at_once_after_a_full_answer(cluster, history) -> None:
+    for n in range(CHUNK_RECORDS + 2):
+        put(cluster, message(cluster, n), DEFAULT_RELAY_NAMES[0])
+    receiver = Receiver(
+        history,
+        cluster.directory(),
+        cluster.clock,
+        plain_accept(history),
+        sign_ack=functools.partial(sign_ack, READER),
+        poll_interval_s=60,
+    )
+    task = asyncio.create_task(receiver.run(PEER))
+    for _ in range(100):
+        await asyncio.sleep(0)
+    task.cancel()
+
+    assert len(texts(history)) == CHUNK_RECORDS + 2

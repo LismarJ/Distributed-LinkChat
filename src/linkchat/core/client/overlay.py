@@ -83,10 +83,10 @@ async def overlay(
     holders: tuple[RelayName, ...] = ()
     order: dict[RelayName, int] = {}
     if mailbox is not None:
-        holders = primaries(mailbox)
-        ranked = preference_list(mailbox)
+        holders = primaries(mailbox, names)
+        ranked = preference_list(mailbox, names)
         order = {name: index for index, name in enumerate(ranked)}
-        names = [name for name in ranked if name in set(names)]
+        names = list(ranked)
 
     views = await asyncio.gather(
         *(

@@ -10,10 +10,16 @@ from __future__ import annotations
 import pytest
 
 from linkchat.core.client.client import DEFAULT_TTL_S
-from linkchat.core.constants import CLOCK_GRACE_S, MESSAGE_TTL_S
+from linkchat.core.constants import (
+    CHUNK_RECORDS,
+    CLOCK_GRACE_S,
+    MAX_LISTED_IDS,
+    MESSAGE_TTL_S,
+)
 from linkchat.core.mailbox import DEFAULT_TOMBSTONE_TTL_S, MailboxStore
 from linkchat.core.ports import StoreOutcome, Tombstone
 from linkchat.core.ring import primaries, stand_ins
+from linkchat.core.roster import DEFAULT_RELAY_NAMES
 from linkchat.core.types import MailboxId
 from tests.conftest import FakeClock, make_record
 
@@ -27,7 +33,8 @@ def a_store(clock: FakeClock, **kwargs: object) -> MailboxStore:
     be testing a relay that is not responsible for the mailbox and would get
     confusing answers from `share_for`.
     """
-    return MailboxStore(primaries(MAILBOX)[0], clock, **kwargs)  # type: ignore[arg-type]
+    first = primaries(MAILBOX, DEFAULT_RELAY_NAMES)[0]
+    return MailboxStore(first, DEFAULT_RELAY_NAMES, clock, **kwargs)  # type: ignore[arg-type]
 
 
 # -- idempotence -------------------------------------------------------------
@@ -307,7 +314,7 @@ def test_share_for_gives_a_peer_what_it_should_hold(clock: FakeClock) -> None:
     record = make_record()
     store.store(record)
 
-    other_primary = primaries(MAILBOX)[1]
+    other_primary = primaries(MAILBOX, DEFAULT_RELAY_NAMES)[1]
     records, _ = store.share_for(other_primary)
     assert [r.envelope_id for r in records] == [record.envelope_id]
 
@@ -318,7 +325,7 @@ def test_share_for_gives_nothing_to_a_relay_that_should_not_hold_it(
     store = a_store(clock)
     store.store(make_record())
 
-    outsider = stand_ins(MAILBOX)[-1]
+    outsider = stand_ins(MAILBOX, DEFAULT_RELAY_NAMES)[-1]
     records, tombstones = store.share_for(outsider)
     assert records == [] and tombstones == []
 
@@ -334,7 +341,7 @@ def test_share_for_includes_tombstones(clock: FakeClock) -> None:
     store.store(record)
     store.ack(MAILBOX, [record.envelope_id])
 
-    _, tombstones = store.share_for(primaries(MAILBOX)[1])
+    _, tombstones = store.share_for(primaries(MAILBOX, DEFAULT_RELAY_NAMES)[1])
     assert [t.envelope_id for t in tombstones] == [record.envelope_id]
 
 
@@ -343,7 +350,7 @@ def test_share_for_leaves_out_what_has_expired(clock: FakeClock) -> None:
     store.store(make_record(expires_at=clock.now() + 60))
     clock.advance(61)
 
-    records, _ = store.share_for(primaries(MAILBOX)[1])
+    records, _ = store.share_for(primaries(MAILBOX, DEFAULT_RELAY_NAMES)[1])
     assert records == []
 
 
@@ -352,30 +359,34 @@ def test_a_resyncing_relay_can_absorb_what_a_peer_sends(clock: FakeClock) -> Non
     record = make_record()
     source.store(record)
 
-    replacement = MailboxStore(primaries(MAILBOX)[1], clock)
+    replacement = MailboxStore(
+        primaries(MAILBOX, DEFAULT_RELAY_NAMES)[1], DEFAULT_RELAY_NAMES, clock
+    )
     records, tombstones = source.share_for(replacement.relay)
-    added, _ = replacement.absorb(records=records, tombstones=tombstones)
+    outcomes = replacement.absorb(records=records, tombstones=tombstones)
 
-    assert added == 1
+    assert outcomes == [StoreOutcome.STORED]
     assert [r.envelope_id for r in replacement.fetch(MAILBOX)] == [record.envelope_id]
 
 
 def test_absorbing_the_same_batch_twice_changes_nothing(clock: FakeClock) -> None:
     """Resync may be retried after a failure that may or may not have landed."""
-    store = MailboxStore(primaries(MAILBOX)[1], clock)
+    store = MailboxStore(
+        primaries(MAILBOX, DEFAULT_RELAY_NAMES)[1], DEFAULT_RELAY_NAMES, clock
+    )
     record = make_record()
 
-    assert store.absorb(records=[record]) == (1, 0)
-    assert store.absorb(records=[record]) == (0, 0)
+    assert store.absorb(records=[record]) == [StoreOutcome.STORED]
+    assert store.absorb(records=[record]) == [StoreOutcome.ALREADY_PRESENT]
     assert len(store) == 1
 
 
 def test_hinted_records_are_tracked_by_the_primary_they_cover_for(
     clock: FakeClock,
 ) -> None:
-    covering = stand_ins(MAILBOX)[0]
-    absent = primaries(MAILBOX)[0]
-    store = MailboxStore(covering, clock)
+    covering = stand_ins(MAILBOX, DEFAULT_RELAY_NAMES)[0]
+    absent = primaries(MAILBOX, DEFAULT_RELAY_NAMES)[0]
+    store = MailboxStore(covering, DEFAULT_RELAY_NAMES, clock)
 
     record = make_record(hint=absent)
     assert store.store(record) is StoreOutcome.STORED
@@ -390,9 +401,9 @@ def test_a_stand_in_drops_its_copy_once_the_primary_has_it(clock: FakeClock) -> 
     A tombstone would be wrong and would stop the primary from ever handing it
     back if the roles reversed.
     """
-    covering = stand_ins(MAILBOX)[0]
-    store = MailboxStore(covering, clock)
-    record = make_record(hint=primaries(MAILBOX)[0])
+    covering = stand_ins(MAILBOX, DEFAULT_RELAY_NAMES)[0]
+    store = MailboxStore(covering, DEFAULT_RELAY_NAMES, clock)
+    record = make_record(hint=primaries(MAILBOX, DEFAULT_RELAY_NAMES)[0])
     store.store(record)
 
     assert store.forget_record(MAILBOX, record.envelope_id) is True
@@ -408,9 +419,9 @@ def test_forgetting_something_we_do_not_have_is_a_no_op(clock: FakeClock) -> Non
 
 def test_a_stand_in_serves_the_record_while_it_holds_it(clock: FakeClock) -> None:
     """A reader must find a record even when a primary was unreachable."""
-    covering = stand_ins(MAILBOX)[0]
-    store = MailboxStore(covering, clock)
-    record = make_record(hint=primaries(MAILBOX)[0])
+    covering = stand_ins(MAILBOX, DEFAULT_RELAY_NAMES)[0]
+    store = MailboxStore(covering, DEFAULT_RELAY_NAMES, clock)
+    record = make_record(hint=primaries(MAILBOX, DEFAULT_RELAY_NAMES)[0])
     store.store(record)
 
     assert [r.envelope_id for r in store.fetch(MAILBOX)] == [record.envelope_id]
@@ -426,17 +437,17 @@ def test_holding_a_mailbox_we_should_not_is_visible(clock: FakeClock) -> None:
     a sender wrote without a hint, which is a bug. It should be visible on the
     status rather than sit there looking like ordinary data.
     """
-    outsider = stand_ins(MAILBOX)[-1]
-    store = MailboxStore(outsider, clock)
+    outsider = stand_ins(MAILBOX, DEFAULT_RELAY_NAMES)[-1]
+    store = MailboxStore(outsider, DEFAULT_RELAY_NAMES, clock)
     store.store(make_record(hint=None))
 
     assert store.mailboxes_not_ours() == [MAILBOX]
 
 
 def test_a_stand_in_with_a_hint_is_not_flagged(clock: FakeClock) -> None:
-    covering = stand_ins(MAILBOX)[0]
-    store = MailboxStore(covering, clock)
-    store.store(make_record(hint=primaries(MAILBOX)[0]))
+    covering = stand_ins(MAILBOX, DEFAULT_RELAY_NAMES)[0]
+    store = MailboxStore(covering, DEFAULT_RELAY_NAMES, clock)
+    store.store(make_record(hint=primaries(MAILBOX, DEFAULT_RELAY_NAMES)[0]))
 
     assert store.mailboxes_not_ours() == []
 
@@ -477,7 +488,7 @@ def test_counts_describe_the_store(clock: FakeClock) -> None:
 
 def test_a_store_must_belong_to_a_real_relay(clock: FakeClock) -> None:
     with pytest.raises(ValueError):
-        MailboxStore("relay-99", clock)  # type: ignore[arg-type]
+        MailboxStore("relay-99", DEFAULT_RELAY_NAMES, clock)  # type: ignore[arg-type]
 
 
 # -- an expiry nobody should accept --------------------------------------------
@@ -516,3 +527,67 @@ def test_a_tombstone_outlives_every_record_a_relay_accepts() -> None:
     """They were the same number, so there was no margin for a clock ahead of ours."""
     assert DEFAULT_TTL_S == MESSAGE_TTL_S
     assert DEFAULT_TOMBSTONE_TTL_S == MESSAGE_TTL_S + CLOCK_GRACE_S
+
+
+# -- phase 2: what repair and the new read path need ------------------------
+
+
+def test_fetch_leaves_out_skipped_ids_before_counting_to_the_chunk() -> None:
+    store = a_store(FakeClock())
+    records = [make_record(body=f"m{i}".encode()) for i in range(CHUNK_RECORDS + 5)]
+    for record in records:
+        store.store(record)
+    in_order = sorted(records, key=lambda r: (r.expires_at, r.envelope_id))
+
+    first = store.fetch(MAILBOX)
+    rest = store.fetch(MAILBOX, skip=[r.envelope_id for r in first])
+
+    assert first == in_order[:CHUNK_RECORDS]
+    assert rest == in_order[CHUNK_RECORDS:]
+
+
+def test_ids_and_mailboxes_list_only_what_has_not_expired() -> None:
+    clock = FakeClock()
+    store = a_store(clock)
+    short = make_record(body=b"short", expires_at=clock.now() + 10)
+    long = make_record(body=b"long", expires_at=clock.now() + 1000)
+    store.store(short)
+    store.store(long)
+    clock.advance(11)
+
+    assert store.ids(MAILBOX) == [long.envelope_id]
+    assert store.mailboxes() == [MAILBOX]
+    clock.advance(1000)
+    assert store.ids(MAILBOX) == []
+    assert store.mailboxes() == []
+
+
+def test_absorb_answers_for_each_record_in_order() -> None:
+    clock = FakeClock()
+    store = a_store(clock)
+    held = make_record(body=b"held")
+    store.store(held)
+    fresh = make_record(body=b"fresh")
+    dead = make_record(body=b"dead", expires_at=clock.now() - 1)
+
+    assert store.absorb([held, fresh, dead]) == [
+        StoreOutcome.ALREADY_PRESENT,
+        StoreOutcome.STORED,
+        StoreOutcome.EXPIRED,
+    ]
+
+
+def test_the_senders_limit_does_not_apply_to_repair() -> None:
+    store = a_store(FakeClock(), max_records_per_mailbox=2)
+    records = [make_record(body=f"m{i}".encode()) for i in range(3)]
+
+    assert [store.store(r) for r in records][-1] is StoreOutcome.FULL
+    assert store.absorb(records[2:]) == [StoreOutcome.STORED]
+
+
+def test_repair_stops_at_the_listed_ids_limit() -> None:
+    store = a_store(FakeClock())
+    records = [make_record(body=f"m{i}".encode()) for i in range(MAX_LISTED_IDS + 1)]
+
+    assert store.absorb(records)[-1] is StoreOutcome.FULL
+    assert len(store) == MAX_LISTED_IDS

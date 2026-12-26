@@ -20,6 +20,7 @@ from linkchat.core.ports import (
     StoreOutcome,
 )
 from linkchat.core.ring import primaries
+from linkchat.core.roster import DEFAULT_RELAY_NAMES
 from linkchat.core.types import Credential, EnvelopeId, MailboxId
 
 from .conftest import ack_credential, inbox, make_reader, make_record
@@ -29,7 +30,7 @@ CRED = Credential(b"cred")
 
 
 def _primary(mailbox: str):
-    return primaries(MailboxId(mailbox))[0]
+    return primaries(MailboxId(mailbox), DEFAULT_RELAY_NAMES)[0]
 
 
 async def test_store_fetch_ack_roundtrip():
@@ -121,7 +122,7 @@ async def test_duplicate_fault_is_idempotent():
 async def test_pull_and_handoff_between_peers():
     cluster = FakeCluster()
     mailbox = "mb-peer"
-    prim = primaries(MailboxId(mailbox))
+    prim = primaries(MailboxId(mailbox), DEFAULT_RELAY_NAMES)
     holder, other = prim[0], prim[1]
 
     record = make_record(mailbox=mailbox, body=b"shared")
@@ -220,7 +221,10 @@ async def test_a_restarted_relay_has_a_new_epoch():
 
 async def test_a_probe_reports_the_epoch_of_a_live_peer_only():
     cluster = FakeCluster()
-    here, there = _primary("mb-probe"), primaries(MailboxId("mb-probe"))[1]
+    here, there = (
+        _primary("mb-probe"),
+        primaries(MailboxId("mb-probe"), DEFAULT_RELAY_NAMES)[1],
+    )
     peers = cluster.peers(here)
     before = await peers.probe(there)
     cluster.restart(there)
@@ -233,7 +237,7 @@ async def test_a_probe_reports_the_epoch_of_a_live_peer_only():
 async def test_pull_page_returns_the_whole_share_over_several_pages():
     cluster = FakeCluster()
     mailbox = "mb-pages"
-    asker, holder = primaries(MailboxId(mailbox))[:2]
+    asker, holder = primaries(MailboxId(mailbox), DEFAULT_RELAY_NAMES)[:2]
     count = 2 * CHUNK_RECORDS + 1
     sent = [make_record(mailbox=mailbox, body=str(n).encode()) for n in range(count)]
     for record in sent:

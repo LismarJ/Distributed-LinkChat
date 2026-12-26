@@ -30,7 +30,6 @@ from linkchat.core.constants import (
     CHUNK_RECORDS,
     MAX_ACK_IDS,
     MAX_LISTED_IDS,
-    RELAY_NAMES,
 )
 from linkchat.core.crypto.acks import check_ack
 from linkchat.core.crypto.bundle import check_published_bundle
@@ -58,7 +57,7 @@ from linkchat.core.ports import (
     StoreOutcome,
     Tombstone,
 )
-from linkchat.core.roster import roster_fingerprint
+from linkchat.core.roster import DEFAULT_RELAY_NAMES, roster_fingerprint
 from linkchat.core.types import (
     Credential,
     EnvelopeId,
@@ -116,7 +115,7 @@ class FaultController:
 
 
 class FakeCluster:
-    """Five relays in one process, with a fault controller and a manual clock.
+    """The default roster in one process, with a fault controller and a manual clock.
 
     Hand a test the `directory()` to drive the client side (R5), and
     `peers(name)` to drive a relay's view of the others (R6, R7). Mutate
@@ -127,15 +126,18 @@ class FakeCluster:
         self.clock: Clock = clock or ManualClock()
         self.faults = FaultController()
         self.stores: dict[RelayName, MailboxStore] = {
-            name: MailboxStore(name, self.clock) for name in RELAY_NAMES
+            name: MailboxStore(name, DEFAULT_RELAY_NAMES, self.clock)
+            for name in DEFAULT_RELAY_NAMES
         }
         self.state: dict[RelayName, RelayState] = {
-            name: RelayState.READY for name in RELAY_NAMES
+            name: RelayState.READY for name in DEFAULT_RELAY_NAMES
         }
         self.prekeys: dict[RelayName, dict[UserId, bytes]] = {
-            name: {} for name in RELAY_NAMES
+            name: {} for name in DEFAULT_RELAY_NAMES
         }
-        self.epochs: dict[RelayName, Epoch] = {name: Epoch(1) for name in RELAY_NAMES}
+        self.epochs: dict[RelayName, Epoch] = {
+            name: Epoch(1) for name in DEFAULT_RELAY_NAMES
+        }
         """Which run of each relay this is. `restart` moves it on."""
 
     # -- scripting a scenario ----------------------------------------------
@@ -154,7 +156,7 @@ class FakeCluster:
         The relay must refill from peers (R6) and flip to READY before it serves
         clients again.
         """
-        self.stores[name] = MailboxStore(name, self.clock)
+        self.stores[name] = MailboxStore(name, DEFAULT_RELAY_NAMES, self.clock)
         self.prekeys[name] = {}
         self.epochs[name] = Epoch(self.epochs[name] + 1)
         self.state[name] = RelayState.SYNCING
@@ -195,11 +197,11 @@ class _FakeDirectory(RelayDirectory):
 
     @property
     def relay_names(self) -> Sequence[RelayName]:
-        return RELAY_NAMES
+        return DEFAULT_RELAY_NAMES
 
     def gateway(self, name: RelayName) -> RelayGateway:
-        if name not in RELAY_NAMES:
-            raise ValueError(f"{name!r} is not one of {RELAY_NAMES}")
+        if name not in DEFAULT_RELAY_NAMES:
+            raise ValueError(f"{name!r} is not one of {DEFAULT_RELAY_NAMES}")
         return _FakeGateway(self._cluster, name)
 
 
@@ -239,13 +241,7 @@ class _FakeGateway(RelayGateway):
         self._require_ready()
         if len(skip) > MAX_LISTED_IDS:
             raise BadRequest(f"{len(skip)} ids to skip")
-        unwanted = set(skip)
-        oldest_first = sorted(
-            self._store().fetch(mailbox_id),
-            key=lambda record: (record.expires_at, record.envelope_id),
-        )
-        wanted = [r for r in oldest_first if r.envelope_id not in unwanted]
-        return wanted[:CHUNK_RECORDS]
+        return self._store().fetch(mailbox_id, skip)
 
     async def ack(
         self,
@@ -274,8 +270,7 @@ class _FakeGateway(RelayGateway):
         expected = ids_digest(()) if known is None else known
 
         def differs() -> bool:
-            held = self._store().fetch(mailbox_id)
-            return ids_digest(record.envelope_id for record in held) != expected
+            return ids_digest(self._store().ids(mailbox_id)) != expected
 
         if differs():
             return True
@@ -297,7 +292,7 @@ class _FakeGateway(RelayGateway):
         # status never raises RelaySyncing, and is reachable even mid-sync.
         await self._cluster._transport(self._name)
         counts = self._store().counts()
-        others = [name for name in RELAY_NAMES if name != self._name]
+        others = [name for name in DEFAULT_RELAY_NAMES if name != self._name]
         return RelayStatus(
             name=self._name,
             state=self._cluster.state[self._name],
@@ -307,7 +302,7 @@ class _FakeGateway(RelayGateway):
             hinted_records=counts.hinted_records,
             loops_last_ok={},
             epoch=self._cluster.epochs[self._name],
-            roster_fingerprint=roster_fingerprint(RELAY_NAMES),
+            roster_fingerprint=roster_fingerprint(DEFAULT_RELAY_NAMES),
             reachable={name: name not in self._cluster.faults.killed for name in others},
             peer_epochs={name: self._cluster.epochs[name] for name in others},
             under_replicated=0,  # no anti-entropy here until S5f
@@ -323,7 +318,7 @@ class _FakePeers(RelayPeers):
 
     @property
     def peer_names(self) -> Sequence[RelayName]:
-        return tuple(name for name in RELAY_NAMES if name != self._this)
+        return tuple(name for name in DEFAULT_RELAY_NAMES if name != self._this)
 
     async def pull(self, peer: RelayName, for_relay: RelayName) -> PullResult:
         await self._cluster._transport(peer)
@@ -337,9 +332,10 @@ class _FakePeers(RelayPeers):
         tombstones: Sequence[Tombstone],
     ) -> None:
         await self._cluster._transport(peer)
-        store = self._cluster.stores[peer]
-        store.absorb(records, tombstones)
-        if refused := store.refused(records):
+        outcomes = self._cluster.stores[peer].absorb(records, tombstones)
+        if refused := sum(
+            o in (StoreOutcome.FULL, StoreOutcome.INVALID) for o in outcomes
+        ):
             raise MailboxFull(f"{peer} refused {refused} handed-over records")
 
     async def probe(self, peer: RelayName) -> Epoch:

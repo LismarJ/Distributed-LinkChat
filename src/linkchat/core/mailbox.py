@@ -36,9 +36,10 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 
 from .constants import (
+    CHUNK_RECORDS,
     CLOCK_GRACE_S,
+    MAX_LISTED_IDS,
     MESSAGE_TTL_S,
-    RELAY_NAMES,
     TOMBSTONE_TTL_S,
 )
 from .ports import Clock, Record, StoreOutcome, Tombstone
@@ -127,15 +128,17 @@ class MailboxStore:
     def __init__(
         self,
         relay: RelayName,
+        names: Sequence[RelayName],
         clock: Clock,
         *,
         max_records_per_mailbox: int = DEFAULT_MAX_RECORDS_PER_MAILBOX,
         max_records_total: int = DEFAULT_MAX_RECORDS_TOTAL,
         tombstone_ttl_s: float = DEFAULT_TOMBSTONE_TTL_S,
     ) -> None:
-        if relay not in RELAY_NAMES:
-            raise ValueError(f"{relay!r} is not one of {RELAY_NAMES}")
+        if relay not in names:
+            raise ValueError(f"{relay!r} is not one of {tuple(names)}")
         self.relay = relay
+        self._names = tuple(names)
         self._clock = clock
         self._max_per_mailbox = max_records_per_mailbox
         self._max_total = max_records_total
@@ -161,9 +164,13 @@ class MailboxStore:
         one. Expiry is checked before capacity, so that a relay at its cap
         still refuses junk for the honest reason.
         """
-        return self._take(record, latest=self._clock.now() + MAX_RECORD_LIFE_S)
+        return self._take(
+            record,
+            latest=self._clock.now() + MAX_RECORD_LIFE_S,
+            per_mailbox=self._max_per_mailbox,
+        )
 
-    def _take(self, record: Record, *, latest: float) -> StoreOutcome:
+    def _take(self, record: Record, *, latest: float, per_mailbox: int) -> StoreOutcome:
         now = self._clock.now()
         mailbox = self._mailboxes.get(record.mailbox_id)
 
@@ -183,7 +190,7 @@ class MailboxStore:
 
         if self._record_count >= self._max_total:
             return StoreOutcome.FULL
-        if mailbox is not None and len(mailbox.records) >= self._max_per_mailbox:
+        if mailbox is not None and len(mailbox.records) >= per_mailbox:
             return StoreOutcome.FULL
 
         if mailbox is None:
@@ -235,15 +242,16 @@ class MailboxStore:
         self,
         records: Sequence[Record] = (),
         tombstones: Sequence[Tombstone] = (),
-    ) -> tuple[int, int]:
-        """Take what a peer sent us, during a resync or a handoff.
+    ) -> list[StoreOutcome]:
+        """Take what a peer sent us. One outcome per record, in order.
 
-        Tombstones are applied first, so that a batch containing both a record
-        and its tombstone cannot leave the record behind depending on order.
-        Returns how many records and tombstones were newly held. That does not say
-        whether anything was turned away: ask `refused`.
+        The sender's limit does not apply: a relay that refused a copy of a `sent`
+        message would leave it on fewer than three relays. A mailbox still holds
+        at most `MAX_LISTED_IDS`.
+
+        Tombstones are applied first, so that a batch containing both a record and
+        its tombstone cannot leave the record behind depending on order.
         """
-        tombstones_added = 0
         now = self._clock.now()
         for tombstone in tombstones:
             mailbox = self._mailboxes.setdefault(tombstone.mailbox_id, _Mailbox())
@@ -258,33 +266,15 @@ class MailboxStore:
                 self._tombstone_expiry,
                 (tombstone.expires_at, tombstone.mailbox_id, tombstone.envelope_id),
             )
-            tombstones_added += 1
 
-        records_added = sum(
-            1
+        outcomes = [
+            self._take(record, latest=math.inf, per_mailbox=MAX_LISTED_IDS)
             for record in records
-            if self._take(record, latest=math.inf) is StoreOutcome.STORED
-        )
+        ]
 
         for mailbox_id in {t.mailbox_id for t in tombstones}:
             self._drop_if_empty(mailbox_id)
-        return records_added, tombstones_added
-
-    def refused(self, records: Sequence[Record]) -> int:
-        """How many of the records just given to `absorb` we did not take.
-
-        A record we hold, or know was acknowledged, or that has expired, needs no
-        other holder. Any other one was turned away, normally because we are full,
-        and the relay that sent it must keep its copy.
-        """
-        now = self._clock.now()
-        return sum(
-            1
-            for record in records
-            if not self.has(record.mailbox_id, record.envelope_id)
-            and not self.is_tombstoned(record.mailbox_id, record.envelope_id)
-            and not record.expires_at <= now
-        )
+        return outcomes
 
     def forget_record(self, mailbox_id: MailboxId, envelope_id: EnvelopeId) -> bool:
         """Drop a record without a tombstone, after handing it to its primary.
@@ -302,13 +292,30 @@ class MailboxStore:
 
     # -- reading ------------------------------------------------------------
 
-    def fetch(self, mailbox_id: MailboxId) -> list[Record]:
-        """Everything this relay currently holds for a mailbox.
+    def fetch(
+        self, mailbox_id: MailboxId, skip: Sequence[EnvelopeId] = ()
+    ) -> list[Record]:
+        """The next `CHUNK_RECORDS` records of a mailbox, oldest expiry first.
 
-        Expired records are filtered here as well as swept on a timer, so a
-        reader never sees something past its time just because the sweeper has
-        not run yet.
+        The skipped ids are left out before counting, so records the reader cannot
+        open never hide the ones behind them.
         """
+        unwanted = set(skip)
+        wanted = [r for r in self._live(mailbox_id) if r.envelope_id not in unwanted]
+        wanted.sort(key=lambda r: (r.expires_at, r.envelope_id))
+        return wanted[:CHUNK_RECORDS]
+
+    def ids(self, mailbox_id: MailboxId) -> list[EnvelopeId]:
+        """The ids of every unexpired record of a mailbox."""
+        return [record.envelope_id for record in self._live(mailbox_id)]
+
+    def mailboxes(self) -> list[MailboxId]:
+        """Every mailbox with at least one unexpired record."""
+        return [mailbox_id for mailbox_id in self._mailboxes if self._live(mailbox_id)]
+
+    def _live(self, mailbox_id: MailboxId) -> list[Record]:
+        """Filtered here as well as swept on a timer, so that nothing past its
+        time is served just because the sweeper has not run yet."""
         mailbox = self._mailboxes.get(mailbox_id)
         if mailbox is None:
             return []
@@ -351,7 +358,7 @@ class MailboxStore:
         tombstones: list[Tombstone] = []
 
         for mailbox_id, mailbox in self._mailboxes.items():
-            if not is_primary(relay, mailbox_id):
+            if not is_primary(relay, mailbox_id, self._names):
                 continue
             records.extend(
                 replace(r, hint=None)
@@ -413,7 +420,7 @@ class MailboxStore:
         return [
             mailbox_id
             for mailbox_id, mailbox in self._mailboxes.items()
-            if not is_primary(self.relay, mailbox_id)
+            if not is_primary(self.relay, mailbox_id, self._names)
             and any(record.hint is None for record in mailbox.records.values())
         ]
 
