@@ -300,7 +300,7 @@ it, or a way to make it visible.
  │ linkchat-client-0, linkchat-client-1   role "client"                          │
  │   -p 8100:8000 / -p 8101:8000 · -v client-N-data:/data · CA certificate only  │
  └────────────────────────────────────────────────────────────────────────────────┘
- network linkchat-side-b: exists only during a partition test (ADR-0029)
+ network linkchat-side-b: empty except during a partition test (ADR-0029)
 ```
 
 No container is special. Any can be killed. Any start order works, because a

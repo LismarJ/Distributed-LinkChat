@@ -41,7 +41,7 @@ ones still missing.
 | Q2 | The methodology's five report section headings | — | **Answered**: [`methodology-phase-2-report-template.md`](methodology-phase-2-report-template.md); the report is drafted as [Report 4](../reports/Report4-Phase-2-Architecture-Report.md) |
 | Q3 | The deadlines, and the submission mechanism | Whether the submission is a GitHub issue again | **Answered:** the report by the end of 1 January; the first oral defence on 1 February 2027. The report may be in English. The mechanism for part 2 is still to be confirmed (part 1's was a GitHub issue) |
 | Q14 | Who is available, and how much, between 2 and 31 January (other exams?) | The January half of §4 | **Open**, team |
-| Q7 | Whether a client keeps its published port after a network move | S6's partition demo | S6, first hour |
+| Q7 | Whether a client keeps its published port after a network move | S6's partition demo | S6: yes on Linux. Not tried on Docker Desktop |
 | Q9 | Memory per relay without Ray | Relay count | S4: 28 MiB with a few messages, and 42 MiB per client |
 | Q10 | Which commit is the phase 1 submission | — | **Decided: `3887ae9`**, the last commit on `main` on 1 December (10:46 −04:00). Everything after it is from 21 December and changes only docs; today's merge re-applies the 30 November UI work, so its code is identical to `3887ae9`'s |
 
@@ -764,7 +764,7 @@ The scenario list, with the methodology's F-ids, is SDD §12.2.
    the SDD. If the port is lost, partition clients through the transport
    table instead, and say so in the report.
 2. `scripts/native/partition.sh <group…>` writes the fault file for a split, and
-   `heal.sh` empties it. With `--network` it moves the containers instead:
+   `heal.sh` writes `[]` in it. With `--network` it moves the containers instead:
    - create `linkchat-side-b` if needed;
    - connect each named container to it and disconnect it from
      `linkchat-net`;

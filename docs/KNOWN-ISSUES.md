@@ -84,7 +84,7 @@ as in K3: it calculates where every mailbox belongs.
 
 ## 3. Not tested since Ray was removed
 
-- **Docker:** a real network split between containers has not been tried (S6).
+- **Docker:** a real network split was tried on Linux only, not on Docker Desktop (S6).
 - **The browser UI:** its types and its build pass, but nobody has used it by hand.
 - **Linux:** only through CI.
 
