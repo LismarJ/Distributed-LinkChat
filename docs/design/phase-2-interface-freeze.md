@@ -22,15 +22,15 @@ agree on it. Everything else belongs to whoever writes it (section 9).
 | Operations, timeouts, limits, error codes, and the seam between A and B | [`native/contracts.py`](../../src/linkchat/native/contracts.py) | `tests/test_interface_freeze.py` |
 | Message bodies | **Section 5** | S2a's codec tests |
 | Environment, commands, status, logs | **Section 6** | S3 and S4's tests |
-| Core functions both use, not written yet | **Section 7** | S1's tests |
+| Core functions both use | **Section 7** | S1's tests |
 | The fake's partitions | **Section 8** | S5f's tests |
 
 For the first five rows the code is authoritative, and it is not repeated here. Read
 `ports.py` and `contracts.py` from top to bottom before starting: the docstrings carry
 rules that a signature cannot show.
 
-The code contains definitions only. The graded mechanisms (`target_set`, the
-anti-entropy plan, the read path) are still to be written by their owner.
+The files above contain definitions only. Of the graded mechanisms, `target_set` and the
+read path came with S1. The anti-entropy plan is S5's.
 
 ## 2. Assumptions and open questions
 
@@ -39,7 +39,7 @@ that belongs to the team.
 
 | # | Assumption or question | If it goes the other way | Owner | By |
 |---|---|---|---|---|
-| F1 | Which person is Dev A and which is Dev B? | Nothing in the interfaces | Team | 22 Dec |
+| F1 | ~~Which person is Dev A and which is Dev B?~~ **Answered:** Dev A is Jocdan, Dev B is Lianet | — | — | Closed |
 | F2 | ~~Who writes `native/peers.py`?~~ **Answered 2026-12-22: Dev B**, in S2a. The blueprint had given it to Dev A in S3 | — | — | Closed |
 | F3 | X3 (the recipient deletes junk) is not decided. X2 (signed tombstones) is withdrawn: there are no tombstones left to sign | Nothing. X3 changes no message | Team | 17 Jan |
 | F4 | Docker's DNS is not approved yet, so scripts put fixed addresses in the roster (ADR-0021) | The default roster, names only, works unchanged | Examiners | Open |
@@ -49,19 +49,23 @@ that belongs to the team.
 
 ## 3. Who writes what
 
+```mermaid
+flowchart LR
+    IN(("network")) -->|requests| SS["start_server<br/>(native/server.py)<br/>StartServer"]
+    SS -->|calls| RN["RelayNode<br/>(native/relay.py)<br/>implements RelayService"]
+
+    RR["repair, reachability<br/>use the RelayPeers port"] -->|call| CP["connect_peers<br/>(native/peers.py)<br/>ConnectPeers"]
+    INS["inspect<br/>uses RelayDirectory"] -->|calls| CD["connect_directory<br/>(native/directory.py)<br/>ConnectDirectory"]
+    CP -->|requests| OUT(("network"))
+    CD -->|requests| OUT
+
+    classDef devA fill:#dbeafe,stroke:#1d4ed8,color:#111
+    classDef devB fill:#dcfce7,stroke:#15803d,color:#111
+    class RN,RR,INS devA
+    class SS,CP,CD devB
 ```
-          Dev A: meaning                          Dev B: bytes
- ┌───────────────────────────────┐      ┌─────────────────────────────────┐
- │ RelayNode  (native/relay.py)  │◄─────│ start_server (native/server.py) │◄── network
- │   implements RelayService     │      │   StartServer                   │
- │                               │      │                                 │
- │ repair, reachability          │─────►│ connect_peers (native/peers.py) │──► network
- │   use the RelayPeers port     │      │   ConnectPeers                  │
- │                               │      │                                 │
- │ inspect                       │─────►│ connect_directory (directory.py)│──► network
- │   uses RelayDirectory         │      │   ConnectDirectory              │
- └───────────────────────────────┘      └─────────────────────────────────┘
-```
+
+Blue is Dev A, who owns the meaning. Green is Dev B, who owns the bytes.
 
 Dev A never handles a socket, a frame or msgpack. Dev B never decides what a relay
 holds, whether it is ready, or what it should repair.
@@ -89,12 +93,12 @@ them. None has a wire operation, so `peers.py` and `directory.py` raise
 the freeze test, the fake and the file that raises. This is agreed here and needs no
 new agreement.
 
-| Leftover | Goes in |
-|---|---|
-| `wait_for_mail`, `ids_digest`, `IdsDigest`; tombstones: `Tombstone`, `TOMBSTONED`, `RelayStatus.tombstones`, `TOMBSTONE_TTL_S`, the tombstone arguments of `absorb`, `handoff` and `PullResult`, and the count in `GET /api/relays`, the browser panel and the contract | S1, with Ray |
-| `History.trim_seen`, which nobody calls and rule 8 forbids | S1 |
-| `RelayPeers.pull`, `PullResult` | S3 |
-| `RelayPeers.handoff`, `Record.hint` | S5 |
+| Leftover | Goes in | State, 25 Dec |
+|---|---|---|
+| `wait_for_mail`, `ids_digest`, `IdsDigest`; tombstones: `Tombstone`, `TOMBSTONED`, `RelayStatus.tombstones`, `TOMBSTONE_TTL_S`, the tombstone arguments of `absorb`, `handoff` and `PullResult`, and the count in `GET /api/relays`, the browser panel and the contract | S1, with Ray | Removed |
+| `History.trim_seen`, which nobody calls and rule 8 forbids | S1 | Removed |
+| `RelayPeers.pull`, `PullResult` | S3 | Removed |
+| `RelayPeers.handoff`, `Record.hint` | S5 | Still there |
 
 **Working before the other side exists.**
 - Dev B tests the server in S2a against a stub `RelayService` that returns fixed
@@ -254,11 +258,25 @@ Dev A builds the process. Dev B starts it, stops it and reads what it prints.
 | `LINKCHAT_RELAYS` | Every process | The seven default names | The roster, in the format of `core/roster.py`. Set but empty is an error |
 | `LINKCHAT_NODE_NAME` | Relay; a client only if it has a fault file | **Required** for a relay | Its roster name, which is also its container's name. In a client it only selects the rules of the fault file, and is never sent |
 | `LINKCHAT_RELAY_PORT` | Relay | `7400` | The port to listen on, on every interface |
-| `LINKCHAT_CERTS_DIR` | Every process | Unset: plain TCP | S2b |
+| `LINKCHAT_CERTS_DIR` | Every process | Unset: plain TCP | S2b. **Not read yet**: setting it changes nothing |
 | `LINKCHAT_FAULTS` | Every process | Unset: no faults | The path of the fault file. The process reads it again when it changes. Format owned by Dev B |
 | `LINKCHAT_LOG_LEVEL` | Every process | `INFO` | |
-| `LINKCHAT_DATA_DIR`, `LINKCHAT_PORT` | Client | As in phase 1 | |
-| `LINKCHAT_<PARAMETER>` | The process that uses it | SDD §7.15 | **Only timings that one process uses alone**, such as `LINKCHAT_PROBE_INTERVAL_S` or `LINKCHAT_POLL_INTERVAL_S` |
+| `LINKCHAT_DATA_DIR`, `LINKCHAT_PORT` | Client | As in phase 1 | **Not read yet**: S4 wires the client |
+| `LINKCHAT_<PARAMETER>` | The process that uses it | In the table below | **Only timings that one process uses alone** |
+
+<!-- AUTO-GENERATED by /ecc:update-docs from native/__main__.py and the modules in the last column -->
+
+| Timing | Read by | Default | Meaning | Defined in |
+|---|---|---|---|---|
+| `LINKCHAT_PROBE_INTERVAL_S` | Relay | `1.0` | Seconds between two rounds of probes | `native/reachability.py` |
+| `LINKCHAT_MISSES_TO_UNREACHABLE` | Relay | `3` | Probes missed in a row that make a relay unreachable | `native/reachability.py` |
+| `LINKCHAT_HITS_TO_REACHABLE` | Relay | `2` | Answers in a row that make it reachable again | `native/reachability.py` |
+| `LINKCHAT_SYNC_DEADLINE_S` | Relay | `5.0` | The longest a starting relay waits for the others | `core/repair.py` |
+| `LINKCHAT_POLL_INTERVAL_S` | Client | `1.0` | Seconds between two rounds of reading. **Not read yet**: S4 wires the client | `core/client/receiver.py` |
+
+<!-- END AUTO-GENERATED -->
+
+A timing that is not a positive number stops the relay with exit code 2.
 
 Nothing in `core/constants.py` or `native/contracts.py` can be set from the
 environment. Two processes with different limits would refuse each other's messages.
@@ -269,6 +287,8 @@ environment. Two processes with different limits would refuse each other's messa
 python -m linkchat.native relay
 python -m linkchat.native inspect [--json] [NAME ...]
 ```
+
+`relay` exists. `inspect` comes once S4's `directory.py` is merged.
 
 | Command | Exit code |
 |---|---|
@@ -310,8 +330,7 @@ under-replicated until its three copies are confirmed between relays.
 One JSON object per line on stdout: `ts` (Unix seconds, a float), `node`, `epoch`
 (16 hex digits, relays only), `level`, `event`, then the fields below.
 
-Both developers log from their first day, and Dev A writes the formatter in S3. Until
-then the standard one prints only the event name. Write it like this from the start:
+The formatter is in `native/logs.py`. Write an event like this:
 
 ```python
 log = logging.getLogger(__name__)
@@ -331,14 +350,19 @@ log.info("ae.push", extra={"fields": {"peer": peer, "records": 12}})
 | `store.bad_id` | `envelope` |
 | `ack` | `count` |
 | `expire` | `records` |
-| `loop.failed` | `loop`, `error`, `in_a_row` |
+| `loop.failed` | `loop`, `error`, and `in_a_row`. When the relay is about to exit, `loop` is `relay` and `where` replaces `in_a_row` |
+| `faults.loaded` | `rules` |
+| `faults.invalid` | `error` |
+| `server.internal` | `op`, `error`, `where` |
+
+`ae.round`, `ae.push` (S5) and `store.bad_id` (S4) are not written yet.
 
 `envelope` is the first 8 characters of the id. **Never log a mailbox id, a user id or
 content** (ADR-0028). An event may gain fields, so scripts ignore those they do not know.
 
-## 7. Core functions both use, landing in S1
+## 7. Core functions both use
 
-Dev A writes them; Dev B calls them in S4 and S5f. Signatures only.
+Dev A wrote them in S1; Dev B calls them in S4 and S5f. Signatures only.
 
 ```python
 # core/ring.py: `names` is directory.relay_names or roster.names
@@ -365,11 +389,6 @@ MailboxStore.absorb(records) -> list[StoreOutcome]          # one per record, in
   `share_for` returns only records, and `expire` only their number.
 - `store` and `absorb` never raise for one bad record: its outcome is `INVALID`.
 - `store` applies the sender's limit and `absorb` does not (rule 3).
-- Phase 1's `absorb` returns two counts, so `MailboxStore.refused(records)` says how many
-  records it turned away. Once `absorb` returns outcomes, S1 deletes `refused` and its
-  callers read the outcomes.
-- The fake answers `fetch` in the new way today. The receiver still works in phase 1's:
-  its new loop, with the skip list, is Dev A's to write in S1.
 
 ## 8. The fake's partitions, landing in S5f
 
@@ -429,6 +448,9 @@ If a test in `test_interface_freeze.py` fails and nobody meant to change an inte
 fix the code, not the test.
 
 ## 11. What each developer does next
+
+Written on 22 December. S1 and S2a are written since then. The state of every step is in the
+[blueprint](../planning/phase-2-blueprint.md), section 4.
 
 | | First | It is done when |
 |---|---|---|

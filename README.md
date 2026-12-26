@@ -17,9 +17,10 @@ due **2027-01-01**. Phase 3 (35%) is the fault campaign, the Ray/native
 comparison and the individual oral defence. Every phase is in Python, with the
 examiners' permission ([ADR-0019](docs/decisions/0019-python-for-every-phase.md)).
 
-**Phase 2 is being built.** The Ray runtime has been removed and the native one
-is not wired yet, so there is no cluster to start on this branch. What is done
-and what is next is in
+**Phase 2 is being built.** The Ray runtime has been removed. A relay now runs on
+our own runtime (`python -m linkchat.native relay`, configured as in the
+[interface freeze](docs/design/phase-2-interface-freeze.md), section 6), but the
+client is not wired to it yet. What is done and what is next is in
 [`docs/planning/phase-2-blueprint.md`](docs/planning/phase-2-blueprint.md).
 
 To run phase 1 as submitted, use the `ray-prototype` branch or the
@@ -33,7 +34,8 @@ src/linkchat/core/         all application logic. No sockets, no Ray (ADR-0013)
                            RelayPeers, Clock, and the errors that cross it
   client/                  outbox, ordering, SQLite history, the overlay view
   crypto/                  X3DH and the Double Ratchet (ADR-0009, ADR-0015)
-src/linkchat/native/       our own runtime: wire format, transport, server
+src/linkchat/native/       our own runtime: wire format, transport, server, and
+                           the relay with its probes and logs
 src/linkchat/client_app/   FastAPI, the WebSocket, and the built browser UI
                            under static/ (committed: ADR-0017)
 frontend/                  React + TypeScript + Vite source for that UI.
@@ -51,6 +53,9 @@ uv venv --python 3.12
 uv sync --extra dev
 scripts/check.sh          # ruff, mypy, pytest
 ```
+
+All the commands, the tests and the rules for a change are in
+[`docs/CONTRIBUTING.md`](docs/CONTRIBUTING.md).
 
 For UI work, `python scripts/dev_ui.py` runs several real clients over in-process
 fake relays (`--clients alice,bob`, `--port`, `--ttl`); see its docstring.

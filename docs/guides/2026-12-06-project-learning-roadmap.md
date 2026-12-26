@@ -5,6 +5,13 @@
 
 The examiners grade three things: that the system works, that you can explain why every guarantee holds, and that you can predict what happens when something breaks. This roadmap is ordered to build those three in that order.
 
+> **Written for the phase 1 system.** `src/linkchat/ray_runtime/`, `scripts/up.sh`,
+> `scripts/scenario.sh` and the other cluster scripts exist only on the branch
+> `ray-prototype` and the tag `phase-1-submission`: switch to it to follow the stages that
+> use them. For phase 2, continue with
+> [Report 4](../reports/Report4-Phase-2-Architecture-Report.md) and the
+> [guide to the relay without Ray](2026-12-25-relay-without-ray-guide.md).
+
 ---
 
 ## Stage 0: Frame the problem (about 1 hour)

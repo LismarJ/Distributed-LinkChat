@@ -146,7 +146,6 @@ class _Chaos:
                 name,
                 self.cluster.stores[name],
                 self.cluster.peers(name),
-                clock=self.clock,
             )
             self.cluster.set_ready(name)
             self.syncing.discard(name)

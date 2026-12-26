@@ -94,18 +94,22 @@ Sections 1 to 4 describe phase 1 (due 2026-12-01). Section 5 lists what changes 
 
 ## 5. What changes in phase 2
 
-| Concern | Phase 1 | Phase 2 |
-|---|---|---|
-| Runtime | Ray | None. Plain Python processes |
-| Calls | Actor calls | asyncio TCP, length-prefixed frames, our own message types |
-| Discovery, liveness | Ray | Seed addresses, gossip, a SWIM-style failure detector |
-| Supervision | Ray | None inside the system; a dead relay is replaced by a new one |
-| Placement | Fixed ring of five names | Ring over the live membership view |
-| Replication rule | Three copies, no majority | To be redesigned for partitions |
-| Authentication between nodes | Ray token | Signed requests |
-| Observability | Ray dashboard, CLI, metrics | Our own status endpoint and overlay view |
-| Containers | Head, relay nodes, clients | Relays and clients; no head |
-| Unchanged | | Python, FastAPI, React, SQLite, the crypto libraries, msgpack, `uv`, `ruff`, `mypy`, `pytest`, and all of `linkchat.core` |
+Revised 2026-12-25, to match the accepted decisions. The first version of this table
+guessed at gossip, SWIM and signed requests; none of them was chosen.
+
+| Concern | Phase 1 | Phase 2 | Decision |
+|---|---|---|---|
+| Runtime | Ray | None. One plain Python process per container | [0031](../decisions/0031-retire-the-ray-runtime.md) |
+| Calls | Actor calls | asyncio TCP, length-prefixed msgpack, one request per connection | [0023](../decisions/0023-asyncio-tcp-wire-protocol.md) |
+| Discovery | Ray | A fixed list of relays, the same in every process | [0021](../decisions/0021-static-relay-roster.md) |
+| Liveness | Ray | Each relay probes all the others every second | [0022](../decisions/0022-all-to-all-reachability-probing.md) |
+| Supervision | Ray | None. A relay that is started again comes back empty and refills from the others | [0026](../decisions/0026-no-relay-supervisor-boot-epochs.md) |
+| Placement | Rendezvous hashing over five names | The same over seven, on the first three relays that can be reached | [0025](../decisions/0025-seven-relays-and-read-every-reachable-relay.md) |
+| Replication rule | Three copies, no majority | The same, and relays copy what is missing to one another | [0020](../decisions/0020-ap-sloppy-quorum-under-partitions.md), [0024](../decisions/0024-repair-converges-to-the-target-set.md) |
+| Authentication between nodes | None | TLS certificates | [0027](../decisions/0027-mutual-tls-between-relays.md) |
+| Observability | Ray dashboard, CLI, metrics | JSON logs, each relay's `status`, and `inspect` | [0028](../decisions/0028-structured-logs-and-inspection.md) |
+| Containers | Head, relay nodes, clients | Seven relays and the clients; no head | [0025](../decisions/0025-seven-relays-and-read-every-reachable-relay.md) |
+| Unchanged | | Python, FastAPI, React, SQLite, the crypto libraries, msgpack, `uv`, `ruff`, `mypy`, `pytest`, and the split that keeps `linkchat.core` free of Ray and sockets | [0013](../decisions/0013-ray-free-core-for-phase-2.md) |
 
 The earlier estimates for bare Python containers (40 to 70 MB of memory each) apply again in phase 2 and do not apply to Ray nodes in phase 1.
 
@@ -114,7 +118,7 @@ The earlier estimates for bare Python containers (40 to 70 MB of memory each) ap
 1. The spike list in [`../research/07-ray.md`](../research/07-ray.md) section 12.
 2. ~~Which cryptography library~~: settled, see [ADR-0015](../decisions/0015-how-the-cryptography-is-used.md).
 3. ~~Licences~~: confirmed from the installed licence files, listed in ADR-0015.
-4. Remove PyNaCl and `aiosqlite` from `pyproject.toml` if nothing comes to need them.
+4. ~~Remove PyNaCl and `aiosqlite` from `pyproject.toml`~~: removed in phase 2, step S1.
 
 ## Sources
 

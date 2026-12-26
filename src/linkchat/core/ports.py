@@ -13,7 +13,6 @@ docs/design/phase-2-interface-freeze.md says how to change one.
 them. Each goes with its last caller, and none has a wire operation. Do not write
 new code against them:
 
-- S3: `RelayPeers.pull` and `PullResult`.
 - S5: `RelayPeers.handoff` and `Record.hint`.
 
 Deliberately absent from this file: Ray handles, `ObjectRef`, Ray's exception
@@ -257,13 +256,6 @@ class RelayStatus:
     current epoch, however long ago. If fewer than three relays are reachable,
     every record counts.
     """
-
-
-@dataclass(frozen=True, slots=True)
-class PullResult:
-    """What a peer sends to a relay that is catching up. Phase 1; see `PullPage`."""
-
-    records: Sequence[Record]
 
 
 @dataclass(frozen=True, slots=True)
@@ -517,19 +509,6 @@ class RelayPeers(Protocol):
         """The named records, leaving out any `peer` no longer holds.
 
         At most `CHUNK_RECORDS` ids.
-        """
-        ...
-
-    async def pull(self, peer: RelayName, for_relay: RelayName) -> PullResult:
-        """Ask `peer` for everything it holds that `for_relay` should hold.
-
-        Used by a relay that has just started or been restarted. `peer`
-        computes the answer itself from the ring, which both sides know, so no
-        range has to be described in the call.
-
-        Safe to call on a peer that is itself syncing: it answers with what it
-        has. Since every acknowledged record is on three relays and at most two
-        can be down, at least one holder answers.
         """
         ...
 

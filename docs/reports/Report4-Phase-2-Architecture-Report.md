@@ -2,11 +2,13 @@
 
 **Architecture report, part 2** · P08, Mensajería segura descentralizada · Sistemas Distribuidos 2026, Universidad de La Habana
 **Authors:** Jocdan Lismar López Mantecón, Lianet Soto Aguirre
-**Version:** 2026-12-22
+**Version:** 2026-12-25
 
 LinkChat is one-to-one messaging for people whose devices may be switched off, with no server that keeps their conversations. This report explains how it works once Ray is removed: which processes exist, what each one is responsible for, how they cooperate, and why any two of them can fail together, or the network can split, without losing a message that was reported as sent.
 
-**Status of the implementation.** This version describes the design. The client core (cryptography, outbox, ordering, history), the relay's mailbox store and the HTTP interface already exist from part 1 and carry over with the changes noted here. The native runtime that replaces Ray is not yet implemented. Times are therefore marked as either *measured* (on the part 1 system) or *design values*.
+**Status of the implementation, 25 December 2026.** This report describes the whole design, and part of it is built. Ray is removed. The client core (cryptography, outbox, ordering, history) and the HTTP interface carry over from part 1, and the client now reads from every relay. The transport with its fault injection (3.7, 3.17) is written, and so is the relay (3.9 to 3.13, 3.15, 3.16): seven relays run as separate processes, notice when one is killed and restarted, and refill it.
+
+Not built yet: the client's connection to the native relays, repair (3.14), TLS (3.8), the relay's check that an envelope's id matches its bytes (3.11), and the scenarios on real containers (5.6). Unless a time is marked as *measured*, it is a design value.
 
 **Companion documents.** Each decision has a record with its alternatives and sources in [`../decisions/`](../decisions/), numbered 0020 to 0033 for this part. The exact messages between processes are in the [interface document](../design/phase-2-interface-freeze.md).
 
@@ -96,32 +98,31 @@ The methodology recommends Go for native services. LinkChat uses Python with the
 
 A node is one container, started by its own `docker run` command.
 
-```
-   Alice's browser                                      Bob's browser
-         │ HTTP, WebSocket                                    │
- ┌───────▼────────────────────┐             ┌─────────────────▼──────────┐
- │ CLIENT NODE (Alice)        │             │ CLIENT NODE (Bob)          │
- │ one process:               │             │ one process:               │
- │  · HTTP interface          │             │  the same program          │
- │  · encryption              │             │                            │
- │  · outbox and sender       │             │                            │
- │  · receiver                │             │                            │
- │ SQLite on a volume:        │             │ SQLite on a volume:        │
- │  keys, history, outbox     │             │  keys, history, outbox     │
- └───────┬────────────────────┘             └─────────────────┬──────────┘
-         │                                                    │
-         │   TCP: store, fetch, ack, status,                  │
-         │        publish_prekeys, get_prekeys                │
-         │                                                    │
- ┌───────▼────────────────────────────────────────────────────▼──────────┐
- │ RELAY NODES  r0  r1  r2  r3  r4  r5  r6                               │
- │ one process each, all running the same program:                       │
- │  · server             · mailbox store and bundle store (memory only)  │
- │  · prober             · repair                     · expiry sweeper   │
- │                                                                       │
- │ every relay ◄── TCP: probe, pull, digest, push, fetch_ids ──► every   │
- │                                                               relay   │
- └───────────────────────────────────────────────────────────────────────┘
+```mermaid
+flowchart TB
+    subgraph CB["Client node (Bob)"]
+        BP["One process:<br/>the same program"]
+        BD[("SQLite on a volume:<br/>keys, history, outbox")]
+        BP --- BD
+    end
+
+    subgraph CA["Client node (Alice)"]
+        AP["One process:<br/>HTTP interface, encryption,<br/>outbox, sender, receiver"]
+        AD[("SQLite on a volume:<br/>keys, history, outbox")]
+        AP --- AD
+    end
+
+    AB["Alice's browser"] <-->|"HTTP, WebSocket"| AP
+    BB["Bob's browser"] <-->|"HTTP, WebSocket"| BP
+
+    subgraph RN["Seven relay nodes, one process each, all running the same program"]
+        R0["r0: server, prober, repair,<br/>expiry sweeper.<br/>Mailboxes and key bundles,<br/>in memory only"]
+        R1["r1 to r6:<br/>the same"]
+        R0 <-->|"TCP, every pair of relays:<br/>probe, pull, digest,<br/>push, fetch_ids"| R1
+    end
+
+    AP --->|"TCP, to all seven relays:<br/>store, fetch, ack, status,<br/>publish_prekeys,<br/>get_prekeys"| RN
+    BP --->|"TCP, to all seven relays:<br/>the same operations"| RN
 ```
 
 There are three communication paths:
@@ -290,7 +291,7 @@ If a dependency does not arrive, the message is held for 30 seconds and then sho
 | Dependencies | None at run time |
 | Protocol | None. A fingerprint of the roster is included in every call between relays |
 
-**How it decides.** For a given mailbox, each relay gets a score: the hash of the mailbox id combined with the relay's name. Sorting by score gives the preference list. This is rendezvous hashing. We measured it with five relays: each was the first choice for 19.6% to 20.3% of mailboxes, against 15.8% to 24.8% with a consistent-hashing ring. The first three entries are the mailbox's *primaries*, and the first three *reachable* entries are its target set.
+**How it decides.** For a given mailbox, each relay gets a score: the hash of the mailbox id combined with the relay's name. Sorting by score gives the preference list. This is rendezvous hashing. We measured it with the five relays of part 1: each was the first choice for 19.6% to 20.3% of mailboxes, against 15.8% to 24.8% with a consistent-hashing ring. With seven relays the range is 13.8% to 14.7%, where a perfect balance is 14.3%. The first three entries are the mailbox's *primaries*, and the first three *reachable* entries are its target set.
 
 The preference list depends only on the mailbox and the names, so all processes compute the same one, on both sides of any partition. Only the target set depends on what a process can reach.
 
@@ -385,10 +386,12 @@ Relay-to-relay operations require a relay's certificate and a matching roster. W
 
 **How it decides.** A relay keeps nothing on disk, so every start is an empty start. It picks a random number that identifies this *incarnation*, and asks all six others for the mailboxes of which it is a primary. It becomes `ready` when they have all answered or failed, and after five seconds in any case.
 
-```
- start ──► syncing ──► ready
-           asks the other six for its share;
-           ends when all have answered or failed, or after 5 s
+```mermaid
+stateDiagram-v2
+    direction LR
+    [*] --> syncing : start, empty,<br/>as a new incarnation
+    syncing --> ready : the other six have all<br/>answered or failed,<br/>or 5 s have passed
+    ready --> [*] : the process dies, and<br/>its memory with it
 ```
 
 It never waits longer and never exits for lack of peers. A relay that is alone, because it started first or is cut off, must still be able to serve the users who can reach it. Whatever it could not collect arrives later through repair.
@@ -503,7 +506,7 @@ Merging is a union of sets. Two sides of a partition can hold *different* messag
 | Dependencies | Mailbox store, the clock |
 | Protocol | None |
 
-**How it decides.** The sweeper runs every second and takes expired entries from a queue sorted by expiry time, so its cost does not grow with the store. The supervisor wraps every background task (prober, repair, sweeper), logs any error and runs the task again. After ten consecutive errors it ends the process.
+**How it decides.** The sweeper runs every second and looks at every message the relay holds. That takes about 4 ms when the relay is full (50 000 messages, measured). A queue sorted by expiry time would be faster, but it would keep an entry for every message already acknowledged, and nothing would limit its size. The supervisor wraps every background task (prober, repair, sweeper), logs any error and runs the task again. After ten consecutive errors it ends the process.
 
 **Why this design.** An `asyncio` task that raises an error stops silently while the rest of the program carries on. A relay whose repair had stopped would look healthy and quietly fail its duty. Ending the process turns a hidden partial failure into an ordinary one that the other relays already handle.
 
@@ -542,6 +545,41 @@ Log events have fixed names (`probe.unreachable`, `probe.epoch_changed`, `sync.d
 
 For Bob's mailbox from Alice, which we call *m*, suppose the preference list is `r4, r1, r6, r0, r2, r5, r3`. The primaries are r4, r1 and r6.
 
+The numbers in the diagram are those of the steps below it.
+
+```mermaid
+sequenceDiagram
+    actor A as Alice
+    participant CA as Alice's client
+    participant P as r4, r1, r6<br/>(the primaries)
+    participant O as r0, r2, r5, r3
+    participant CB as Bob's client
+
+    Note over CB: stopped
+    A->>CA: 1. "hola", for Bob
+    CA->>P: 2. get_prekeys
+    CA->>O: 2. get_prekeys
+    P-->>CA: Bob's public keys
+    O-->>CA: Bob's public keys
+    Note over CA: 3. seal it and save it on disk
+    CA-->>A: pending
+    CA->>P: 4. store, to all three at once
+    Note over P: 5. check it and keep it in memory
+    P-->>CA: stored, three times
+    Note over CA: 6. three relays have it
+    CA-->>A: sent
+    Note over P: 7. compare copies regularly
+    Note over CB: 8. Bob starts his client
+    CB->>P: 8. fetch
+    CB->>O: 8. fetch
+    P-->>CB: the envelope, three times
+    O-->>CB: nothing
+    Note over CB: 9. open it, save it, show it once
+    CB->>P: 10. ack, signed by Bob
+    CB->>O: 10. ack, signed by Bob
+    Note over P: 11. the envelope is deleted
+```
+
 ### 4.1 Alice's client accepts the message
 
 **1. The request arrives.** The browser sends `POST /api/conversations/{bob}/messages`.
@@ -564,7 +602,7 @@ For Bob's mailbox from Alice, which we call *m*, suppose the preference list is 
 
 **5. Each relay checks and stores.**
 *Decision:* the size is right and the id matches the bytes, the expiry is acceptable, the message is new, and there is room.
-*State change:* the envelope is in the relay's memory and queued for expiry. The answer is `stored`.
+*State change:* the envelope is in the relay's memory, with its expiry time. The answer is `stored`.
 
 **6. Three confirmations arrive.**
 *Decision:* they come from three different relays, so the message is durable against two failures.
