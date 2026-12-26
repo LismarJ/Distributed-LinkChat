@@ -193,8 +193,6 @@ def test_a_relay_that_is_not_in_the_roster_cannot_have_peers() -> None:
 async def test_what_only_phase_1_used_is_not_here() -> None:
     peers = connect_peers(OTHER, ROSTER, resolve=nowhere)
     with pytest.raises(NotImplementedError):
-        await peers.pull(ME, OTHER)
-    with pytest.raises(NotImplementedError):
         await peers.handoff(ME, [])
 
 

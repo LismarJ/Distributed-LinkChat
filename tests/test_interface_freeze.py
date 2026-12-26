@@ -61,8 +61,7 @@ FROZEN_SIGNATURES = {
         " -> PeerReply[Sequence[StoreOutcome]]",
         "fetch_ids": "(self, peer: RelayName, mailbox_id: MailboxId,"
         " envelope_ids: Sequence[EnvelopeId]) -> PeerReply[Sequence[Record]]",
-        # Phase 1. Delete the line with the method: `pull` in S3, `handoff` in S5.
-        "pull": "(self, peer: RelayName, for_relay: RelayName) -> PullResult",
+        # Phase 1. Delete the line with the method, in S5.
         "handoff": "(self, peer: RelayName, records: Sequence[Record]) -> None",
     },
     ports.Clock: {

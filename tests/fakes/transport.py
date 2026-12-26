@@ -42,7 +42,6 @@ from linkchat.core.ports import (
     MailboxFull,
     PeerReply,
     PullPage,
-    PullResult,
     PushBatch,
     Record,
     RelayDirectory,
@@ -294,11 +293,6 @@ class _FakePeers(RelayPeers):
     @property
     def peer_names(self) -> Sequence[RelayName]:
         return tuple(name for name in DEFAULT_RELAY_NAMES if name != self._this)
-
-    async def pull(self, peer: RelayName, for_relay: RelayName) -> PullResult:
-        await self._cluster._transport(peer)
-        records = self._cluster.stores[peer].share_for(for_relay)
-        return PullResult(records=records)
 
     async def handoff(
         self,

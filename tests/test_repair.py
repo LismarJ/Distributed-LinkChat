@@ -31,9 +31,7 @@ async def test_resync_refills_a_restarted_relay_from_peers():
     cluster.restart(prim[0])  # empty, SYNCING
     assert not cluster.stores[prim[0]].has(MailboxId(R6_MAILBOX), record.envelope_id)
 
-    await resync(
-        prim[0], cluster.stores[prim[0]], cluster.peers(prim[0]), clock=cluster.clock
-    )
+    await resync(prim[0], cluster.stores[prim[0]], cluster.peers(prim[0]))
 
     assert cluster.stores[prim[0]].has(MailboxId(R6_MAILBOX), record.envelope_id)
 
@@ -48,9 +46,7 @@ async def test_resync_survives_a_down_peer():
     cluster.restart(prim[0])
     cluster.kill(prim[1])  # one holder down; prim[2] still answers
 
-    await resync(
-        prim[0], cluster.stores[prim[0]], cluster.peers(prim[0]), clock=cluster.clock
-    )
+    await resync(prim[0], cluster.stores[prim[0]], cluster.peers(prim[0]))
 
     assert cluster.stores[prim[0]].has(MailboxId(R6_MAILBOX), record.envelope_id)
 
@@ -127,9 +123,7 @@ async def test_resync_does_not_leave_a_primary_standing_in_for_itself():
     for other in primaries(mailbox, DEFAULT_RELAY_NAMES)[1:]:
         cluster.kill(other)
 
-    await resync(
-        primary, cluster.stores[primary], cluster.peers(primary), clock=cluster.clock
-    )
+    await resync(primary, cluster.stores[primary], cluster.peers(primary))
 
     held = cluster.stores[primary].fetch(mailbox)
     assert [r.envelope_id for r in held] == [record.envelope_id]
@@ -192,9 +186,7 @@ async def test_two_failures_cannot_lose_a_confirmed_message_across_repair():
 
     # prim[0] comes back and the cluster repairs: resync, then handoff rounds.
     cluster.restart(prim[0])
-    await resync(
-        prim[0], cluster.stores[prim[0]], cluster.peers(prim[0]), clock=cluster.clock
-    )
+    await resync(prim[0], cluster.stores[prim[0]], cluster.peers(prim[0]))
     cluster.set_ready(prim[0])
     # Several rounds over both relays, because these are background loops that
     # run repeatedly and in no fixed order relative to each other. Asserting
@@ -265,7 +257,5 @@ async def test_a_record_one_relay_accepted_is_accepted_by_a_slower_clock():
     cluster.stores[primary] = MailboxStore(primary, DEFAULT_RELAY_NAMES, behind)
     for other in primaries(mailbox, DEFAULT_RELAY_NAMES)[1:]:
         await cluster.directory().gateway(other).store(record)
-    outcome = await resync(
-        primary, cluster.stores[primary], cluster.peers(primary), clock=behind
-    )
-    assert outcome.complete
+    outcome = await resync(primary, cluster.stores[primary], cluster.peers(primary))
+    assert outcome.records == 1
