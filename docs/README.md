@@ -4,7 +4,7 @@ Project: **P08 · Mensajería segura descentralizada** — Sistemas Distribuidos
 
 Every conclusion, insight and decision in this project is written down here rather than left in conversation.
 
-## Current state (2026-11-28)
+## Current state (2026-12-25)
 
 The examiners have split the project into three graded phases (15% / 50% / 35%); the weights and the full requirement-by-requirement audit are in [`planning/methodology-compliance.md`](planning/methodology-compliance.md):
 
@@ -14,45 +14,31 @@ The examiners have split the project into three graded phases (15% / 50% / 35%);
 | Platform | Ray and Python; use what Ray offers, do not reimplement it | No Ray; everything ours. **Python**, with the examiners' permission ([ADR-0019](decisions/0019-python-for-every-phase.md)) | Both, compared |
 | Must survive | Any two elements failing at once (the head node is never killed) | Any two, with no exempt component, and network partitions as well | Demonstrated under a fault campaign |
 
-Phase 1 is built, reviewed and verified. `scripts/check.sh` is green (507
-passed, 20 skipped), and `scripts/scenario.sh all` passes all seven scenarios
-against real Docker containers — the two-simultaneous-failure demonstration,
-sending to an offline recipient, and a full relay wipe that both clients'
-history survives untouched. All five of the methodology's required phase 1
-artifacts exist and its exit gate is answerable from measurement rather than
-assumption. Gates G0 through G3 are answered; what remains for 1 December is
-G4 (the full demonstration script end to end) and G5 (three clean rehearsals
-and the finished written deliverable). See
-[`guides/2026-11-25-review-and-durability-fixes.md`](guides/2026-11-25-review-and-durability-fixes.md)
-for the review that found and fixed three defects in the graded mechanisms, and
-[`experiments/2026-11-26-phase-1-initial-experiments.md`](experiments/2026-11-26-phase-1-initial-experiments.md)
-for the measured numbers.
+**Phase 1 was submitted on 1 December.** Its code and its cluster scripts are only on the
+branch `ray-prototype` and the tag `phase-1-submission`, so the phase 1 documents below name
+files that you will not find on `main`.
 
-**The three things that are not code.** Ranked in
-[`planning/methodology-compliance.md`](planning/methodology-compliance.md) §9:
-the submission is a **GitHub issue** that must exist for the project to count
-as submitted; and **phase 3 is 35% of the mark**. The third, the methodology's
-"phase 2 should normally use Go", was settled on 2026-11-28: the examiners
-allowed Python for the whole project
-([ADR-0019](decisions/0019-python-for-every-phase.md)).
+**Phase 2 is being built.** Ray is removed, and seven relays run on our own runtime, but the
+client is not connected to them yet. The state of each step is in the
+[blueprint](planning/phase-2-blueprint.md), section 4. The report is due on 1 January, and
+the system is defended on 1 February 2027. The project is submitted through a GitHub issue,
+and the team confirmed on 21 December that it exists
+([methodology compliance](planning/methodology-compliance.md)).
 
-**Phase 2, from 2026-12-21.** Three documents are current:
+**Where to start reading:**
 
 1. [`reports/Report4-Phase-2-Architecture-Report.md`](reports/Report4-Phase-2-Architecture-Report.md),
    the design **and** the submission, in the methodology's five sections.
 2. [`design/phase-2-interface-freeze.md`](design/phase-2-interface-freeze.md), the contract
-   between the two developers.
+   between the two developers. Read it before writing phase 2 code.
 3. [`planning/phase-2-blueprint.md`](planning/phase-2-blueprint.md), who builds what and when.
+4. [`CONTRIBUTING.md`](CONTRIBUTING.md), how to set up, test and submit a change.
 
 ADRs 0020 to 0033 record the decisions. The last one,
 [ADR-0033](decisions/0033-simplify-the-phase-2-design.md), simplified the design on
-22 December and says what each cut costs. Report 3 is history. The report is due on
-1 January, and the system is defended on 1 February 2027.
+22 December and says what each cut costs. Report 3 is history.
 
-**Before writing phase 2 code:** read the interface freeze. The definitions it freezes are
-in `src/`; no phase 2 mechanism is written yet.
-
-**Where to start reading (phase 1):** [`planning/phase-1-work-plan.md`](planning/phase-1-work-plan.md) for what to do next, [`design/ray-architecture.md`](design/ray-architecture.md) for the phase 1 design, [`design/fault-tolerance.md`](design/fault-tolerance.md) for failures, edge cases and tradeoffs, [`planning/phase-plan.md`](planning/phase-plan.md) for how the three phases relate, and [`design/behavioral-contract.md`](design/behavioral-contract.md) for the frozen contract both implementations are measured against.
+**For phase 1:** [`design/ray-architecture.md`](design/ray-architecture.md) has the design, [`design/fault-tolerance.md`](design/fault-tolerance.md) the failures, edge cases and tradeoffs, and [`experiments/2026-11-26-phase-1-initial-experiments.md`](experiments/2026-11-26-phase-1-initial-experiments.md) the measured numbers. Two documents serve every phase: [`planning/phase-plan.md`](planning/phase-plan.md), how the three relate, and [`design/behavioral-contract.md`](design/behavioral-contract.md), the frozen contract both implementations are measured against.
 
 ## Reports
 
@@ -84,7 +70,7 @@ The notes below are the sources the reports are built from; they keep the full d
 
 | Doc | What it covers |
 |---|---|
-| [`planning/phase-1-work-plan.md`](planning/phase-1-work-plan.md) | **What to do next.** The execution plan for phase 1: definition of done, the split between the two developers, six gates starting with the Ray spike, every task with owner, dependency and done-when check, the person-day budget, how to use Claude Code, the cut list and the risks |
+| [`planning/phase-1-work-plan.md`](planning/phase-1-work-plan.md) | The execution plan for phase 1, finished: definition of done, the split between the two developers, six gates starting with the Ray spike, every task with owner, dependency and done-when check, the person-day budget, how to use Claude Code, the cut list and the risks |
 | [`planning/methodology-phase-2-report-template.md`](planning/methodology-phase-2-report-template.md) | The examiners' phase 2 report template, the seventeen required decisions and the decision-table format, verbatim |
 | [`planning/phase-2-blueprint.md`](planning/phase-2-blueprint.md) | **Phase 2, what to do next.** Twelve one-PR steps (S0 to S9, with S2 and S5 split), each with context, tasks, verification, exit criteria and rollback; the Dev A / Dev B split, the dependency graph, the budget, the cut list |
 | [`planning/phase-plan.md`](planning/phase-plan.md) | The three phases: what each requires and delivers, what phase 2 must replace, what carries over, the phase 3 outline, the milestone schedule and the scope priorities |
@@ -95,11 +81,11 @@ The notes below are the sources the reports are built from; they keep the full d
 | Doc | What it covers |
 |---|---|
 | [`design/behavioral-contract.md`](design/behavioral-contract.md) | **The frozen contract.** Every externally visible operation and outcome, the four delivery states, the seven guarantees and the seven things deliberately not promised. Names no Ray concept, so it should survive the redesign unchanged |
-| [`design/phase-2-interface-freeze.md`](design/phase-2-interface-freeze.md) | **The contract between the two phase 2 developers** (gate S0). Where each interface is defined and tested, who owns which file, thirteen rules a signature cannot show, every message field by field, environment, commands, status and logs, the functions landing in S1, the fake's partitions, what is not frozen, and how to change what is |
+| [`design/phase-2-interface-freeze.md`](design/phase-2-interface-freeze.md) | **The contract between the two phase 2 developers** (gate S0). Where each interface is defined and tested, who owns which file, thirteen rules a signature cannot show, every message field by field, environment, commands, status and logs, the core functions both developers use, the fake's partitions, what is not frozen, and how to change what is |
 | [`design/middleware-dependency-map.md`](design/middleware-dependency-map.md) | **What Ray does for us, and what we already do.** 13 requirements Ray provides and the question each poses for the native redesign, 14 that are already ours, and the five failure semantics we measured rather than assumed |
 | [`design/ray-architecture.md`](design/ray-architecture.md) | **The phase 1 design.** Five named relay actors supervised by Ray, the fixed ring, send/receive/forget, repair, the client, security claims, design patterns, code structure, the demonstration |
 | [`design/fault-tolerance.md`](design/fault-tolerance.md) | The fault model, why three copies and no majority, element-by-element and pair analysis, eighteen edge cases, what each decision gains and loses, how each claim is tested |
-| [`design/technology-stack.md`](design/technology-stack.md) | Component-by-component stack for phase 1, with licences, and what changes in phase 2 |
+| [`design/technology-stack.md`](design/technology-stack.md) | Component-by-component stack for phase 1, with licences, and what phase 2 replaced and by which decision |
 | [`design/phase-2-council-2026-12-21.md`](design/phase-2-council-2026-12-21.md) | The four-voice council on phase 2's four close decisions (membership, failure detection, supervision, fault injection), with the raw positions, the dissent, and the gaps it found |
 | [`design/architecture-options.md`](design/architecture-options.md) | The study that compared five architectures and chose option C. Its mechanism details are the starting point for phase 2 |
 
@@ -116,12 +102,13 @@ Step-by-step walkthroughs for contributors, including commit series explanations
 
 | Doc | What it covers |
 |---|---|
+| [`guides/2026-12-25-relay-without-ray-guide.md`](guides/2026-12-25-relay-without-ray-guide.md) | **Read before steps S4 and S5.** The life of a relay without Ray, how a client reads from all seven, the commits of S1 and S3 one by one, the tests that protect them, what S4 must remove before it is merged, and the known limits |
 | [`guides/2026-12-22-simplification-guide.md`](guides/2026-12-22-simplification-guide.md) | **Read before steps S1 and S2a.** What was removed from phase 2 and why, the table of seen messages and the skip list explained, the commits one by one, the tests that protect them, and a known bug that is not fixed yet |
 | [`guides/2026-12-22-interface-freeze-guide.md`](guides/2026-12-22-interface-freeze-guide.md) | **Read before writing phase 2 code.** What freezing the interfaces means, what each new file is for, the three design mistakes it found, and where each developer starts |
 | [`guides/2026-12-21-phase-2-documents-guide.md`](guides/2026-12-21-phase-2-documents-guide.md) | **Start here for phase 2.** What to read and in what order, the system in one page, the vocabulary, the twelve decisions in one line each, what happens to the phase 1 code, its five known bugs, how the work is divided, and what to decide before coding |
 | [`guides/2026-12-06-project-learning-roadmap.md`](guides/2026-12-06-project-learning-roadmap.md) | A staged path through the whole project, from the brief to the cryptography and the cluster, with a checkpoint question at each stage and the defence readiness test |
 | [`guides/2026-11-25-review-and-durability-fixes.md`](guides/2026-11-25-review-and-durability-fixes.md) | The code review that found three defects in the graded mechanisms, and the fixes |
-| [`guides/2026-11-24-demonstration-runbook.md`](guides/2026-11-24-demonstration-runbook.md) | Pre-flight checklist, the seven scenarios, what to say if a grader asks about a skip, resource targets |
+| [`guides/2026-11-24-demonstration-runbook.md`](guides/2026-11-24-demonstration-runbook.md) | **Phase 1 only.** Pre-flight checklist, the seven scenarios, what to say if a grader asks about a skip, resource targets |
 
 ## Decisions
 

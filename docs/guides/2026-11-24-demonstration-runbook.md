@@ -4,6 +4,9 @@
 **Task:** S6 in [`../planning/phase-1-work-plan.md`](../planning/phase-1-work-plan.md)
 **What it demonstrates:** the eight items of that plan's section 1, in the order they are easiest to show
 
+> **Phase 1 only.** The scripts named here were removed from the phase 2 code. To run
+> this demonstration, use the branch `ray-prototype` or the tag `phase-1-submission`.
+
 ---
 
 ## 0. Why this document is written out in full

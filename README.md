@@ -34,7 +34,8 @@ src/linkchat/core/         all application logic. No sockets, no Ray (ADR-0013)
                            RelayPeers, Clock, and the errors that cross it
   client/                  outbox, ordering, SQLite history, the overlay view
   crypto/                  X3DH and the Double Ratchet (ADR-0009, ADR-0015)
-src/linkchat/native/       our own runtime: wire format, transport, server
+src/linkchat/native/       our own runtime: wire format, transport, server, and
+                           the relay with its probes and logs
 src/linkchat/client_app/   FastAPI, the WebSocket, and the built browser UI
                            under static/ (committed: ADR-0017)
 frontend/                  React + TypeScript + Vite source for that UI.
@@ -52,6 +53,9 @@ uv venv --python 3.12
 uv sync --extra dev
 scripts/check.sh          # ruff, mypy, pytest
 ```
+
+All the commands, the tests and the rules for a change are in
+[`docs/CONTRIBUTING.md`](docs/CONTRIBUTING.md).
 
 For UI work, `python scripts/dev_ui.py` runs several real clients over in-process
 fake relays (`--clients alice,bob`, `--port`, `--ttl`); see its docstring.
