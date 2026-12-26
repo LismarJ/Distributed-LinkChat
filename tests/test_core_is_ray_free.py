@@ -59,8 +59,7 @@ def test_core_does_not_import_ray() -> None:
     assert not offenders, (
         "core and native must not import Ray (ADR-0013). Found:\n  "
         + "\n  ".join(offenders)
-        + "\nPut the Ray-facing code in linkchat.ray_runtime and reach it "
-        "through a port in linkchat/core/ports.py."
+        + "\nReach the network through a port in linkchat/core/ports.py."
     )
 
 
@@ -78,6 +77,17 @@ def test_core_does_not_import_ray_dynamically() -> None:
         "core and native must not reach Ray through importlib. Found:\n  "
         + "\n  ".join(offenders)
     )
+
+
+def test_core_opens_no_socket() -> None:
+    """Only `linkchat.native` talks to the network."""
+    pattern = re.compile(r"^\s*(import|from) socket\b|open_connection|start_server", re.M)
+    offenders = [
+        path.name
+        for path in sorted(CORE.rglob("*.py"))
+        if pattern.search(path.read_text(encoding="utf-8"))
+    ]
+    assert not offenders, f"core must not open sockets: {offenders}"
 
 
 def test_ports_declares_the_agreed_interface() -> None:

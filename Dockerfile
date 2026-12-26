@@ -42,7 +42,6 @@ RUN mkdir -p src/linkchat \
  && rm -rf src
 
 COPY src ./src
-COPY spike ./spike
 RUN pip install --no-deps .
 
 COPY docker/entrypoint.sh /usr/local/bin/linkchat

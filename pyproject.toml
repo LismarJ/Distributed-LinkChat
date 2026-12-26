@@ -4,19 +4,11 @@ version = "0.0.0"
 description = "Decentralized secure messaging (P08, Sistemas Distribuidos 2026)"
 readme = "README.md"
 requires-python = ">=3.11,<3.14"
-# Ray supports Python 3.10 to 3.13. The upper bound is therefore real, not
-# caution: Ray cannot be installed on 3.14. Note that the development machines
-# have 3.14 as their system Python, so the virtual environment must be created
-# against 3.12 explicitly: `uv venv --python 3.12`.
 
 dependencies = [
-    # Pinned exactly after the spike measures start time and image size (G1).
-    "ray[default]>=2.60,<3",
     "msgpack>=1.0",
     "fastapi>=0.115",
     "uvicorn[standard]>=0.32",
-    "aiosqlite>=0.20",
-    "pynacl>=1.5",
     "cryptography>=43",
     # X3DH and the Double Ratchet (ADR-0009), by Syndace. Licence and
     # maintenance checked by the team. Pinned exactly: cryptography is not
@@ -53,15 +45,12 @@ addopts = "-q --strict-markers"
 [tool.ruff]
 line-length = 90
 target-version = "py311"
-# spike: throwaway prototype. docs and .claude: prose with code samples that are
+# docs and .claude: prose with code samples that are
 # kept as written, not formatted as if they were our source.
-extend-exclude = ["spike", "docs", ".claude"]
+extend-exclude = ["docs", ".claude"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "UP", "B", "SIM", "RUF", "ASYNC", "TID"]
-
-[tool.ruff.lint.per-file-ignores]
-"tests/test_ray_runtime.py" = ["E402"]  # imports follow pytest.importorskip on purpose
 
 [tool.ruff.lint.flake8-tidy-imports]
 ban-relative-imports = "parents"
@@ -70,14 +59,12 @@ ban-relative-imports = "parents"
 python_version = "3.11"
 mypy_path = "src"
 files = ["src/linkchat", "tests"]
-# Strict everywhere. The core is where a type error becomes a correctness bug,
-# and the runtime layer is thin enough that strictness costs little there.
+# Strict everywhere: the core is where a type error becomes a correctness bug.
 strict = true
 warn_unreachable = true
 
 [[tool.mypy.overrides]]
-# Ray ships no type information for much of its API surface.
-module = ["ray.*", "msgpack.*", "nacl.*"]
+module = ["msgpack.*"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
@@ -87,19 +74,3 @@ module = ["tests.*"]
 disallow_untyped_defs = false
 disallow_incomplete_defs = false
 disallow_untyped_calls = false
-
-[[tool.mypy.overrides]]
-# Ray's type information is incomplete on the surface we use:
-# - `concurrency_groups=` is missing from the `ray.remote` overloads
-# - `ActorHandle` is generic, but Ray returns it unparameterised
-# - `RelayActor.options()` (added by the @ray.remote decorator) is untyped
-# - `ray.get()` returns Any, hence the gateway's no-any-return errors
-module = ["linkchat.ray_runtime.*"]
-disallow_untyped_defs = false
-disallow_incomplete_defs = false
-disable_error_code = [
-    "call-overload",
-    "attr-defined",
-    "type-arg",
-    "no-any-return",
-]
