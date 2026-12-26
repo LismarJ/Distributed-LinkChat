@@ -354,7 +354,7 @@ log.info("ae.push", extra={"fields": {"peer": peer, "records": 12}})
 | `faults.invalid` | `error` |
 | `server.internal` | `op`, `error`, `where` |
 
-`ae.round`, `ae.push` (S5) and `store.bad_id` (S4) are not written yet.
+`ae.round` and `ae.push` (S5) are not written yet.
 
 `envelope` is the first 8 characters of the id. **Never log a mailbox id, a user id or
 content** (ADR-0028). An event may gain fields, so scripts ignore those they do not know.

@@ -20,37 +20,11 @@ in some conditions. **Low:** an annoyance.
 
 | # | Problem | Severity | Who fixes it, and when |
 |---|---|---|---|
-| K1 | A relay does not check the size or the id of an envelope | High | Lianet, S4 (task 6) |
-| K2 | A relay accepts a key bundle with a false key | High | Lianet, S4 (task 6) |
 | K3 | A full relay does not refill in 5 seconds | Medium | Not assigned |
 | K5 | The relay ignores one setting and misreads two | Low | Not assigned. The first half ends with S2b |
 | K6 | A held message can appear late | Low | Not assigned |
 | K7 | `status` is slow with many mailboxes | Low | Not assigned |
 | K8 | Some tests fail on Windows | Low | Not assigned |
-
-### K1. A relay does not check the size or the id of an envelope
-
-Anyone who knows the user ids of two people can store envelopes in the mailbox between them.
-The relay should refuse what is not exactly 4 090 bytes, or whose id is not the hash of its
-bytes. It checks neither. Tested:
-
-- **Two envelopes of 900 KB block a mailbox.** The answer no longer fits in a message of 1 MB,
-  so every read of that mailbox fails with `internal`. The real messages in it cannot be read
-  from that relay until the junk expires, up to seven days later.
-- **Junk stored under the id of a real message keeps that message out.** The relay answers
-  `already_present` to the real one and never stores it. The attacker must know the id before
-  the message arrives.
-- **The limit of 50 000 messages does not limit memory,** because each one can be 900 KB.
-
-### K2. A relay accepts a key bundle with a false key
-
-A bundle holds the keys that a new contact needs to write to Bob. The relay checks that the
-identity key is Bob's, but not that Bob signed the second key. Tested on the fake relays: a
-stranger replaced Bob's bundle on all seven, and a new contact could not start a conversation.
-
-Nothing is exposed, because the contact's client sees the bad signature and refuses. Bob's
-client publishes the good bundle again every 60 seconds, but while Bob is offline the false
-one stays.
 
 ### K3. A full relay does not refill in 5 seconds
 
@@ -156,6 +130,8 @@ K2 as well. Remember it when phase 3 compares the two versions.
 | Seven important lines could break without any test failing | `9e9a31a` |
 | A relay told to stop could wait for the probe timer | `9e9a31a` |
 | K4: client logs held full user ids | `d9c00d0`: no user id is logged, and envelope ids are cut |
+| K1: a relay did not check the size or the id of an envelope | S4: `core/mailbox.py` refuses it from clients and from relays |
+| K2: a relay accepted a key bundle with a false key | S4: `core/crypto/bundle.py` checks the signature |
 | K9: the client had no connection to the relays | `179726d` |
 | K10: the Docker image still started Ray | S4: one image without Ray, with the roles `relay` and `client` |
 | K13: `python -m linkchat.native inspect` did not exist | S4: `native/inspection.py`, and `scripts/native/status.sh` |
