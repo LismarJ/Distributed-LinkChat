@@ -445,9 +445,10 @@ without touching callers. The protocol is in
    exceptions.
 2. `linkchat/native/transport.py`:
    `async def call(name, op, body, *, timeout, resolver, ssl=None) -> Any`.
-   - It resolves the name through the injected resolver (Docker DNS by
-     default, or a `name=host:port` roster entry), connects, sends one frame,
-     reads one frame and closes.
+   - It gets the relay's fixed address from its roster entry
+     (`name=host:port`) through the injected resolver, connects, sends one
+     frame, reads one frame and closes. Docker's DNS is not used unless the
+     examiners approve it (ADR-0021).
    - A timeout or a refused connection becomes `RelayUnreachable`.
    - It consults the fault table before connecting.
 3. `linkchat/native/faults.py`: per (caller, callee): drop, delay, lose some,
@@ -582,8 +583,8 @@ Ray. Containers start one by one, in any order, without Compose, under
    `client`.
 4. `scripts/native/`:
    - `env.sh`, `net-up.sh`;
-   - `up-relay.sh <i>`, with `--init` and an optional `--restart=on-failure`
-     toggle;
+   - `up-relay.sh <i>`, with `--init` and a fixed `--ip` (ADR-0021), and
+     without `--restart` unless the examiners approve it (ADR-0026);
    - `up-client.sh <i>`, `up.sh`, `down.sh`, `status.sh`;
    - `kill-nodes.sh`, `kill-process.sh`.
 5. Measure memory per relay (`docker stats`) and record it in the SDD (Q9).
