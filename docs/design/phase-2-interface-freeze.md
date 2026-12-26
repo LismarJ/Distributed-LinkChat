@@ -289,8 +289,6 @@ python -m linkchat.native relay
 python -m linkchat.native inspect [--json] [NAME ...]
 ```
 
-`relay` exists. `inspect` comes once S4's `directory.py` is merged.
-
 | Command | Exit code |
 |---|---|
 | `relay` | 0 after SIGTERM · 1 after a loop failed `MAX_LOOP_FAILURES` times · 2 for bad configuration, with one line on stderr |

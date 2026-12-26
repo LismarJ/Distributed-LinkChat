@@ -105,7 +105,6 @@ as in K3: it calculates where every mailbox belongs.
 |---|---|---|---|
 | K11 | Repair between running relays | A relay that misses a copy while it is running gets it back only if it restarts | S5 |
 | K12 | TLS | A program that says it is a relay is believed. Tested: a stranger downloaded envelopes that way. Their content is encrypted, but the mailbox ids are visible. When S5 adds `push`, a stranger will be able to store that way too | S2b, the first step to be cut if time runs out |
-| K13 | `python -m linkchat.native inspect` | The state of a relay can only be read in its logs | After S4 |
 | K14 | The client's warning when a relay has another list of relays | Report 4 §3.6 says that the client warns. No step builds it | None (question F6 of the freeze) |
 | K15 | Deleting junk that nobody can open | A mailbox full of junk accepts nothing new until the junk expires | Not decided (candidate X3) |
 
@@ -159,6 +158,7 @@ K2 as well. Remember it when phase 3 compares the two versions.
 | K4: client logs held full user ids | `d9c00d0`: no user id is logged, and envelope ids are cut |
 | K9: the client had no connection to the relays | `179726d` |
 | K10: the Docker image still started Ray | S4: one image without Ray, with the roles `relay` and `client` |
+| K13: `python -m linkchat.native inspect` did not exist | S4: `native/inspection.py`, and `scripts/native/status.sh` |
 | K16: the S4 branch used code that S1 removed | `b6297e7` |
 
 The defects found in the review of 25 November, before the submission, are in
