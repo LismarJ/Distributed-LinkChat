@@ -47,7 +47,6 @@ class RelayView:
     """`ready`, `syncing`, or `unreachable`."""
 
     records: int
-    tombstones: int
     hinted_records: int
     """How many records this relay is holding for an unreachable primary (R7)."""
 
@@ -83,10 +82,10 @@ async def overlay(
     holders: tuple[RelayName, ...] = ()
     order: dict[RelayName, int] = {}
     if mailbox is not None:
-        holders = primaries(mailbox)
-        ranked = preference_list(mailbox)
+        holders = primaries(mailbox, names)
+        ranked = preference_list(mailbox, names)
         order = {name: index for index, name in enumerate(ranked)}
-        names = [name for name in ranked if name in set(names)]
+        names = list(ranked)
 
     views = await asyncio.gather(
         *(
@@ -112,7 +111,6 @@ async def _one(
             name=name,
             state=UNREACHABLE,
             records=0,
-            tombstones=0,
             hinted_records=0,
             holds_mailbox=holds_mailbox,
             rank=rank,
@@ -124,7 +122,6 @@ async def _one(
         name=name,
         state=state,
         records=status.records,
-        tombstones=status.tombstones,
         hinted_records=status.hinted_records,
         holds_mailbox=holds_mailbox,
         rank=rank,

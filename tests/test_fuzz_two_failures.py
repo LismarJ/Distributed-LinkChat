@@ -42,10 +42,10 @@ import pytest
 
 from linkchat.core.client.client import ChatClient
 from linkchat.core.client.history import History, MessageState, StoredMessage
-from linkchat.core.constants import RELAY_NAMES
 from linkchat.core.crypto.sessions import NoBundle
 from linkchat.core.repair import handoff_round, resync
 from linkchat.core.replication import send_to_three
+from linkchat.core.roster import DEFAULT_RELAY_NAMES
 from linkchat.core.types import RelayName
 
 from .fakes.transport import FakeCluster, ManualClock
@@ -85,7 +85,7 @@ class _Chaos:
 
     def _up(self) -> list[RelayName]:
         down = self.down()
-        return [name for name in RELAY_NAMES if name not in down]
+        return [name for name in DEFAULT_RELAY_NAMES if name not in down]
 
     def _take_out(self, name: RelayName) -> None:
         """Kill or wipe one relay.
@@ -129,7 +129,7 @@ class _Chaos:
         else:
             # Transient. Not counted against MAX_DOWN: it fails one call, which
             # costs a retry, and stacking it on two real failures is the point.
-            name = self.rng.choice(RELAY_NAMES)
+            name = self.rng.choice(DEFAULT_RELAY_NAMES)
             if self.rng.random() < 0.5:
                 self.cluster.faults.drop_next[name] = self.rng.randint(1, 2)
             else:
@@ -155,7 +155,7 @@ class _Chaos:
         self.cluster.faults.drop_next.clear()
         self.cluster.faults.latency.clear()
         self.cluster.faults.duplicate.clear()
-        for name in RELAY_NAMES:
+        for name in DEFAULT_RELAY_NAMES:
             await self.heal(name)
 
     async def repair_round(self) -> None:
@@ -321,7 +321,7 @@ async def test_a_relay_wipe_costs_nothing_the_clients_already_have(tmp_path) -> 
     await alice.receiver.receive_once(bob.me)
 
     # Wipe every relay: new empty stores, no peer left holding anything.
-    for name in RELAY_NAMES:
+    for name in DEFAULT_RELAY_NAMES:
         cluster.restart(name)
         cluster.set_ready(name)
     assert all(len(store) == 0 for store in cluster.stores.values())

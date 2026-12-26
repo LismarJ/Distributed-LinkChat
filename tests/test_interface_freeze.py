@@ -42,8 +42,6 @@ FROZEN_SIGNATURES = {
         "ack": "(self, mailbox_id: MailboxId, credential: Credential,"
         " envelope_ids: Sequence[EnvelopeId]) -> None",
         # Phase 1. Delete the line with the method, in S1.
-        "wait_for_mail": "(self, mailbox_id: MailboxId, credential: Credential,"
-        " timeout_s: float, known: IdsDigest | None = None) -> bool",
         "publish_prekeys": "(self, user_id: UserId, bundle: bytes) -> None",
         "get_prekeys": "(self, user_id: UserId) -> bytes | None",
         "status": "(self) -> RelayStatus",
@@ -65,8 +63,7 @@ FROZEN_SIGNATURES = {
         " envelope_ids: Sequence[EnvelopeId]) -> PeerReply[Sequence[Record]]",
         # Phase 1. Delete the line with the method: `pull` in S3, `handoff` in S5.
         "pull": "(self, peer: RelayName, for_relay: RelayName) -> PullResult",
-        "handoff": "(self, peer: RelayName, records: Sequence[Record],"
-        " tombstones: Sequence[Tombstone]) -> None",
+        "handoff": "(self, peer: RelayName, records: Sequence[Record]) -> None",
     },
     ports.Clock: {
         "now": "(self) -> float",
@@ -107,8 +104,7 @@ FROZEN_SIGNATURES = {
 
 FROZEN_FIELDS = {
     ports.Record: "mailbox_id envelope_id envelope expires_at hint",
-    ports.Tombstone: "mailbox_id envelope_id expires_at",
-    ports.RelayStatus: "name state records tombstones mailboxes hinted_records"
+    ports.RelayStatus: "name state records mailboxes hinted_records"
     " loops_last_ok epoch roster_fingerprint reachable peer_epochs under_replicated",
     ports.PeerReply: "epoch value",
     ports.PullPage: "records bundles next_cursor",
@@ -176,18 +172,17 @@ def test_fields_are_the_agreed_ones(record: type) -> None:
 
 
 def test_the_outcomes_that_confirm_are_exactly_these_three() -> None:
-    """`sent` rests on this set. `TOMBSTONED` is phase 1's, and goes in S1."""
+    """`sent` rests on this set."""
     assert {outcome for outcome in StoreOutcome if outcome.accepted} == {
         StoreOutcome.STORED,
         StoreOutcome.ALREADY_PRESENT,
-        StoreOutcome.TOMBSTONED,
     }
 
 
 # -- values and numbers -------------------------------------------------------
 
 FROZEN_VALUES = {
-    StoreOutcome: "stored already_present tombstoned expired full invalid",
+    StoreOutcome: "stored already_present expired full invalid",
     ports.RelayState: "syncing ready",
     ErrorCode: "full bad_request syncing busy credential bundle roster_mismatch"
     " unauthenticated internal",

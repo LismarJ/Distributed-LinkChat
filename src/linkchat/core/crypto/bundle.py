@@ -132,10 +132,12 @@ async def publish_bundle(
 ) -> int:
     """Publish to every relay at once. Returns how many confirmed.
 
-    All five on purpose: relays keep bundles in memory and do not replicate
-    them, so one restarted relay is one relay that has forgotten. Publishing
+    All of them on purpose: relays keep bundles in memory, so one restarted
+    relay is one relay that has forgotten. Publishing
     everywhere means any single relay that answers is enough to read.
     """
+
+    names = tuple(directory.relay_names)  # one snapshot for both loops
 
     async def one(name: RelayName) -> bool:
         gateway = directory.gateway(name)
@@ -149,11 +151,9 @@ async def publish_bundle(
         return True
 
     # return_exceptions: an unexpected error on one relay counts as a miss,
-    # it does not cancel the publish on the other four.
-    results = await asyncio.gather(
-        *(one(name) for name in directory.relay_names), return_exceptions=True
-    )
-    for name, result in zip(directory.relay_names, results, strict=True):
+    # it does not cancel the publish on the others.
+    results = await asyncio.gather(*(one(name) for name in names), return_exceptions=True)
+    for name, result in zip(names, results, strict=True):
         if isinstance(result, BaseException):
             log.warning("publish to %s raised: %r", name, result)
     confirmed = sum(1 for result in results if result is True)

@@ -1,25 +1,19 @@
 """Sync on restart (R6) and hinted handoff (R7). Repair over the RelayPeers port.
 
-**These are graded mechanisms — write the bodies yourself (work plan section 7).**
-They are the heart of "two failures cannot lose a confirmed message", so you
-have to be able to explain them. This file is the *contract*; the behaviour is
-pinned by failing tests in `tests/test_repair.py`.
+They bring a message back to three copies after a failure, so that the next two
+failures cannot lose it either. `tests/test_repair.py` pins the behaviour.
 
-Both are Ray-free: they work through `RelayPeers` and a `MailboxStore`, so they
-run under the fake transport in tests and under the real relay actor in
-production without changing.
-
-The shapes, from `ray-architecture.md` section 6:
+Both work through `RelayPeers` and a `MailboxStore`, so they run the same over
+the fake transport of the tests and over the real network.
 
 - **R6, sync on restart.** A relay that starts empty asks every reachable peer
-  for the records and tombstones of every mailbox it is a primary of
+  for the records of every mailbox it is a primary of
   (`RelayPeers.pull`), and `absorb`s the answers. Since every acknowledged record
   is on three relays and at most two are down, at least one holder answers. The
   relay goes READY once every reachable peer has answered.
 - **R7, hinted handoff.** A stand-in holding a record for an unreachable primary
   (`record.hint == primary`) tries to deliver it (`RelayPeers.handoff`). When the
-  primary confirms, the stand-in drops its copy (`store.forget_record`) — never a
-  tombstone, because the record has moved, not been acknowledged.
+  primary confirms, the stand-in drops its copy (`store.forget_record`).
 """
 
 from __future__ import annotations
@@ -28,7 +22,7 @@ from dataclasses import replace
 from typing import NamedTuple
 
 from .mailbox import MailboxStore
-from .ports import Clock, RelayError, RelayPeers
+from .ports import Clock, RelayError, RelayPeers, StoreOutcome
 from .types import RelayName
 
 
@@ -81,11 +75,9 @@ async def resync(
     three relays, and at most two are down at once, so for any mailbox this relay
     owns at least one holder is reachable and answers the pull. `pull` asks the
     peer for exactly what `this_relay` should hold (the peer computes it from the
-    same fixed ring), and `absorb` is idempotent and tombstone-aware, so pulling
-    the same record from two surviving peers stores it once and an acknowledgement
-    that reached a peer as a tombstone suppresses the record rather than resurrecting
-    it. A peer that is itself still syncing answers with whatever it already has,
-    which only ever helps.
+    same roster), and `absorb` is idempotent, so pulling the same record from two
+    surviving peers stores it once. A peer that is itself still syncing answers
+    with whatever it already has, which only ever helps.
     """
     answered = 0
     refused = 0
@@ -97,14 +89,14 @@ async def resync(
             # each record is reachable, so skipping one loses nothing.
             continue
         records = list(result.records)
-        store.absorb(records, list(result.tombstones))
+        outcomes = store.absorb(records)
         answered += 1
         # Counting what was refused, normally because the store is full,
         # matters because the caller must not call an incomplete sync a sync:
         # a relay that goes READY short of records looks healthy, is not
         # counted as one of the two tolerated failures, and so silently voids
         # the read-correctness argument instead of visibly breaking it.
-        refused += store.refused(records)
+        refused += sum(o in (StoreOutcome.FULL, StoreOutcome.INVALID) for o in outcomes)
     return SyncOutcome(peers_answered=answered, records_refused=refused)
 
 
@@ -127,11 +119,9 @@ async def handoff_round(
     handing a record over (`replace(..., hint=None)`): the record is the primary's
     own now, so leaving the hint set would make the primary think it is standing
     in for itself and hand the record straight back. And the local copy is dropped
-    with `forget_record`, never a tombstone: the record has *moved*, not been
-    acknowledged, and a tombstone here would stop the primary from ever handing it
-    back if this relay later became a holder. The order — confirm the primary has
-    it, *then* drop ours — means a failure between the two leaves a harmless
-    duplicate, never a gap.
+    with `forget_record`: the record has *moved*, not been acknowledged. Confirm
+    the primary has it *then* drop ours, so that a failure between the two leaves
+    a harmless duplicate, never a gap.
     """
     handed = 0
     for primary in store.hinted_primaries():
@@ -152,7 +142,7 @@ async def handoff_round(
             continue
         payload = [replace(record, hint=None) for record in records]
         try:
-            await peers.handoff(primary, payload, [])
+            await peers.handoff(primary, payload)
         except RelayError:
             # Primary still unreachable, or it refused at least one record: keep
             # our copies and serve them; the next round tries again.

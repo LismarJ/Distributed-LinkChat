@@ -109,10 +109,6 @@ function RelayCard({ relay }: { relay: RelayStatus }) {
           <dt>Held</dt>
           <dd>{relay.records}</dd>
         </div>
-        <div title="Acknowledged messages it remembers, so a late copy is not stored again">
-          <dt>Acked</dt>
-          <dd>{relay.tombstones}</dd>
-        </div>
         <div title="Messages it keeps for a primary that was down when they were written">
           <dt>Standing in</dt>
           <dd>{relay.hinted_records}</dd>

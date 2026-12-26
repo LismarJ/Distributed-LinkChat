@@ -44,40 +44,25 @@ from linkchat.core.client.client import DEFAULT_TTL_S, ChatClient  # noqa: E402
 from linkchat.core.client.history import History  # noqa: E402
 from linkchat.core.client.ordering import DEFAULT_HOLD_TIMEOUT_S  # noqa: E402
 from linkchat.core.clock import SystemClock  # noqa: E402
-from linkchat.core.constants import RELAY_NAMES  # noqa: E402
 from linkchat.core.ports import Record  # noqa: E402
 from linkchat.core.replication import SendResult, send_to_three  # noqa: E402
 from linkchat.core.ring import primaries  # noqa: E402
+from linkchat.core.roster import DEFAULT_RELAY_NAMES  # noqa: E402
 from linkchat.core.types import RelayName  # noqa: E402
 from tests.fakes.transport import FakeCluster  # noqa: E402
-
-POLL_S = 0.3
-"""How often a parked receive loop looks at its mailbox again."""
 
 DEFAULT_PORT = 8000
 
 HELP = f"""commands:
-  down [N ...]   take relays down (all, or relay-N); with three or more
+  down [N ...]   take relays down (all, or relay number N); with five or more
                  down, sends stay pending; with fewer, stand-ins cover
-  up [N ...]     bring relays back up (all, or relay-N)
+  up [N ...]     bring relays back up (all, or relay number N)
   off NAME       turn a client off: it neither sends nor receives
   on NAME        turn it back on: it catches up with what the relays hold
   lose NAME      NAME's next message is confirmed but never stored (a gap)
   status         relays, clients and their UserIds
   help           this text
-relays: {", ".join(n.removeprefix("relay-") for n in RELAY_NAMES)}"""
-
-
-class PollingClock(SystemClock):
-    """Real time, but no sleep lasts more than `POLL_S`.
-
-    The fake relays do not park a long poll: `wait_for_mail` sleeps the whole
-    timeout and then looks. With this clock it looks every `POLL_S` instead, so
-    a message shows up at once rather than at the end of the timeout.
-    """
-
-    async def sleep(self, seconds: float) -> None:
-        await asyncio.sleep(min(seconds, POLL_S))
+relays: {", ".join(n.removeprefix("linkchat-relay-") for n in DEFAULT_RELAY_NAMES)}"""
 
 
 SendFn = Callable[[Record], Awaitable[SendResult]]
@@ -87,7 +72,7 @@ class DevCluster:
     """The fake relays, plus the faults the console can switch on."""
 
     def __init__(self) -> None:
-        self.cluster = FakeCluster(clock=PollingClock())
+        self.cluster = FakeCluster(clock=SystemClock())
         self.lose_next: set[str] = set()
 
     def sender(self, name: str) -> SendFn:
@@ -99,7 +84,9 @@ class DevCluster:
             if name in self.lose_next:
                 self.lose_next.discard(name)
                 say(f"lost {name}'s message {record.envelope_id[:8]}")
-                return SendResult(confirmed_relays=primaries(record.mailbox_id))
+                return SendResult(
+                    confirmed_relays=primaries(record.mailbox_id, DEFAULT_RELAY_NAMES)
+                )
             return await send_to_three(record, directory, clock=clock)
 
         return send
@@ -115,9 +102,12 @@ def say(text: str) -> None:
 def relay_names(args: list[str]) -> list[RelayName] | None:
     """`[]` means all relays; None means an argument named no relay."""
     if not args:
-        return list(RELAY_NAMES)
-    wanted = [RelayName(a if a.startswith("relay-") else f"relay-{a}") for a in args]
-    return wanted if all(n in RELAY_NAMES for n in wanted) else None
+        return list(DEFAULT_RELAY_NAMES)
+    wanted = [
+        RelayName(a if a.startswith("linkchat-relay-") else f"linkchat-relay-{a}")
+        for a in args
+    ]
+    return wanted if all(n in DEFAULT_RELAY_NAMES for n in wanted) else None
 
 
 class Console:
@@ -222,8 +212,8 @@ class Console:
     def status_relays(self) -> None:
         down = self.dev.down()
         marks = [
-            f"{n.removeprefix('relay-')}:{'DOWN' if n in down else 'up'}"
-            for n in RELAY_NAMES
+            f"{n.removeprefix('linkchat-relay-')}:{'DOWN' if n in down else 'up'}"
+            for n in DEFAULT_RELAY_NAMES
         ]
         say("relays " + "  ".join(marks))
 

@@ -319,7 +319,6 @@ def _decode_fetch_ids(value: object) -> FetchIds:
 
 
 def _encode_status(status: RelayStatus) -> object:
-    # `tombstones` stays behind: a relay of this runtime has none.
     return {
         "name": status.name,
         "state": status.state.value,
@@ -345,7 +344,6 @@ def _decode_status(value: object) -> RelayStatus:
         name=checks.get(fields, "name", checks.relay_name),
         state=checks.get(fields, "state", checks.state),
         records=count("records"),
-        tombstones=0,
         mailboxes=count("mailboxes"),
         hinted_records=count("hinted_records"),
         loops_last_ok=checks.map_of(

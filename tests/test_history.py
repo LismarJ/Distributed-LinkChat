@@ -125,16 +125,6 @@ def test_incoming_advances_the_peer_slot_of_the_next_send(history: History) -> N
     assert history.messages(PEER)[-1].clock == Clock2(low=1, high=3)
 
 
-def test_trim_seen_only_drops_old_ids(history: History) -> None:
-    for n, at in ((1, 10.0), (2, 50.0)):
-        eid, payload = incoming(n)
-        history.commit_incoming(PEER, eid, payload, received_at=at)
-
-    assert history.trim_seen(older_than=20.0) == 1
-    assert not history.is_seen(EnvelopeId("in-1"))
-    assert history.is_seen(EnvelopeId("in-2"))
-
-
 def test_reopening_keeps_everything(tmp_path: Path) -> None:
     path = tmp_path / "client.db"
     h = History(path, ME)

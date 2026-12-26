@@ -60,7 +60,6 @@ STATUS = RelayStatus(
     name=RELAY,
     state=RelayState.SYNCING,
     records=3,
-    tombstones=0,
     mailboxes=2,
     hinted_records=1,
     loops_last_ok={"probe": 12.5},

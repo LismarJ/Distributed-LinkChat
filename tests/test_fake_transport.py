@@ -9,7 +9,6 @@ from __future__ import annotations
 import pytest
 
 from linkchat.core.constants import CHUNK_RECORDS, MAX_LISTED_IDS
-from linkchat.core.digests import ids_digest
 from linkchat.core.ports import (
     BadRequest,
     CredentialRejected,
@@ -20,6 +19,7 @@ from linkchat.core.ports import (
     StoreOutcome,
 )
 from linkchat.core.ring import primaries
+from linkchat.core.roster import DEFAULT_RELAY_NAMES
 from linkchat.core.types import Credential, EnvelopeId, MailboxId
 
 from .conftest import ack_credential, inbox, make_reader, make_record
@@ -29,7 +29,7 @@ CRED = Credential(b"cred")
 
 
 def _primary(mailbox: str):
-    return primaries(MailboxId(mailbox))[0]
+    return primaries(MailboxId(mailbox), DEFAULT_RELAY_NAMES)[0]
 
 
 async def test_store_fetch_ack_roundtrip():
@@ -121,7 +121,7 @@ async def test_duplicate_fault_is_idempotent():
 async def test_pull_and_handoff_between_peers():
     cluster = FakeCluster()
     mailbox = "mb-peer"
-    prim = primaries(MailboxId(mailbox))
+    prim = primaries(MailboxId(mailbox), DEFAULT_RELAY_NAMES)
     holder, other = prim[0], prim[1]
 
     record = make_record(mailbox=mailbox, body=b"shared")
@@ -132,7 +132,7 @@ async def test_pull_and_handoff_between_peers():
     assert record.envelope_id in {r.envelope_id for r in pulled.records}
 
     # Hand it to `other` and it holds it.
-    await cluster.peers(holder).handoff(other, [record], [])
+    await cluster.peers(holder).handoff(other, [record])
     assert cluster.stores[other].has(MailboxId(mailbox), record.envelope_id)
 
 
@@ -191,24 +191,6 @@ async def test_a_skip_list_over_the_limit_is_a_bad_request():
         await gateway.fetch(MailboxId("mb-long"), CRED, too_many)
 
 
-async def test_a_wait_parks_while_the_relay_holds_only_what_is_known():
-    """Phase 1 returned at once, so one unreadable envelope made a client spin."""
-    cluster = FakeCluster()
-    mailbox = "mb-known"
-    gateway = cluster.directory().gateway(_primary(mailbox))
-    record = make_record(mailbox=mailbox)
-    await gateway.store(record)
-    known = ids_digest([record.envelope_id])
-
-    assert await gateway.wait_for_mail(MailboxId(mailbox), CRED, 25.0) is True
-    before = cluster.clock.now()
-    assert await gateway.wait_for_mail(MailboxId(mailbox), CRED, 25.0, known) is False
-    assert cluster.clock.now() == before + 25.0
-
-    await gateway.store(make_record(mailbox=mailbox, body=b"new"))
-    assert await gateway.wait_for_mail(MailboxId(mailbox), CRED, 25.0, known) is True
-
-
 async def test_a_restarted_relay_has_a_new_epoch():
     cluster = FakeCluster()
     name = _primary("mb-epoch")
@@ -220,7 +202,10 @@ async def test_a_restarted_relay_has_a_new_epoch():
 
 async def test_a_probe_reports_the_epoch_of_a_live_peer_only():
     cluster = FakeCluster()
-    here, there = _primary("mb-probe"), primaries(MailboxId("mb-probe"))[1]
+    here, there = (
+        _primary("mb-probe"),
+        primaries(MailboxId("mb-probe"), DEFAULT_RELAY_NAMES)[1],
+    )
     peers = cluster.peers(here)
     before = await peers.probe(there)
     cluster.restart(there)
@@ -233,7 +218,7 @@ async def test_a_probe_reports_the_epoch_of_a_live_peer_only():
 async def test_pull_page_returns_the_whole_share_over_several_pages():
     cluster = FakeCluster()
     mailbox = "mb-pages"
-    asker, holder = primaries(MailboxId(mailbox))[:2]
+    asker, holder = primaries(MailboxId(mailbox), DEFAULT_RELAY_NAMES)[:2]
     count = 2 * CHUNK_RECORDS + 1
     sent = [make_record(mailbox=mailbox, body=str(n).encode()) for n in range(count)]
     for record in sent:

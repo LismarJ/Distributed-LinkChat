@@ -14,9 +14,9 @@ from fastapi.testclient import TestClient
 
 from linkchat.client_app.api import create_app
 from linkchat.core.client.client import ChatClient
-from linkchat.core.constants import RELAY_COUNT, RELAY_NAMES
 from linkchat.core.envelope import MAX_PLAINTEXT
 from linkchat.core.ring import primaries
+from linkchat.core.roster import DEFAULT_RELAY_NAMES
 
 from .test_client import Relays, make_client, two_friends
 
@@ -143,7 +143,7 @@ async def test_relays_not_answering_is_a_503_not_a_409(tmp_path) -> None:
     bob = make_client(tmp_path / "bob.db", relays)
     alice.add_contact(bob.me)
     await bob.publish()
-    relays.cluster.kill(*RELAY_NAMES)
+    relays.cluster.kill(*DEFAULT_RELAY_NAMES)
 
     async with api(alice) as http:
         response = await http.post(
@@ -222,16 +222,16 @@ async def test_relays_endpoint_marks_the_three_primaries(friends) -> None:
 
     assert response.status_code == 200
     relays = response.json()
-    assert len(relays) == RELAY_COUNT
-    assert [r["rank"] for r in relays] == list(range(RELAY_COUNT))
-    assert [r["holds_mailbox"] for r in relays] == [True, True, True, False, False]
+    assert len(relays) == len(DEFAULT_RELAY_NAMES)
+    assert [r["rank"] for r in relays] == list(range(len(DEFAULT_RELAY_NAMES)))
+    assert [r["holds_mailbox"] for r in relays] == [True] * 3 + [False] * 4
     assert all(r["state"] == "ready" for r in relays)
 
 
 async def test_relays_endpoint_shows_a_killed_relay_as_unreachable(friends) -> None:
     alice, bob = friends
     mailbox = alice.history.send_mailbox(bob.me)
-    victim = primaries(mailbox)[0]
+    victim = primaries(mailbox, DEFAULT_RELAY_NAMES)[0]
     alice._directory._cluster.kill(victim)  # the fake cluster behind the directory
 
     async with api(alice) as http:
@@ -240,7 +240,7 @@ async def test_relays_endpoint_shows_a_killed_relay_as_unreachable(friends) -> N
     by_name = {r["name"]: r for r in relays}
     assert by_name[victim]["state"] == "unreachable"
     assert by_name[victim]["holds_mailbox"]  # still a primary, just absent
-    assert sum(r["state"] == "ready" for r in relays) == RELAY_COUNT - 1
+    assert sum(r["state"] == "ready" for r in relays) == len(DEFAULT_RELAY_NAMES) - 1
 
 
 async def test_relays_endpoint_without_a_peer_marks_nothing(friends) -> None:
@@ -248,7 +248,7 @@ async def test_relays_endpoint_without_a_peer_marks_nothing(friends) -> None:
     async with api(alice) as http:
         relays = (await http.get("/api/relays")).json()
 
-    assert len(relays) == RELAY_COUNT
+    assert len(relays) == len(DEFAULT_RELAY_NAMES)
     assert not any(r["holds_mailbox"] for r in relays)
 
 

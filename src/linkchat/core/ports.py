@@ -1,9 +1,8 @@
 """The ports: the only way `linkchat.core` reaches anything outside itself.
 
-Nothing in `linkchat.core` may import Ray. Phase 1 implements these ports with
-Ray actor calls in `linkchat.ray_runtime`; phase 2 replaces that implementation
-and leaves this file alone (ADR-0013). A fault-injecting fake implements them
-for tests.
+Nothing in `linkchat.core` may import Ray or open a socket (ADR-0013).
+`linkchat.native` implements these ports, and a fault-injecting fake implements
+them for tests.
 
 **Frozen 2026-11-12, gate G0; amended for phase 2 at blueprint step S0.** Both
 work tracks are written against these signatures, so changing one blocks the
@@ -14,8 +13,6 @@ docs/design/phase-2-interface-freeze.md says how to change one.
 them. Each goes with its last caller, and none has a wire operation. Do not write
 new code against them:
 
-- S1, with Ray: `wait_for_mail`, `Tombstone` and everything named after it,
-  `StoreOutcome.TOMBSTONED`, `RelayStatus.tombstones`.
 - S3: `RelayPeers.pull` and `PullResult`.
 - S5: `RelayPeers.handoff` and `Record.hint`.
 
@@ -35,7 +32,6 @@ from .types import (
     Credential,
     EnvelopeId,
     Epoch,
-    IdsDigest,
     MailboxDigest,
     MailboxId,
     RelayName,
@@ -173,23 +169,6 @@ class Record:
     """
 
 
-@dataclass(frozen=True, slots=True)
-class Tombstone:
-    """A record that was acknowledged, remembered so it cannot come back. Phase 1.
-
-    Phase 2 has none. A copy that comes back is offered again, the client finds its
-    id in the table of seen messages, and acknowledges it again (ADR-0033).
-
-    Needed because a copy can still arrive from a stand-in or a peer after the
-    recipient acknowledged. Without the tombstone the relay would accept it and
-    offer it again. Tombstones expire when the record itself would have.
-    """
-
-    mailbox_id: MailboxId
-    envelope_id: EnvelopeId
-    expires_at: float
-
-
 class StoreOutcome(Enum):
     """What happened to one record offered to a relay. The values go on the wire."""
 
@@ -197,9 +176,6 @@ class StoreOutcome(Enum):
 
     ALREADY_PRESENT = "already_present"
     """A record with this id is here. This is how a retry succeeds."""
-
-    TOMBSTONED = "tombstoned"
-    """Phase 1. Already acknowledged, so not stored: it must not come back."""
 
     EXPIRED = "expired"
     """Its `expires_at` has passed, so not stored."""
@@ -218,13 +194,10 @@ class StoreOutcome(Enum):
     def accepted(self) -> bool:
         """Whether this counts as one of the three confirmations.
 
-        `EXPIRED` does not: nothing is held and nobody has read it. `TOMBSTONED`
-        does (phase 1): the recipient already has the message.
-        """
+        `EXPIRED` does not: nothing is held and nobody has read it."""
         return self in (
             StoreOutcome.STORED,
             StoreOutcome.ALREADY_PRESENT,
-            StoreOutcome.TOMBSTONED,
         )
 
 
@@ -249,9 +222,6 @@ class RelayStatus:
     name: RelayName
     state: RelayState
     records: int
-    tombstones: int
-    """Phase 1."""
-
     mailboxes: int
     hinted_records: int
     """How many records it holds for mailboxes it is not a primary of."""
@@ -294,7 +264,6 @@ class PullResult:
     """What a peer sends to a relay that is catching up. Phase 1; see `PullPage`."""
 
     records: Sequence[Record]
-    tombstones: Sequence[Tombstone]
 
 
 @dataclass(frozen=True, slots=True)
@@ -434,26 +403,6 @@ class RelayGateway(Protocol):
         """
         ...
 
-    async def wait_for_mail(
-        self,
-        mailbox_id: MailboxId,
-        credential: Credential,
-        timeout_s: float,
-        known: IdsDigest | None = None,
-    ) -> bool:
-        """Block until this relay holds something the caller does not expect. Phase 1.
-
-        `known` is `digests.ids_digest` of the records the caller expects *this*
-        relay to hold: those it returned, minus those just acknowledged. If its
-        unexpired records differ, the relay returns True at once. Otherwise it
-        parks until a record arrives, or returns False after `timeout_s`. None means
-        "expect nothing", so any record returns True.
-
-        A lost acknowledgement also makes the sets differ, so it is repeated at
-        once instead of at the next message.
-        """
-        ...
-
     async def publish_prekeys(self, user_id: UserId, bundle: bytes) -> None:
         """Store this user's signed prekey bundle.
 
@@ -588,9 +537,8 @@ class RelayPeers(Protocol):
         self,
         peer: RelayName,
         records: Sequence[Record],
-        tombstones: Sequence[Tombstone],
     ) -> None:
-        """Give `peer` records it should hold, and tombstones it may have missed.
+        """Give `peer` records it should hold and may have missed.
 
         Used by a stand-in returning records to a primary that is back, and by
         a primary pushing to a relay that joined its set. The sender deletes its

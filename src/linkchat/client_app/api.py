@@ -78,7 +78,6 @@ class RelayStatusView(BaseModel):
     """`ready`, `syncing`, or `unreachable`."""
 
     records: int
-    tombstones: int
     hinted_records: int
     holds_mailbox: bool
     """One of the three primaries of this conversation's send mailbox."""
@@ -187,7 +186,6 @@ def create_app(
                 name=view.name,
                 state=view.state,
                 records=view.records,
-                tombstones=view.tombstones,
                 hinted_records=view.hinted_records,
                 holds_mailbox=view.holds_mailbox,
                 rank=view.rank,
