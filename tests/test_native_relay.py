@@ -17,9 +17,15 @@ from dataclasses import replace
 import pytest
 
 from linkchat.core.constants import CHUNK_RECORDS
+from linkchat.core.crypto.bundle import encode_bundle
+from linkchat.core.crypto.identity import user_id_of
+from linkchat.core.crypto.suite import new_x3dh_state
+from linkchat.core.mailbox import DEFAULT_MAX_RECORDS_PER_MAILBOX
 from linkchat.core.ports import (
     BadRequest,
     BundleRejected,
+    CredentialRejected,
+    MailboxFull,
     Record,
     RelayState,
     RelaySyncing,
@@ -28,7 +34,7 @@ from linkchat.core.ports import (
 )
 from linkchat.core.ring import primaries
 from linkchat.core.roster import DEFAULT_RELAY_NAMES, Address, Roster
-from linkchat.core.types import MailboxId, RelayName, UserId
+from linkchat.core.types import Credential, MailboxId, RelayName, UserId
 from linkchat.native.__main__ import _serve, main
 from linkchat.native.logs import JsonLines
 from linkchat.native.peers import connect_peers
@@ -151,6 +157,31 @@ async def test_a_record_that_is_not_one_is_refused() -> None:
         await alone().store(replace(later(), expires_at=float("inf")))
 
 
+async def test_a_full_mailbox_is_refused_not_dropped_in_silence() -> None:
+    node = alone()
+    for n in range(DEFAULT_MAX_RECORDS_PER_MAILBOX):
+        await node.store(later(f"m{n}".encode()))
+    with pytest.raises(MailboxFull):
+        await node.store(later(b"one more"))
+
+
+async def test_an_ack_that_is_not_the_owners_deletes_nothing() -> None:
+    node = alone()
+    record = later()
+    await node.store(record)
+    with pytest.raises(CredentialRejected):
+        await node.ack(MAILBOX, Credential(b"junk"), [record.envelope_id])
+    assert (await node.status()).records == 1
+
+
+async def test_the_sweep_drops_a_record_nobody_acknowledged() -> None:
+    node = alone()
+    await node.store(replace(later(), expires_at=time.time() + 0.05))
+    await asyncio.sleep(0.1)
+    await node._sweep()
+    assert (await node.status()).records == 0
+
+
 async def test_a_bundle_that_is_not_the_users_is_refused() -> None:
     with pytest.raises(BundleRejected):
         await alone().publish_prekeys(UserId("c" * 64), b"junk")
@@ -213,6 +244,19 @@ async def test_a_probe_round_that_fails_still_lasts_its_period(
     assert time.monotonic() - started >= 0.03  # the period is 0.05
 
 
+async def test_stopping_does_not_wait_for_the_probe_period(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("linkchat.native.relay.probe", lambda *_: asyncio.sleep(60))
+    node = alone()
+    node._probe_interval_s = 60
+    probing = asyncio.create_task(node._probe_round())
+    await asyncio.sleep(0.01)
+    probing.cancel()
+    done, _ = await asyncio.wait({probing}, timeout=1)
+    assert done
+
+
 async def test_a_relay_whose_work_fails_exits_1_and_says_where(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -265,16 +309,24 @@ async def test_a_restarted_relay_is_refilled_by_the_one_holder_left(
     for name in DEFAULT_RELAY_NAMES:
         await cluster.start(name)
     first, second, third = primaries(MAILBOX, DEFAULT_RELAY_NAMES)
-    record = later()
+    records = [later(f"m{n}".encode()) for n in range(CHUNK_RECORDS * 2 + 1)]
     for name in (first, second, third):
-        await cluster.nodes[name].store(record)
+        for record in records:
+            await cluster.nodes[name].store(record)
+    bob = new_x3dh_state().bundle
+    bob_id, nobody = user_id_of(bob.identity_key), UserId("c" * 64)
+    await cluster.nodes[third].publish_prekeys(bob_id, encode_bundle(bob))
+    cluster.nodes[third]._prekeys[nobody] = b"junk"  # a peer that lies
 
     await cluster.stop(first)
     await cluster.stop(second)
     restarted = await cluster.start(first)
     await ready(restarted)
 
-    assert await restarted.fetch(MAILBOX, []) == [record]
+    assert (await restarted.status()).records == len(records)
+    assert all(record in records for record in await restarted.fetch(MAILBOX, []))
+    assert await restarted.get_prekeys(bob_id) == encode_bundle(bob)
+    assert await restarted.get_prekeys(nobody) is None
 
 
 async def test_a_relay_started_alone_becomes_ready_and_stays_up(

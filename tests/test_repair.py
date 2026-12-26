@@ -6,6 +6,10 @@ same store a relay process wraps.
 
 from __future__ import annotations
 
+import asyncio
+import time
+
+from linkchat.core.clock import SystemClock
 from linkchat.core.constants import CLOCK_GRACE_S, MESSAGE_TTL_S
 from linkchat.core.mailbox import MailboxStore
 from linkchat.core.repair import handoff_round, resync
@@ -49,6 +53,20 @@ async def test_resync_survives_a_down_peer():
     await resync(prim[0], cluster.stores[prim[0]], cluster.peers(prim[0]))
 
     assert cluster.stores[prim[0]].has(MailboxId(R6_MAILBOX), record.envelope_id)
+
+
+async def test_resync_gives_up_on_a_peer_that_hangs_and_keeps_the_rest():
+    cluster = FakeCluster(SystemClock())
+    mailbox = MailboxId(R6_MAILBOX)
+    first, hung, holder = primaries(mailbox, DEFAULT_RELAY_NAMES)
+    record = make_record(mailbox=mailbox, expires_at=time.time() + 600)
+    cluster.stores[holder].absorb([record])
+    cluster.faults.latency[hung] = 60
+
+    async with asyncio.timeout(2):
+        await resync(first, cluster.stores[first], cluster.peers(first), deadline_s=0.05)
+
+    assert cluster.stores[first].has(mailbox, record.envelope_id)
 
 
 # -- R7: hinted handoff -----------------------------------------------------

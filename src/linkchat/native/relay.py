@@ -137,11 +137,14 @@ class RelayNode:
 
     async def _probe_round(self) -> None:
         # The period runs from start to start, so a silent peer does not stretch it.
-        period = asyncio.create_task(self._clock.sleep(self._probe_interval_s))
-        try:
-            await probe(self._peers, self.view)
-        finally:
-            await period
+        # Nor does a probe that fails shorten it, and stopping waits for neither.
+        probed, _ = await asyncio.gather(
+            probe(self._peers, self.view),
+            self._clock.sleep(self._probe_interval_s),
+            return_exceptions=True,
+        )
+        if isinstance(probed, BaseException):
+            raise probed
 
     async def _sweep(self) -> None:
         if removed := self._store.expire():
