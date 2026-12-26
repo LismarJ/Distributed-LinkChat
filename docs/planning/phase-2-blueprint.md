@@ -773,6 +773,10 @@ The scenario list, with the methodology's F-ids, is SDD §12.2.
    Every scenario records **which pairs could talk**, from `reachable` in each
    relay's status, and whether the split was real or came from the file.
 4. `scripts/native/scenario.sh <name|all>`: every scenario in SDD §12.2.
+   - It starts a system of its own (`LINKCHAT_PREFIX`), so that it never touches
+     anyone's conversations. The scenarios are in `scenarios.py`; the system they
+     use and the checks are in `testbed.py`.
+   - The relays it kills are the ones that keep the messages under test.
    - Include `restart-fast`, `two-down-then-split`, and `unauthorized` (once
      S2b exists; otherwise it moves to the fake transport).
    - Include **`churn-same-names` (F18)**: while one client sends

@@ -37,6 +37,7 @@ On Windows, run the `.sh` scripts from Git Bash.
 | `scripts/native/partition.sh 0 1 linkchat-client-1` | Splits the network: those nodes on one side, the others on the other. `--network` does it with Docker networks |
 | `scripts/native/heal.sh` | Ends every partition and injected fault |
 | `scripts/native/kill-nodes.sh 1 3` | Kills containers at the same time. `kill-process.sh` kills only the programs in them |
+| `scripts/native/scenario.sh two-nodes` | Breaks a system of its own and checks that nothing was lost. `all` runs every scenario, and no name lists them. Each run leaves its log in `docs/experiments/runs/` |
 | `scripts/native/down.sh` | Removes those containers. The clients keep their data |
 | `npm run dev` (in `frontend/`) | The UI with live reload. It needs a client to talk to, such as `dev_ui.py` |
 | `npm run typecheck` (in `frontend/`) | Checks the types of the UI |
