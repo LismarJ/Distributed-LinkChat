@@ -2,15 +2,23 @@
 
 from __future__ import annotations
 
+import itertools
 import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
 
-from linkchat.core.roster import DEFAULT_RELAY_PORT, Address, Roster
+from linkchat.core.roster import (
+    DEFAULT_RELAY_NAMES,
+    DEFAULT_RELAY_PORT,
+    Address,
+    Roster,
+)
+from linkchat.native.faults import FaultTable
 
-ENV = Path(__file__).resolve().parent.parent / "scripts" / "native" / "env.sh"
+SCRIPTS = Path(__file__).resolve().parent.parent / "scripts" / "native"
+ENV = SCRIPTS / "env.sh"
 
 pytestmark = pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
 
@@ -45,3 +53,56 @@ def test_every_relay_has_its_own_address_on_each_network() -> None:
 def test_the_addresses_can_be_moved_out_of_the_way() -> None:
     entries = Roster.parse(run("roster", LINKCHAT_SUBNET_PREFIX="10.99")).entries
     assert entries[0].addresses[0].host == "10.99.1.10"
+
+
+# -- partition.sh, with the fault file ------------------------------------------
+
+CLIENTS = ("linkchat-client-0", "linkchat-client-1")
+
+
+def partition(folder: Path, *nodes: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["bash", str(SCRIPTS / "partition.sh"), *nodes],
+        env={"PATH": "/usr/bin:/bin", "LINKCHAT_FAULTS_DIR": str(folder)},
+        capture_output=True,
+        text=True,
+    )
+
+
+@pytest.mark.parametrize(
+    "arguments, side",
+    [
+        (["0", "1", CLIENTS[1]], {*DEFAULT_RELAY_NAMES[:2], CLIENTS[1]}),
+        ([DEFAULT_RELAY_NAMES[3]], {DEFAULT_RELAY_NAMES[3]}),
+        ([CLIENTS[0]], {CLIENTS[0]}),
+        ([str(n) for n in range(7)], set(DEFAULT_RELAY_NAMES)),
+    ],
+)
+def test_partition_cuts_every_call_between_the_sides_and_no_other(
+    tmp_path: Path, arguments: list[str], side: set[str]
+) -> None:
+    result = partition(tmp_path, *arguments)
+    assert result.returncode == 0, result.stderr
+
+    everyone = (*DEFAULT_RELAY_NAMES, *CLIENTS)
+    for caller, relay in itertools.product(everyone, DEFAULT_RELAY_NAMES):
+        fate = FaultTable(tmp_path / "faults.json", caller).fate_of_call(relay)
+        assert bool(fate.deliveries) == ((caller in side) == (relay in side))
+
+
+def test_every_container_may_read_the_fault_file(tmp_path: Path) -> None:
+    """The programs in them do not run as the user who writes it."""
+    assert partition(tmp_path, "0").returncode == 0
+    assert (tmp_path / "faults.json").stat().st_mode & 0o004
+
+
+def test_healing_leaves_no_rule(tmp_path: Path) -> None:
+    partition(tmp_path, "0")
+    run("write_faults '[]'", LINKCHAT_FAULTS_DIR=str(tmp_path))
+    assert (tmp_path / "faults.json").read_text().strip() == "[]"
+
+
+@pytest.mark.parametrize("nodes", [[], ["7"], ["linkchat-relay-9"], ["0", "nobody"]])
+def test_a_wrong_name_changes_nothing(tmp_path: Path, nodes: list[str]) -> None:
+    assert partition(tmp_path, *nodes).returncode == 64
+    assert not (tmp_path / "faults.json").exists()

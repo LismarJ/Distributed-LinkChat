@@ -31,6 +31,14 @@ CLIENT_BASE_PORT="${LINKCHAT_CLIENT_BASE_PORT:-8100}"
 # network a test left them.
 LABEL="linkchat.system=native"
 
+# The folder with the fault file, which every container sees at /faults and can only
+# read. `partition.sh` and `heal.sh` write it. It is the folder that is shared and not
+# the file, because a container keeps the old file when a new one takes its place.
+# On Windows, docker needs the path as `pwd -W` prints it.
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && { pwd -W 2>/dev/null || pwd; })"
+FAULTS_DIR="${LINKCHAT_FAULTS_DIR:-${REPO_ROOT}/data/faults}"
+FAULTS_FILE="${FAULTS_DIR}/faults.json"
+
 relay_name() { echo "${RELAY_PREFIX}-$1"; }
 client_name() { echo "${CLIENT_PREFIX}-$1"; }
 
@@ -47,6 +55,31 @@ roster() {
   done
   local IFS=,
   echo "${entries[*]}"
+}
+
+# relay_index <container name>. Nothing if it is not a relay's.
+relay_index() {
+  local index
+  for ((index = 0; index < RELAY_COUNT; index++)); do
+    [ "$1" != "$(relay_name "${index}")" ] || echo "${index}"
+  done
+}
+
+# write_faults <rules>. In one step, so that nobody reads half a file.
+write_faults() {
+  mkdir -p "${FAULTS_DIR}"
+  echo "$1" >"${FAULTS_FILE}.new"
+  chmod 644 "${FAULTS_FILE}.new"
+  mv "${FAULTS_FILE}.new" "${FAULTS_FILE}"
+}
+
+# What `docker run` needs for a container to obey the fault file. Sets FAULT_OPTIONS.
+fault_options() {
+  [ -f "${FAULTS_FILE}" ] || write_faults "[]"
+  FAULT_OPTIONS=(
+    --volume "${FAULTS_DIR}:/faults:ro"
+    --env "LINKCHAT_FAULTS=/faults/$(basename "${FAULTS_FILE}")"
+  )
 }
 
 require_docker() {
@@ -78,13 +111,30 @@ our_nodes() {
       node="$(relay_name "${node}")"
     fi
     if ! container_running "${node}"; then
-      echo "${node} is not running. Nothing was killed." >&2
+      echo "${node} is not running. Nothing was changed." >&2
       exit 1
     fi
-    if [ "$(docker inspect --format '{{index .Config.Labels "linkchat.system"}}' "${node}")" != "native" ]; then
-      echo "${node} is not part of this system. Nothing was killed." >&2
+    if [ "$(docker inspect --format '{{index .Config.Labels "linkchat.system"}}' "${node}")" != "${LABEL#*=}" ]; then
+      echo "${node} is not part of this system. Nothing was changed." >&2
       exit 1
     fi
     NODES+=("${node}")
+  done
+}
+
+# move_nodes <from network> <to network> <1|2, as in relay_ip> <container name>...
+# It leaves before it joins. The other way round, the container would be on both
+# networks for a moment and join the two sides.
+move_nodes() {
+  local from="$1" to="$2" side="$3" node index address
+  shift 3
+  for node in "$@"; do
+    index="$(relay_index "${node}")"
+    address=()
+    [ -z "${index}" ] || address=(--ip "$(relay_ip "${index}" "${side}")")
+    if docker inspect --format '{{json .NetworkSettings.Networks}}' "${node}" | grep -q "\"${from}\""; then
+      docker network disconnect "${from}" "${node}"
+    fi
+    docker network connect "${address[@]}" "${to}" "${node}"
   done
 }

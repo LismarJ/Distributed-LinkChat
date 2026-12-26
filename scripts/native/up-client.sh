@@ -21,6 +21,7 @@ done
 
 "$(dirname "${BASH_SOURCE[0]}")/net-up.sh"
 require_image
+fault_options
 
 for index in "$@"; do
   name="$(client_name "${index}")"
@@ -41,6 +42,7 @@ for index in "$@"; do
     --network "${NETWORK}" \
     --publish "127.0.0.1:${port}:8000" \
     --volume "linkchat-native-client-${index}:/data" \
+    "${FAULT_OPTIONS[@]}" \
     --env "LINKCHAT_RELAYS=$(roster)" \
     --env "LINKCHAT_NODE_NAME=${name}" \
     --env "LINKCHAT_DATA_DIR=/data" \

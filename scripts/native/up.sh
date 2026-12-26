@@ -11,6 +11,12 @@ HERE="$(dirname "${BASH_SOURCE[0]}")"
 CLIENTS=2
 WAIT_S=60
 
+# Split, the relays would never find each other, and this would wait in vain.
+if [ -f "${FAULTS_FILE}" ] && [ "$(cat "${FAULTS_FILE}")" != "[]" ]; then
+  echo "a partition or another fault is still on. End it first: scripts/native/heal.sh" >&2
+  exit 1
+fi
+
 "${HERE}/net-up.sh"
 require_image
 
