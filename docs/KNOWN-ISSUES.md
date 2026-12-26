@@ -155,7 +155,6 @@ These follow from the design. The document in the last column explains each one.
 | # | What | Before |
 |---|---|---|
 | K16 | The S4 branch uses code that S1 removed. The [guide](guides/2026-12-25-relay-without-ray-guide.md) §7 lists what to take out | S4 is merged |
-| K17 | The rule against new third-party libraries is only on the branch `chore/no-third-party-rule` | — |
 | K18 | [`phase-plan.md`](planning/phase-plan.md) has not been compared with the phase 2 design as it is now | S8 |
 | K19 | Report 4 has Mermaid diagrams. GitHub draws them, but we have not tried to export the report to PDF | 1 January, if it is submitted as a PDF |
 
