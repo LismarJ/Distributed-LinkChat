@@ -101,7 +101,7 @@ async def test_receives_and_acks_on_every_relay_read(cluster, history, receiver)
 
     assert texts(history) == ["hola-1"]
     for name in primaries(INBOX, DEFAULT_RELAY_NAMES):
-        assert cluster.stores[name].is_tombstoned(INBOX, record.envelope_id)
+        assert not cluster.stores[name].has(INBOX, record.envelope_id)
 
 
 async def test_two_relays_down_still_receives(cluster, history, receiver) -> None:
@@ -148,7 +148,7 @@ async def test_killed_between_commit_and_ack(cluster, history, receiver) -> None
     assert await receiver.receive_once(PEER) == 0  # the seen-set drops it
     assert texts(history) == ["hola-1"]
     for name in primaries(INBOX, DEFAULT_RELAY_NAMES):  # and this time it is acknowledged
-        assert cluster.stores[name].is_tombstoned(INBOX, record.envelope_id)
+        assert not cluster.stores[name].has(INBOX, record.envelope_id)
 
 
 async def test_unreadable_envelope_is_not_acked_and_does_not_block(
@@ -190,7 +190,7 @@ async def test_syncing_relay_is_skipped(cluster, history, receiver) -> None:
     cluster.restart(order[0])  # empty and SYNCING
 
     assert await receiver.receive_once(PEER) == 1
-    assert cluster.stores[order[3]].is_tombstoned(INBOX, record.envelope_id)
+    assert not cluster.stores[order[3]].has(INBOX, record.envelope_id)
 
 
 async def test_run_keeps_receiving(cluster, history, receiver) -> None:

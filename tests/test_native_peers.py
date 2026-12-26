@@ -195,7 +195,7 @@ async def test_what_only_phase_1_used_is_not_here() -> None:
     with pytest.raises(NotImplementedError):
         await peers.pull(ME, OTHER)
     with pytest.raises(NotImplementedError):
-        await peers.handoff(ME, [], [])
+        await peers.handoff(ME, [])
 
 
 # -- injected faults ----------------------------------------------------------

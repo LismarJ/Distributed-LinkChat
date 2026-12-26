@@ -66,7 +66,7 @@ async def test_handoff_returns_record_to_primary_and_drops_copy():
     primary = primaries(MailboxId(R7_MAILBOX), DEFAULT_RELAY_NAMES)[0]
     standin = stand_ins(MailboxId(R7_MAILBOX), DEFAULT_RELAY_NAMES)[0]
     record = make_record(mailbox=R7_MAILBOX, body=b"covered", hint=str(primary))
-    cluster.stores[standin].absorb([record], [])
+    cluster.stores[standin].absorb([record])
 
     handed = await handoff_round(
         standin, cluster.stores[standin], cluster.peers(standin), clock=cluster.clock
@@ -82,7 +82,7 @@ async def test_handoff_keeps_copy_while_primary_is_down():
     primary = primaries(MailboxId(R7_MAILBOX), DEFAULT_RELAY_NAMES)[0]
     standin = stand_ins(MailboxId(R7_MAILBOX), DEFAULT_RELAY_NAMES)[0]
     record = make_record(mailbox=R7_MAILBOX, body=b"still-covered", hint=str(primary))
-    cluster.stores[standin].absorb([record], [])
+    cluster.stores[standin].absorb([record])
     cluster.kill(primary)
 
     handed = await handoff_round(
@@ -121,7 +121,7 @@ async def test_resync_does_not_leave_a_primary_standing_in_for_itself():
 
     # A send that happened while `primary` was down: the stand-in holds it for it.
     record = make_record(mailbox=LOSS_MAILBOX, body=b"hinted", hint=str(primary))
-    cluster.stores[standin].absorb([record], [])
+    cluster.stores[standin].absorb([record])
 
     # Only the stand-in can answer, so its hinted copy is what lands.
     cluster.restart(primary)
@@ -153,7 +153,7 @@ async def test_handoff_never_hands_a_record_to_this_relay_itself():
     # However it got here, this relay holds its own mailbox's record under a
     # hint naming itself. It must not act on that hint.
     record = make_record(mailbox=LOSS_MAILBOX, body=b"self-hinted", hint=str(primary))
-    cluster.stores[primary].absorb([record], [])
+    cluster.stores[primary].absorb([record])
 
     await handoff_round(
         primary, cluster.stores[primary], cluster.peers(primary), clock=cluster.clock
@@ -181,9 +181,9 @@ async def test_two_failures_cannot_lose_a_confirmed_message_across_repair():
 
     # Confirmed on three relays: two primaries plus a stand-in covering prim[0].
     for holder in prim[1:]:
-        cluster.stores[holder].absorb([record], [])
+        cluster.stores[holder].absorb([record])
     cluster.stores[standin].absorb(
-        [make_record(mailbox=LOSS_MAILBOX, body=record.envelope, hint=str(prim[0]))], []
+        [make_record(mailbox=LOSS_MAILBOX, body=record.envelope, hint=str(prim[0]))]
     )
 
     # The two simultaneous failures: both other primaries lose everything.
@@ -232,7 +232,7 @@ async def test_a_stand_in_keeps_its_copy_when_the_primary_is_full():
     )
     cluster.stores[primary].store(make_record(mailbox=R7_MAILBOX, body=b"in the way"))
     record = make_record(mailbox=R7_MAILBOX, body=b"stand-in's", hint=primary)
-    cluster.stores[standin].absorb([record], [])
+    cluster.stores[standin].absorb([record])
 
     handed = await handoff_round(
         standin, cluster.stores[standin], cluster.peers(standin), clock=cluster.clock

@@ -44,16 +44,12 @@ ones that fail. The relays themselves are listed in `roster.py`.
 MESSAGE_TTL_S = 7 * 24 * 60 * 60
 """How long a relay keeps an unacknowledged message. ADR-0006.
 
-Its own constant: phase 1 defined it as the tombstone TTL, so raising one would
-have raised the other and left no margin between them (SDD section 7.7).
+Acknowledgement removes a record early; this is the guarantee (requirement R9).
 """
 
 CLOCK_GRACE_S = 5 * 60
 """How far a sender's clock may be ahead of a relay's. A client cannot store a record
 that expires later than `MESSAGE_TTL_S` plus this from now."""
-
-TOMBSTONE_TTL_S = MESSAGE_TTL_S + CLOCK_GRACE_S
-"""Phase 1 only. Tombstones go in S1 (ADR-0033)."""
 
 CHUNK_RECORDS = 128
 """Most records in one `fetch`, `pull`, `push` or `fetch_ids` message."""

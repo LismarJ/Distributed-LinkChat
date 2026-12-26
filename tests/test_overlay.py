@@ -69,7 +69,7 @@ async def test_a_stand_in_copy_is_counted_as_hinted() -> None:
     prim = primaries(MAILBOX, DEFAULT_RELAY_NAMES)
     standin = preference_list(MAILBOX, DEFAULT_RELAY_NAMES)[3]
     hinted = make_record(mailbox=str(MAILBOX), body=b"covered", hint=str(prim[0]))
-    cluster.stores[standin].absorb([hinted], [])
+    cluster.stores[standin].absorb([hinted])
 
     views = {v.name: v for v in await overlay(cluster.directory(), mailbox=MAILBOX)}
 

@@ -104,7 +104,6 @@ def test_ports_declares_the_agreed_interface() -> None:
         "RelayPeers",
         "Clock",
         "Record",
-        "Tombstone",
         "PullResult",
         "RelayStatus",
         "RelayState",

@@ -34,7 +34,6 @@ export interface RelayStatus {
   /** Records it holds: messages not yet acknowledged by their reader. */
   records: number;
   /** Acknowledged records it remembers, so a late copy is not stored again. */
-  tombstones: number;
   /** Records it holds for a primary that was unreachable at write time. */
   hinted_records: number;
   /** One of the primaries of the open chat's mailbox. */

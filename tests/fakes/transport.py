@@ -33,7 +33,6 @@ from linkchat.core.constants import (
 )
 from linkchat.core.crypto.acks import check_ack
 from linkchat.core.crypto.bundle import check_published_bundle
-from linkchat.core.digests import ids_digest
 from linkchat.core.mailbox import MailboxStore
 from linkchat.core.ports import (
     BadRequest,
@@ -55,14 +54,12 @@ from linkchat.core.ports import (
     RelaySyncing,
     RelayUnreachable,
     StoreOutcome,
-    Tombstone,
 )
 from linkchat.core.roster import DEFAULT_RELAY_NAMES, roster_fingerprint
 from linkchat.core.types import (
     Credential,
     EnvelopeId,
     Epoch,
-    IdsDigest,
     MailboxId,
     RelayName,
     UserId,
@@ -256,27 +253,6 @@ class _FakeGateway(RelayGateway):
         check_ack(credential, mailbox_id, envelope_ids)  # what the real relay runs
         self._store().ack(mailbox_id, list(envelope_ids))
 
-    async def wait_for_mail(
-        self,
-        mailbox_id: MailboxId,
-        credential: Credential,
-        timeout_s: float,
-        known: IdsDigest | None = None,
-    ) -> bool:
-        await self._cluster._transport(self._name)
-        self._require_ready()
-        # No real parking in the fake: report whether mail is already here, and
-        # otherwise advance the clock by the timeout so tests stay deterministic.
-        expected = ids_digest(()) if known is None else known
-
-        def differs() -> bool:
-            return ids_digest(self._store().ids(mailbox_id)) != expected
-
-        if differs():
-            return True
-        await self._cluster.clock.sleep(timeout_s)
-        return differs()
-
     async def publish_prekeys(self, user_id: UserId, bundle: bytes) -> None:
         await self._cluster._transport(self._name)
         self._require_ready()
@@ -297,7 +273,6 @@ class _FakeGateway(RelayGateway):
             name=self._name,
             state=self._cluster.state[self._name],
             records=counts.records,
-            tombstones=counts.tombstones,
             mailboxes=counts.mailboxes,
             hinted_records=counts.hinted_records,
             loops_last_ok={},
@@ -322,17 +297,16 @@ class _FakePeers(RelayPeers):
 
     async def pull(self, peer: RelayName, for_relay: RelayName) -> PullResult:
         await self._cluster._transport(peer)
-        records, tombstones = self._cluster.stores[peer].share_for(for_relay)
-        return PullResult(records=records, tombstones=tombstones)
+        records = self._cluster.stores[peer].share_for(for_relay)
+        return PullResult(records=records)
 
     async def handoff(
         self,
         peer: RelayName,
         records: Sequence[Record],
-        tombstones: Sequence[Tombstone],
     ) -> None:
         await self._cluster._transport(peer)
-        outcomes = self._cluster.stores[peer].absorb(records, tombstones)
+        outcomes = self._cluster.stores[peer].absorb(records)
         if refused := sum(
             o in (StoreOutcome.FULL, StoreOutcome.INVALID) for o in outcomes
         ):
@@ -346,7 +320,7 @@ class _FakePeers(RelayPeers):
         self, peer: RelayName, for_relay: RelayName, cursor: str | None = None
     ) -> PeerReply[PullPage]:
         await self._cluster._transport(peer)
-        records, _ = self._cluster.stores[peer].share_for(for_relay)
+        records = self._cluster.stores[peer].share_for(for_relay)
         bundles = sorted(self._cluster.prekeys[peer].items())
         # The cursor is a page number: enough while nothing changes between pages.
         page = int(cursor or 0)

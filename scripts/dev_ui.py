@@ -51,9 +51,6 @@ from linkchat.core.roster import DEFAULT_RELAY_NAMES  # noqa: E402
 from linkchat.core.types import RelayName  # noqa: E402
 from tests.fakes.transport import FakeCluster  # noqa: E402
 
-POLL_S = 0.3
-"""How often a parked receive loop looks at its mailbox again."""
-
 DEFAULT_PORT = 8000
 
 HELP = f"""commands:
@@ -68,18 +65,6 @@ HELP = f"""commands:
 relays: {", ".join(n.removeprefix("linkchat-relay-") for n in DEFAULT_RELAY_NAMES)}"""
 
 
-class PollingClock(SystemClock):
-    """Real time, but no sleep lasts more than `POLL_S`.
-
-    The fake relays do not park a long poll: `wait_for_mail` sleeps the whole
-    timeout and then looks. With this clock it looks every `POLL_S` instead, so
-    a message shows up at once rather than at the end of the timeout.
-    """
-
-    async def sleep(self, seconds: float) -> None:
-        await asyncio.sleep(min(seconds, POLL_S))
-
-
 SendFn = Callable[[Record], Awaitable[SendResult]]
 
 
@@ -87,7 +72,7 @@ class DevCluster:
     """The fake relays, plus the faults the console can switch on."""
 
     def __init__(self) -> None:
-        self.cluster = FakeCluster(clock=PollingClock())
+        self.cluster = FakeCluster(clock=SystemClock())
         self.lose_next: set[str] = set()
 
     def sender(self, name: str) -> SendFn:

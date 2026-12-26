@@ -23,7 +23,6 @@ from linkchat.core.ports import (
     RelayPeers,
     RelayUnreachable,
     StoreOutcome,
-    Tombstone,
 )
 from linkchat.core.roster import InvalidRoster, Roster
 from linkchat.core.types import EnvelopeId, Epoch, MailboxId, RelayName
@@ -91,7 +90,6 @@ class Peers:
         self,
         peer: RelayName,
         records: Sequence[Record],
-        tombstones: Sequence[Tombstone],
     ) -> None:
         raise NotImplementedError("use push")
 

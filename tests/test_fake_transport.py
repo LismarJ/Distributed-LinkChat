@@ -9,7 +9,6 @@ from __future__ import annotations
 import pytest
 
 from linkchat.core.constants import CHUNK_RECORDS, MAX_LISTED_IDS
-from linkchat.core.digests import ids_digest
 from linkchat.core.ports import (
     BadRequest,
     CredentialRejected,
@@ -133,7 +132,7 @@ async def test_pull_and_handoff_between_peers():
     assert record.envelope_id in {r.envelope_id for r in pulled.records}
 
     # Hand it to `other` and it holds it.
-    await cluster.peers(holder).handoff(other, [record], [])
+    await cluster.peers(holder).handoff(other, [record])
     assert cluster.stores[other].has(MailboxId(mailbox), record.envelope_id)
 
 
@@ -190,24 +189,6 @@ async def test_a_skip_list_over_the_limit_is_a_bad_request():
     too_many = [EnvelopeId(f"{n:064x}") for n in range(MAX_LISTED_IDS + 1)]
     with pytest.raises(BadRequest):
         await gateway.fetch(MailboxId("mb-long"), CRED, too_many)
-
-
-async def test_a_wait_parks_while_the_relay_holds_only_what_is_known():
-    """Phase 1 returned at once, so one unreadable envelope made a client spin."""
-    cluster = FakeCluster()
-    mailbox = "mb-known"
-    gateway = cluster.directory().gateway(_primary(mailbox))
-    record = make_record(mailbox=mailbox)
-    await gateway.store(record)
-    known = ids_digest([record.envelope_id])
-
-    assert await gateway.wait_for_mail(MailboxId(mailbox), CRED, 25.0) is True
-    before = cluster.clock.now()
-    assert await gateway.wait_for_mail(MailboxId(mailbox), CRED, 25.0, known) is False
-    assert cluster.clock.now() == before + 25.0
-
-    await gateway.store(make_record(mailbox=mailbox, body=b"new"))
-    assert await gateway.wait_for_mail(MailboxId(mailbox), CRED, 25.0, known) is True
 
 
 async def test_a_restarted_relay_has_a_new_epoch():

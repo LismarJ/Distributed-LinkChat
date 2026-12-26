@@ -1,4 +1,4 @@
-"""The relay's memory: idempotence, tombstones, expiry, quotas, resync.
+"""The relay's memory: idempotence, expiry, quotas, resync.
 
 These are the four behaviours the fault-tolerance argument leans on, so most of
 these tests are written as the failure they protect against rather than as the
@@ -9,15 +9,14 @@ from __future__ import annotations
 
 import pytest
 
-from linkchat.core.client.client import DEFAULT_TTL_S
 from linkchat.core.constants import (
     CHUNK_RECORDS,
     CLOCK_GRACE_S,
     MAX_LISTED_IDS,
     MESSAGE_TTL_S,
 )
-from linkchat.core.mailbox import DEFAULT_TOMBSTONE_TTL_S, MailboxStore
-from linkchat.core.ports import StoreOutcome, Tombstone
+from linkchat.core.mailbox import MailboxStore
+from linkchat.core.ports import StoreOutcome
 from linkchat.core.ring import primaries, stand_ins
 from linkchat.core.roster import DEFAULT_RELAY_NAMES
 from linkchat.core.types import MailboxId
@@ -71,32 +70,15 @@ def test_two_records_with_the_same_content_are_the_same_record(clock: FakeClock)
     assert len(store) == 1
 
 
-# -- tombstones --------------------------------------------------------------
+# -- acknowledging -----------------------------------------------------------
 
 
-def test_acknowledging_removes_the_record_and_remembers_it(clock: FakeClock) -> None:
+def test_acknowledging_removes_the_record(clock: FakeClock) -> None:
     store = a_store(clock)
     record = make_record()
     store.store(record)
 
     assert store.ack(MAILBOX, [record.envelope_id]) == 1
-    assert store.fetch(MAILBOX) == []
-    assert store.is_tombstoned(MAILBOX, record.envelope_id)
-
-
-def test_a_late_copy_cannot_resurrect_an_acknowledged_record(clock: FakeClock) -> None:
-    """The case tombstones exist for.
-
-    A stand-in that held this record for an unreachable primary hands it back
-    after the recipient has already acknowledged it. Without the tombstone the
-    relay would take it and offer it again.
-    """
-    store = a_store(clock)
-    record = make_record()
-    store.store(record)
-    store.ack(MAILBOX, [record.envelope_id])
-
-    assert store.store(record) is StoreOutcome.TOMBSTONED
     assert store.fetch(MAILBOX) == []
 
 
@@ -109,59 +91,6 @@ def test_acknowledging_twice_is_harmless(clock: FakeClock) -> None:
     assert store.ack(MAILBOX, [record.envelope_id]) == 0
 
 
-def test_acknowledging_something_never_held_still_leaves_a_tombstone(
-    clock: FakeClock,
-) -> None:
-    """The subtle one, and the reason `ack` does not simply ignore unknown ids.
-
-    This relay missed the original write. The recipient acknowledges on every
-    relay it can reach, including this one. Later a stand-in hands the record
-    over. If acknowledging an unknown id did nothing, this relay would accept
-    that record and serve a message the reader has already seen.
-    """
-    store = a_store(clock)
-    record = make_record()
-
-    assert store.ack(MAILBOX, [record.envelope_id]) == 0
-    assert store.is_tombstoned(MAILBOX, record.envelope_id)
-    assert store.store(record) is StoreOutcome.TOMBSTONED
-
-
-def test_a_tombstone_beats_a_record_arriving_in_the_same_batch(
-    clock: FakeClock,
-) -> None:
-    """Order inside one `absorb` must not decide the outcome."""
-    store = a_store(clock)
-    record = make_record()
-    tombstone = Tombstone(
-        mailbox_id=MAILBOX,
-        envelope_id=record.envelope_id,
-        expires_at=clock.now() + 3600,
-    )
-
-    store.absorb(records=[record], tombstones=[tombstone])
-    assert store.fetch(MAILBOX) == []
-    assert store.is_tombstoned(MAILBOX, record.envelope_id)
-
-
-def test_a_tombstone_removes_a_record_we_already_held(clock: FakeClock) -> None:
-    store = a_store(clock)
-    record = make_record()
-    store.store(record)
-
-    store.absorb(
-        tombstones=[
-            Tombstone(
-                mailbox_id=MAILBOX,
-                envelope_id=record.envelope_id,
-                expires_at=clock.now() + 3600,
-            )
-        ]
-    )
-    assert store.fetch(MAILBOX) == []
-    assert len(store) == 0
-
-
 # -- expiry ------------------------------------------------------------------
 
 
@@ -171,9 +100,7 @@ def test_records_expire_without_anyone_acknowledging(clock: FakeClock) -> None:
     store.store(make_record(expires_at=clock.now() + 60))
 
     clock.advance(61)
-    report = store.expire()
-
-    assert report.records == 1
+    assert store.expire() == 1
     assert store.fetch(MAILBOX) == []
     assert len(store) == 0
 
@@ -195,40 +122,6 @@ def test_a_record_already_past_its_time_is_refused(clock: FakeClock) -> None:
     assert len(store) == 0
 
 
-def test_tombstones_expire_too(clock: FakeClock) -> None:
-    """Otherwise a relay would accumulate deletion markers for ever, which is
-    a slower way of becoming the permanent database requirement R9 forbids."""
-    store = a_store(clock, tombstone_ttl_s=100.0)
-    record = make_record()
-    store.store(record)
-    store.ack(MAILBOX, [record.envelope_id])
-
-    clock.advance(101)
-    report = store.expire()
-
-    assert report.tombstones == 1
-    assert not store.is_tombstoned(MAILBOX, record.envelope_id)
-
-
-def test_a_tombstone_outlives_the_record_it_suppresses(clock: FakeClock) -> None:
-    """With no digest comparison to spread tombstones (ADR-0014), the only
-    protection against a late copy is that the tombstone is still there."""
-    store = a_store(clock, tombstone_ttl_s=3600.0)
-    record = make_record(expires_at=clock.now() + 60)
-    store.store(record)
-    store.ack(MAILBOX, [record.envelope_id])
-
-    clock.advance(120)
-    store.expire()
-
-    # Refused as tombstoned rather than as expired, because the tombstone is
-    # checked first. That order is deliberate: "a late copy was suppressed" is
-    # a real event worth counting, while "something arrived past its time" is
-    # junk, and the record here is both.
-    assert store.store(record) is StoreOutcome.TOMBSTONED
-    assert store.is_tombstoned(MAILBOX, record.envelope_id)
-
-
 def test_sweeping_is_safe_when_a_record_was_acknowledged_first(
     clock: FakeClock,
 ) -> None:
@@ -239,16 +132,14 @@ def test_sweeping_is_safe_when_a_record_was_acknowledged_first(
     store.ack(MAILBOX, [record.envelope_id])
 
     clock.advance(61)
-    report = store.expire()
-
-    assert report.records == 0
+    assert store.expire() == 0
     assert len(store) == 0
 
 
 def test_an_empty_mailbox_is_dropped(clock: FakeClock) -> None:
     """A relay should not keep a per-mailbox entry for every conversation it
     has ever seen: that alone would be a record of who talks to whom."""
-    store = a_store(clock, tombstone_ttl_s=10.0)
+    store = a_store(clock)
     record = make_record(expires_at=clock.now() + 5)
     store.store(record)
     store.ack(MAILBOX, [record.envelope_id])
@@ -293,18 +184,6 @@ def test_capacity_frees_up_after_expiry(clock: FakeClock) -> None:
     )
 
 
-def test_a_tombstone_still_wins_over_a_full_mailbox(clock: FakeClock) -> None:
-    """Refusing for the right reason matters: a full relay must not report a
-    resurrection attempt as a capacity problem."""
-    store = a_store(clock, max_records_per_mailbox=1)
-    record = make_record(body=b"gone")
-    store.store(record)
-    store.ack(MAILBOX, [record.envelope_id])
-    store.store(make_record(body=b"filler"))
-
-    assert store.store(record) is StoreOutcome.TOMBSTONED
-
-
 # -- resync and handoff ------------------------------------------------------
 
 
@@ -315,7 +194,7 @@ def test_share_for_gives_a_peer_what_it_should_hold(clock: FakeClock) -> None:
     store.store(record)
 
     other_primary = primaries(MAILBOX, DEFAULT_RELAY_NAMES)[1]
-    records, _ = store.share_for(other_primary)
+    records = store.share_for(other_primary)
     assert [r.envelope_id for r in records] == [record.envelope_id]
 
 
@@ -326,23 +205,7 @@ def test_share_for_gives_nothing_to_a_relay_that_should_not_hold_it(
     store.store(make_record())
 
     outsider = stand_ins(MAILBOX, DEFAULT_RELAY_NAMES)[-1]
-    records, tombstones = store.share_for(outsider)
-    assert records == [] and tombstones == []
-
-
-def test_share_for_includes_tombstones(clock: FakeClock) -> None:
-    """A restarted relay must learn what was deleted, not only what exists.
-
-    Otherwise it would come back, be handed a record by a stand-in, and serve
-    a message the reader already acknowledged.
-    """
-    store = a_store(clock)
-    record = make_record()
-    store.store(record)
-    store.ack(MAILBOX, [record.envelope_id])
-
-    _, tombstones = store.share_for(primaries(MAILBOX, DEFAULT_RELAY_NAMES)[1])
-    assert [t.envelope_id for t in tombstones] == [record.envelope_id]
+    assert store.share_for(outsider) == []
 
 
 def test_share_for_leaves_out_what_has_expired(clock: FakeClock) -> None:
@@ -350,7 +213,7 @@ def test_share_for_leaves_out_what_has_expired(clock: FakeClock) -> None:
     store.store(make_record(expires_at=clock.now() + 60))
     clock.advance(61)
 
-    records, _ = store.share_for(primaries(MAILBOX, DEFAULT_RELAY_NAMES)[1])
+    records = store.share_for(primaries(MAILBOX, DEFAULT_RELAY_NAMES)[1])
     assert records == []
 
 
@@ -362,8 +225,8 @@ def test_a_resyncing_relay_can_absorb_what_a_peer_sends(clock: FakeClock) -> Non
     replacement = MailboxStore(
         primaries(MAILBOX, DEFAULT_RELAY_NAMES)[1], DEFAULT_RELAY_NAMES, clock
     )
-    records, tombstones = source.share_for(replacement.relay)
-    outcomes = replacement.absorb(records=records, tombstones=tombstones)
+    records = source.share_for(replacement.relay)
+    outcomes = replacement.absorb(records=records)
 
     assert outcomes == [StoreOutcome.STORED]
     assert [r.envelope_id for r in replacement.fetch(MAILBOX)] == [record.envelope_id]
@@ -396,11 +259,7 @@ def test_hinted_records_are_tracked_by_the_primary_they_cover_for(
 
 
 def test_a_stand_in_drops_its_copy_once_the_primary_has_it(clock: FakeClock) -> None:
-    """No tombstone here: the record moved, it was not acknowledged.
-
-    A tombstone would be wrong and would stop the primary from ever handing it
-    back if the roles reversed.
-    """
+    """No tombstone here: the record moved, it was not acknowledged."""
     covering = stand_ins(MAILBOX, DEFAULT_RELAY_NAMES)[0]
     store = MailboxStore(covering, DEFAULT_RELAY_NAMES, clock)
     record = make_record(hint=primaries(MAILBOX, DEFAULT_RELAY_NAMES)[0])
@@ -408,7 +267,6 @@ def test_a_stand_in_drops_its_copy_once_the_primary_has_it(clock: FakeClock) -> 
 
     assert store.forget_record(MAILBOX, record.envelope_id) is True
     assert store.fetch(MAILBOX) == []
-    assert not store.is_tombstoned(MAILBOX, record.envelope_id)
     assert store.hinted_primaries() == set()
 
 
@@ -458,21 +316,6 @@ def test_a_primary_is_never_flagged(clock: FakeClock) -> None:
     assert store.mailboxes_not_ours() == []
 
 
-def test_an_expiry_report_totals_both_kinds(clock: FakeClock) -> None:
-    store = a_store(clock, tombstone_ttl_s=50.0)
-    acknowledged = make_record(body=b"acked", expires_at=clock.now() + 500)
-    store.store(acknowledged)
-    store.ack(MAILBOX, [acknowledged.envelope_id])
-    store.store(make_record(body=b"left", expires_at=clock.now() + 10))
-
-    clock.advance(60)
-    report = store.expire()
-
-    assert report.records == 1
-    assert report.tombstones == 1
-    assert report.total == 2
-
-
 def test_counts_describe_the_store(clock: FakeClock) -> None:
     store = a_store(clock)
     first = make_record(body=b"one")
@@ -482,7 +325,6 @@ def test_counts_describe_the_store(clock: FakeClock) -> None:
 
     counts = store.counts()
     assert counts.records == 1
-    assert counts.tombstones == 1
     assert counts.mailboxes == 1
 
 
@@ -517,16 +359,9 @@ def test_a_sender_whose_clock_is_a_little_ahead_is_accepted(clock: FakeClock) ->
 def test_nothing_from_a_peer_is_kept_for_ever(clock: FakeClock, expiry: float) -> None:
     store = a_store(clock)
     record = make_record(body=b"record", expires_at=expiry)
-    tombstone = Tombstone(MAILBOX, make_record(body=b"acked").envelope_id, expiry)
 
-    store.absorb([record], [tombstone])
-    assert (store.counts().records, store.counts().tombstones) == (0, 0)
-
-
-def test_a_tombstone_outlives_every_record_a_relay_accepts() -> None:
-    """They were the same number, so there was no margin for a clock ahead of ours."""
-    assert DEFAULT_TTL_S == MESSAGE_TTL_S
-    assert DEFAULT_TOMBSTONE_TTL_S == MESSAGE_TTL_S + CLOCK_GRACE_S
+    assert store.absorb([record]) == [StoreOutcome.INVALID]
+    assert store.counts().records == 0
 
 
 # -- phase 2: what repair and the new read path need ------------------------

@@ -47,7 +47,6 @@ class RelayView:
     """`ready`, `syncing`, or `unreachable`."""
 
     records: int
-    tombstones: int
     hinted_records: int
     """How many records this relay is holding for an unreachable primary (R7)."""
 
@@ -112,7 +111,6 @@ async def _one(
             name=name,
             state=UNREACHABLE,
             records=0,
-            tombstones=0,
             hinted_records=0,
             holds_mailbox=holds_mailbox,
             rank=rank,
@@ -124,7 +122,6 @@ async def _one(
         name=name,
         state=state,
         records=status.records,
-        tombstones=status.tombstones,
         hinted_records=status.hinted_records,
         holds_mailbox=holds_mailbox,
         rank=rank,
