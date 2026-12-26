@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Start everything: the seven relays and two clients. Then wait until it can be used.
 #
-# In a different order each time, on purpose: no node is special, and none has to be
-# first. Safe to run again: what is already running stays as it is, so this is also how
+# All at the same time and in no order, on purpose: no node is special, and none has to
+# be first. Safe to run again: what is already running stays as it is, so this is also how
 # to bring back what a test killed.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/env.sh"
@@ -24,9 +24,13 @@ nodes=()
 for ((index = 0; index < RELAY_COUNT; index++)); do nodes+=("relay ${index}"); done
 for ((index = 0; index < CLIENTS; index++)); do nodes+=("client ${index}"); done
 
+fault_options # makes the fault file, before several of them try to
+starting=()
 while read -r role index; do
-  "${HERE}/up-${role}.sh" "${index}" </dev/null | grep -v '^network '
+  "${HERE}/up-${role}.sh" "${index}" </dev/null | grep -v '^network ' &
+  starting+=($!)
 done < <(printf '%s\n' "${nodes[@]}" | shuf)
+for process in "${starting[@]}"; do wait "${process}"; done
 
 # How many relays are ready and see all the others.
 relays_ready() {
