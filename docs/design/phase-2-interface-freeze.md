@@ -389,9 +389,9 @@ MailboxStore.absorb(records) -> list[StoreOutcome]          # one per record, in
 - `store` and `absorb` never raise for one bad record: its outcome is `INVALID`.
 - `store` applies the sender's limit and `absorb` does not (rule 3).
 
-## 8. The fake's partitions, landing in S5f
+## 8. The fake's partitions
 
-Dev B writes it; Dev A's fuzz (S5) calls it. Relays go by name, and each client by any
+In `tests/fakes/`, by Dev B; Dev A's fuzz (S5) calls it. Relays go by name, and each client by any
 name the test gives it.
 
 ```python
@@ -419,8 +419,8 @@ cluster.reachable_from(name: str) -> frozenset[RelayName]
 - `reachable_from` is the truth, for checking invariants. It includes the relay itself
   and leaves out killed ones.
 - `restart(name)` gives an empty store and a new epoch (already done).
-- The fake's `store`, `ack` and `publish_prekeys` start accepting calls while syncing,
-  as section 5.3 says. Today they refuse.
+- `store`, `ack` and `publish_prekeys` accept calls while syncing, as section 5.3 says.
+- `digest`, `push` and `fetch_ids` work, with the limits of section 5.3.
 
 ## 9. Not frozen
 
