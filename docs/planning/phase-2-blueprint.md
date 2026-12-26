@@ -42,7 +42,7 @@ ones still missing.
 | Q3 | The deadlines, and the submission mechanism | Whether the submission is a GitHub issue again | **Answered:** the report by the end of 1 January; the first oral defence on 1 February 2027. The report may be in English. The mechanism for part 2 is still to be confirmed (part 1's was a GitHub issue) |
 | Q14 | Who is available, and how much, between 2 and 31 January (other exams?) | The January half of §4 | **Open**, team |
 | Q7 | Whether a client keeps its published port after a network move | S6's partition demo | S6, first hour |
-| Q9 | Memory per relay without Ray | Relay count | S4 |
+| Q9 | Memory per relay without Ray | Relay count | S4: 28 MiB with a few messages, and 42 MiB per client |
 | Q10 | Which commit is the phase 1 submission | — | **Decided: `3887ae9`**, the last commit on `main` on 1 December (10:46 −04:00). Everything after it is from 21 December and changes only docs; today's merge re-applies the 30 November UI work, so its code is identical to `3887ae9`'s |
 
 ## 2. Rules that hold for every step
@@ -629,7 +629,7 @@ Ray. Containers start one by one, in any order, without Compose, under
 ```bash
 scripts/native/up.sh            # 7 relays + 2 clients, in a shuffled order
 scripts/native/status.sh        # every relay READY, every peer reachable
-scripts/native/kill-nodes.sh 2  # two relays; sending continues; nothing lost
+scripts/native/kill-nodes.sh 1 3  # two relays; sending continues; nothing lost
 ```
 
 **Exit criteria.** Two users exchange messages through the browser over seven

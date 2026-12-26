@@ -3,13 +3,17 @@
 Plain Python, no network, no disk. A relay process wraps one of these and
 supplies the transport; everything about what is kept and for how long is here.
 
-Three rules shape the whole thing, and each exists because of a failure we
+Four rules shape the whole thing, and each exists because of a failure we
 cannot otherwise survive.
 
 **Storing is idempotent.** A record is named by the hash of its content, so
 storing it twice is indistinguishable from storing it once. This is what makes
 it safe to retry a call whose answer was lost: the relay may have stored the
 record, and the caller has no way to tell (fault-tolerance.md case 1).
+
+**Only real envelopes get in.** Every one has the same size, and an id that is the
+hash of its bytes. Otherwise junk stored under the id of a real record would keep
+that record out, and would count as one of its copies (SDD section 7.14).
 
 **Acknowledging deletes.** Nothing is remembered about a deleted record: a copy
 that arrives later is offered again, and the reader recognises it and
@@ -27,6 +31,7 @@ asked to.
 
 from __future__ import annotations
 
+import logging
 import math
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
@@ -37,9 +42,12 @@ from .constants import (
     MAX_LISTED_IDS,
     MESSAGE_TTL_S,
 )
+from .envelope import ENVELOPE_SIZE, envelope_id
 from .ports import Clock, Record, StoreOutcome
 from .ring import is_primary
 from .types import EnvelopeId, MailboxId, RelayName
+
+log = logging.getLogger(__name__)
 
 DEFAULT_MAX_RECORDS_PER_MAILBOX = 1_000
 """Provisional. Caps how much one recipient's absence can cost a relay.
@@ -82,6 +90,14 @@ class _Mailbox:
 
     def empty(self) -> bool:
         return not self.records
+
+
+def _is_genuine(record: Record) -> bool:
+    """Whether its envelope has the one size there is, and its id is the right one."""
+    return (
+        len(record.envelope) == ENVELOPE_SIZE
+        and envelope_id(record.envelope) == record.envelope_id
+    )
 
 
 class MailboxStore:
@@ -127,6 +143,11 @@ class MailboxStore:
         )
 
     def _take(self, record: Record, *, latest: float, per_mailbox: int) -> StoreOutcome:
+        if not _is_genuine(record):
+            fields = {"envelope": record.envelope_id[:8]}
+            log.warning("store.bad_id", extra={"fields": fields})
+            return StoreOutcome.INVALID
+
         now = self._clock.now()
         mailbox = self._mailboxes.get(record.mailbox_id)
 
@@ -315,13 +336,13 @@ class MailboxStore:
         # A scan, not an index: an index would keep an entry for every record that
         # was acknowledged. At `DEFAULT_MAX_RECORDS_TOTAL` it takes about 4 ms.
         due = [
-            (mailbox_id, envelope_id)
+            (mailbox_id, eid)
             for mailbox_id, mailbox in self._mailboxes.items()
-            for envelope_id, record in mailbox.records.items()
+            for eid, record in mailbox.records.items()
             if record.expires_at <= now
         ]
-        for mailbox_id, envelope_id in due:
-            self.forget_record(mailbox_id, envelope_id)
+        for mailbox_id, eid in due:
+            self.forget_record(mailbox_id, eid)
         return len(due)
 
     def _drop_if_empty(self, mailbox_id: MailboxId) -> None:

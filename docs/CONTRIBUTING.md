@@ -27,8 +27,14 @@ On Windows, run the `.sh` scripts from Git Bash.
 | `uv run pytest tests/test_ring.py -k <word>` | Runs one test file, or the tests in it whose name contains a word |
 | `uv run python scripts/dev_ui.py` | Several real clients on fake relays, in one process. Options: `--clients`, `--port`, `--data-dir`, `--ttl`, `--hold`, `--friends`, `--verbose` |
 | `uv run python -m linkchat.native relay` | One relay. It needs at least `LINKCHAT_NODE_NAME` |
-| `uv run python -m linkchat.client_app` | The client. **Not working yet**: it stops with a message until step S4 |
-| `scripts/build.sh` | Builds the Docker image. **The image does not run phase 2 yet**: step S4 updates it |
+| `uv run python -m linkchat.native inspect` | The state of every relay in `LINKCHAT_RELAYS` |
+| `uv run python -m linkchat.client_app` | The client. Its page is on port 8000 |
+| `scripts/build.sh` | Builds the Docker image of the relays and the clients |
+| `scripts/native/up.sh` | Starts seven relays and two clients in Docker, and waits until they are ready |
+| `scripts/native/status.sh` | Shows the state of every relay |
+| `scripts/native/up-relay.sh` | Starts the seven relays in Docker, or only those listed |
+| `scripts/native/up-client.sh 0 1` | Starts clients 0 and 1 in Docker, on http://localhost:8100 and 8101 |
+| `scripts/native/down.sh` | Removes those containers. The clients keep their data |
 | `npm run dev` (in `frontend/`) | The UI with live reload. It needs a client to talk to, such as `dev_ui.py` |
 | `npm run typecheck` (in `frontend/`) | Checks the types of the UI |
 | `npm run build` (in `frontend/`) | Checks the types and writes the UI into `src/linkchat/client_app/static/` |

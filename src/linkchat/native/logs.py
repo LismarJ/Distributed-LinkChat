@@ -27,6 +27,13 @@ class JsonLines(logging.Formatter):
             **self._who,
             "level": record.levelname.lower(),
             "event": record.getMessage(),
+            **_error_type(record),
             **getattr(record, "fields", {}),
         }
         return json.dumps(line, default=str)
+
+
+def _error_type(record: logging.LogRecord) -> dict[str, str]:
+    """Which exception was logged, without its text."""
+    kind = record.exc_info[0] if record.exc_info else None
+    return {} if kind is None else {"error": kind.__name__}

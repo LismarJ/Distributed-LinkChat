@@ -14,7 +14,14 @@ from linkchat.core.client.mailbox_ids import mailbox_for
 from linkchat.core.client.receiver import SKIP_RESET_S, Receiver
 from linkchat.core.constants import CHUNK_RECORDS
 from linkchat.core.crypto.acks import sign_ack
-from linkchat.core.envelope import envelope_id, pad_payload, unpad_payload
+from linkchat.core.envelope import (
+    ENVELOPE_SIZE,
+    PAYLOAD_SIZE,
+    envelope_id,
+    pad_payload,
+    unpad_payload,
+)
+from linkchat.core.mailbox import _Mailbox
 from linkchat.core.payload import Clock2, Payload, decode, encode
 from linkchat.core.ports import Record
 from linkchat.core.ring import preference_list, primaries
@@ -33,7 +40,7 @@ INBOX = mailbox_for(PEER, ME)
 
 def open_plain(peer: UserId, envelope: bytes) -> Payload:
     """These tests are about reading the relays, so envelopes are in the clear."""
-    return decode(unpad_payload(envelope))
+    return decode(unpad_payload(envelope[:PAYLOAD_SIZE]))
 
 
 def plain_accept(history: History, open_envelope=open_plain):
@@ -51,7 +58,7 @@ def plain_accept(history: History, open_envelope=open_plain):
 
 def message(cluster: FakeCluster, n: int, text: str = "hola") -> Record:
     payload = Payload(text=f"{text}-{n}", clock=Clock2(0, n), prev=None, sent_at=0.0)
-    envelope = pad_payload(encode(payload))
+    envelope = pad_payload(encode(payload)).ljust(ENVELOPE_SIZE, b"\x00")
     return Record(
         mailbox_id=INBOX,
         envelope_id=envelope_id(envelope),
@@ -63,6 +70,15 @@ def message(cluster: FakeCluster, n: int, text: str = "hola") -> Record:
 def put(cluster: FakeCluster, record: Record, *relays: RelayName) -> None:
     for name in relays:
         cluster.stores[name].store(record)
+
+
+def serve_forged(cluster: FakeCluster, record: Record, *relays: RelayName) -> None:
+    """As relays that lie: an honest one refuses this record."""
+    for name in relays:
+        boxes = cluster.stores[name]._mailboxes
+        boxes.setdefault(record.mailbox_id, _Mailbox()).records[record.envelope_id] = (
+            record
+        )
 
 
 @pytest.fixture
@@ -177,7 +193,7 @@ async def test_unreadable_envelope_is_not_acked_and_does_not_block(
 async def test_forged_envelope_id_is_ignored(cluster, history, receiver) -> None:
     real = message(cluster, 1)
     forged = dataclasses.replace(message(cluster, 2), envelope_id=real.envelope_id)
-    put(cluster, forged, *primaries(INBOX, DEFAULT_RELAY_NAMES))
+    serve_forged(cluster, forged, *primaries(INBOX, DEFAULT_RELAY_NAMES))
 
     assert await receiver.receive_once(PEER) == 0
     assert not history.is_seen(real.envelope_id)
@@ -255,7 +271,7 @@ async def test_a_forged_copy_on_one_relay_does_not_hide_the_real_one(
     real = message(cluster, 1)
     forged = dataclasses.replace(message(cluster, 2), envelope_id=real.envelope_id)
     first, second, third = primaries(INBOX, DEFAULT_RELAY_NAMES)
-    put(cluster, forged, first)
+    serve_forged(cluster, forged, first)
     put(cluster, real, second, third)
 
     assert await receiver.receive_once(PEER) == 1
@@ -269,7 +285,7 @@ async def test_logs_name_no_mailbox_and_no_whole_envelope(
     caplog.set_level("DEBUG")
     real = message(cluster, 1)
     forged = dataclasses.replace(message(cluster, 2), envelope_id=real.envelope_id)
-    put(cluster, forged, *preference_list(INBOX, DEFAULT_RELAY_NAMES))
+    serve_forged(cluster, forged, *preference_list(INBOX, DEFAULT_RELAY_NAMES))
     cluster.kill(*preference_list(INBOX, DEFAULT_RELAY_NAMES)[:3])
 
     await receiver.receive_once(PEER)
