@@ -36,7 +36,6 @@ from linkchat.core.ports import (
     StoreOutcome,
 )
 from linkchat.core.repair import SYNC_DEADLINE_S, resync
-from linkchat.core.ring import is_primary
 from linkchat.core.roster import Roster
 from linkchat.core.types import (
     Credential,
@@ -138,9 +137,11 @@ class RelayNode:
 
     async def _probe_round(self) -> None:
         # The period runs from start to start, so a silent peer does not stretch it.
-        await asyncio.gather(
-            probe(self._peers, self.view), self._clock.sleep(self._probe_interval_s)
-        )
+        period = asyncio.create_task(self._clock.sleep(self._probe_interval_s))
+        try:
+            await probe(self._peers, self.view)
+        finally:
+            await period
 
     async def _sweep(self) -> None:
         if removed := self._store.expire():
@@ -201,17 +202,12 @@ class RelayNode:
 
     async def status(self) -> RelayStatus:
         counts = self._store.counts()
-        names = self._roster.names
         return RelayStatus(
             name=self.name,
             state=self._state,
             records=counts.records,
             mailboxes=counts.mailboxes,
-            hinted_records=sum(
-                len(self._store.ids(mailbox_id))
-                for mailbox_id in self._store.mailboxes()
-                if not is_primary(self.name, mailbox_id, names)
-            ),
+            hinted_records=counts.hinted_records,
             loops_last_ok=dict(self._loops_last_ok),
             epoch=self.epoch,
             roster_fingerprint=self._roster.fingerprint,

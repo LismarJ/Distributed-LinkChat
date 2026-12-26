@@ -29,7 +29,7 @@ from linkchat.core.ports import (
 from linkchat.core.ring import primaries
 from linkchat.core.roster import DEFAULT_RELAY_NAMES, Address, Roster
 from linkchat.core.types import MailboxId, RelayName, UserId
-from linkchat.native.__main__ import main
+from linkchat.native.__main__ import _serve, main
 from linkchat.native.logs import JsonLines
 from linkchat.native.peers import connect_peers
 from linkchat.native.relay import RelayNode
@@ -195,6 +195,40 @@ async def test_logs_never_hold_a_mailbox_id(caplog: pytest.LogCaptureFixture) ->
 
     assert any('"event": "store"' in line for line in lines)
     assert not any(re.search(r"[0-9a-f]{64}", line) for line in lines)
+
+
+async def test_a_probe_round_that_fails_still_lasts_its_period(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Otherwise ten brief failures pass in an instant and end the relay."""
+
+    async def broken(*_: object) -> None:
+        raise KeyError(MAILBOX)
+
+    monkeypatch.setattr("linkchat.native.relay.probe", broken)
+    node = alone()
+    started = time.monotonic()
+    with pytest.raises(KeyError):
+        await node._probe_round()
+    assert time.monotonic() - started >= 0.03  # the period is 0.05
+
+
+async def test_a_relay_whose_work_fails_exits_1_and_says_where(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    async def broken(*_: object, **__: object) -> None:
+        raise KeyError(MAILBOX)
+
+    monkeypatch.setattr("linkchat.native.relay.resync", broken)
+
+    assert await _serve(alone(), ROSTER, 0) == 1
+
+    (fields,) = [
+        r.__dict__["fields"] for r in caplog.records if r.message == "loop.failed"
+    ]
+    assert fields["error"] == "KeyError"
+    assert "test_native_relay.py:" in fields["where"]
+    assert MAILBOX not in str(fields)
 
 
 # -- seven relays -----------------------------------------------------------

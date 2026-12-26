@@ -11,6 +11,7 @@ import logging
 import os
 import signal
 import sys
+import traceback
 from collections.abc import Mapping, Sequence
 from contextlib import suppress
 
@@ -98,7 +99,16 @@ async def _serve(node: RelayNode, roster: Roster, port: int) -> int:
             await running
         return 0
 
-    fields = {"loop": "relay", "error": type(running.exception()).__name__}
+    failure = running.exception()
+    while isinstance(failure, BaseExceptionGroup):  # `run` wraps what its tasks raise.
+        failure = failure.exceptions[0]
+    assert failure is not None
+    frame = traceback.extract_tb(failure.__traceback__)[-1]
+    fields = {
+        "loop": "relay",
+        "error": type(failure).__name__,
+        "where": f"{frame.filename}:{frame.lineno}",
+    }
     log.error("loop.failed", extra={"fields": fields})
     return 1
 
