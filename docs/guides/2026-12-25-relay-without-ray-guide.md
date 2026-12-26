@@ -115,6 +115,8 @@ With the first two removed, the other tests of `directory.py`, the partition tes
 
 ## 8. Known limits
 
+The full and current list is in [the known problems](../KNOWN-ISSUES.md). These four matter for this change:
+
 - **A copy missed while a relay is running is not repaired.** Only a restart refills a relay, until S5.
 - **A very full relay may not refill in 5 seconds.** Each page reads the whole store again. The other holders still have the mail, and S5 will bring the rest.
 - **Two log lines from phase 1 contain a full user id**, against section 6 of the [interface freeze](../design/phase-2-interface-freeze.md): `receive loop for … failed` in `receiver.py` and `fetch of …'s bundle raised` in `crypto/bundle.py`. They are not fixed yet.

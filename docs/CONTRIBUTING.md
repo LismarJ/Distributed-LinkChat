@@ -56,7 +56,8 @@ anything.
 - **Real connections:** the `tests/test_native_*.py` files test our own runtime, most of them
   over real sockets on this computer.
 
-Two tests can fail for a reason that is not your change (25 December):
+Two tests can fail for a reason that is not your change. The reasons are in the
+[known problems](KNOWN-ISSUES.md), K6 and K8:
 
 | Test | When |
 |---|---|
@@ -85,5 +86,7 @@ Two tests can fail for a reason that is not your change (25 December):
 - [ ] New behaviour has a test.
 - [ ] If you changed an interface that both developers use, you followed section 10 of the
       [interface freeze](design/phase-2-interface-freeze.md).
+- [ ] If you found a problem and did not fix it, or fixed one, the
+      [known problems](KNOWN-ISSUES.md) say so.
 - [ ] New documents have a line in the [index](README.md), and decisions have an ADR.
 - [ ] The other developer reviews it. We open pull requests by hand.

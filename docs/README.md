@@ -33,6 +33,7 @@ and the team confirmed on 21 December that it exists
    between the two developers. Read it before writing phase 2 code.
 3. [`planning/phase-2-blueprint.md`](planning/phase-2-blueprint.md), who builds what and when.
 4. [`CONTRIBUTING.md`](CONTRIBUTING.md), how to set up, test and submit a change.
+5. [`KNOWN-ISSUES.md`](KNOWN-ISSUES.md), what fails, what is missing and what the system will not do.
 
 ADRs 0020 to 0033 record the decisions. The last one,
 [ADR-0033](decisions/0033-simplify-the-phase-2-design.md), simplified the design on
