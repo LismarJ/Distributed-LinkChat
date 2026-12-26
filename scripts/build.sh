@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Build the one image every role runs from.
 set -euo pipefail
-source "$(dirname "$0")/env.sh"
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+source scripts/native/env.sh
 require_docker
 
-cd "${REPO_ROOT}"
 docker build --tag "${IMAGE}" .
 
 echo
