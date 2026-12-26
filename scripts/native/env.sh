@@ -58,7 +58,7 @@ require_docker() {
 
 require_image() {
   if ! docker image inspect "${IMAGE}" >/dev/null 2>&1; then
-    echo "image ${IMAGE} does not exist. Build it first." >&2
+    echo "image ${IMAGE} does not exist. Build it first: scripts/build.sh" >&2
     exit 1
   fi
 }
