@@ -32,7 +32,6 @@ from linkchat.core.roster import CLIENT_CALLER, Roster
 from linkchat.core.types import (
     Credential,
     EnvelopeId,
-    IdsDigest,
     MailboxId,
     RelayName,
     UserId,
@@ -164,16 +163,6 @@ class Gateway:
         status: RelayStatus = await self._call(Op.STATUS, None)
         self._directory.check_roster(self._name, status.roster_fingerprint)
         return status
-
-    async def wait_for_mail(
-        self,
-        mailbox_id: MailboxId,
-        credential: Credential,
-        timeout_s: float,
-        known: IdsDigest | None = None,
-    ) -> bool:
-        """Phase 1 only. It goes with the port's own."""
-        raise NotImplementedError("use fetch")
 
     async def _call(self, op: Op, body: Any) -> Any:
         return await self._directory.call(self._name, op, body)

@@ -109,12 +109,6 @@ def test_it_knows_every_relay_and_no_other() -> None:
         directory.gateway(RelayName("relay-9"))
 
 
-async def test_the_call_that_only_phase_1_used_is_not_here() -> None:
-    gateway = connect_directory(ROSTER).gateway(ME)
-    with pytest.raises(NotImplementedError):
-        await gateway.wait_for_mail(MAILBOX, NO_CREDENTIAL, 1.0)
-
-
 # -- relays that fail ---------------------------------------------------------
 
 
