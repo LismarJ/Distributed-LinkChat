@@ -33,7 +33,7 @@ ones still missing.
 
 | # | Assumption or question | Effect if wrong | Settled at |
 |---|---|---|---|
-| A1 | **Two developers (confirmed by the team, 2026-12-21)**: Dev A (relay track) and Dev B (client and infrastructure track), as in phase 1. Which person takes which track is still to be written in §3 at S0 | Re-split §3 | S0 |
+| A1 | **Two developers (confirmed by the team, 2026-12-21)**: Dev A (relay track) and Dev B (client and infrastructure track), as in phase 1. Dev A is Jocdan and Dev B is Lianet | Re-split §3 | S0 |
 | A2 | **Both available every day from 22 to 31 December, and on 1 January until the deadline at the end of that day** (team, 2026-12-21): about 10.5 to 11 person-days each | If someone is away, the cut list (§5) applies earlier | Answered |
 | A3 | No phase 2 code exists today (verified from git, 2026-12-21) | — | — |
 | A4 | The ADRs are accepted as proposed | — | **Done 2026-12-21**: all twelve accepted, and the contract amended |
@@ -64,8 +64,8 @@ Conventional commits. The team opens pull requests by hand. The developer who
 did *not* write a step reviews it, which is also how each author learns the
 other's mechanisms for the individual phase 3 defence.
 
-**Graded mechanisms are written by their owner.** Phase 1's rule (the headers
-of `core/replication.py` and `core/repair.py`) still applies. The bodies of
+**Graded mechanisms are written by their owner.** Phase 1's rule
+([work plan](phase-1-work-plan.md) §7) still applies. The bodies of
 `target_set`, the anti-entropy plan and the read path are
 written by the developer who will defend them. Agents may write tests,
 plumbing and scripts.
@@ -75,43 +75,57 @@ correctness lives, and for S7's analysis; *default* elsewhere.
 
 ## 3. The split, and the dependency graph
 
-| | Dev A, relay track | Dev B, client and infrastructure track |
+| | Dev A (Jocdan), relay track | Dev B (Lianet), client and infrastructure track |
 |---|---|---|
 | Owns | Core placement and repair, the relay node, reachability, anti-entropy | The transport, the client directory, image and scripts, the fake transport's partitions, fault injection, the workload and measurements, TLS if there is time |
 | Steps | S1, S3, S5 | S2a, S4, S2b, S5f, S6, S9 |
 | Defends at phase 3 | Why two failures plus a partition lose nothing (C1, C2, C4, C6; Report 4 §5.3) | What is on the wire, who may call what, how faults were injected and measured |
 | Shared | S0, S7, S8, and reviewing each other's steps |
 
+```mermaid
+flowchart TB
+    S0["<b>S0</b> decide, freeze, tag 3887ae9<br/>both · 22 Dec"]
+    S1["<b>S1</b> roster, read-all, Ray removed<br/>Dev A · 22–23 Dec"]
+    S2a["<b>S2a</b> wire, transport, server, fault table<br/>Dev B · 22–23 Dec"]
+    S3["<b>S3</b> relay node: probes, epochs, startup pull<br/>Dev A · 24–26 Dec"]
+    S4["<b>S4</b> client directory, image, scripts<br/>Dev B · 24–25 Dec"]
+    S4e["<b>S4</b> end to end with S3<br/>Dev B · 27 Dec, afternoon"]
+    S2b["<b>S2b</b> TLS<br/>Dev B · 26 Dec"]
+    S5f["<b>S5f</b> fake link matrix<br/>Dev B · 27 Dec, morning"]
+    S5["<b>S5</b> anti-entropy and partition fuzz<br/>Dev A · 27–29 Dec"]
+    S6["<b>S6</b> partitions, scripts, scenarios, workload<br/>Dev B · 28–29 Dec"]
+    S7["<b>S7</b> integrate, tune, measure<br/>both · 30–31 Dec"]
+    S9["<b>S9</b> Ray baseline from the tag<br/>Dev B · 31 Dec, morning"]
+    S8["<b>S8</b> contract, docs, report, submit<br/>both · 31 Dec – 1 Jan, the deadline"]
+
+    S0 ==> S1 & S2a
+    S1 ==> S3
+    S2a ==> S3
+    S2a --> S4
+    S1 --> S5f
+    S4 --> S2b
+    S4 --> S4e
+    S3 --> S4e
+    S3 ==> S5
+    S5f -->|for the fuzz| S5
+    S4e --> S6
+    S5 -.->|for the partition<br/>scenarios to pass| S6
+    S5 ==> S7
+    S6 --> S7
+    S6 --> S9
+    S7 ==> S8
+    S9 --> S8
+
+    classDef devA fill:#dbeafe,stroke:#1d4ed8,color:#111
+    classDef devB fill:#dcfce7,stroke:#15803d,color:#111
+    classDef both fill:#f3f4f6,stroke:#4b5563,color:#111
+    class S1,S3,S5 devA
+    class S2a,S4,S4e,S2b,S5f,S6,S9 devB
+    class S0,S7,S8 both
 ```
- 22 Dec AM        ┌────────────────────┐
-                  │ S0 decide, freeze, │  both
-                  │ tag 3887ae9        │
-                  └───┬────────────┬───┘
-                      │            │
-  22–23 Dec  ┌────────▼───────┐ ┌──▼──────────────────────┐
-             │ S1 roster,     │ │ S2a wire, transport,    │  ◄─ critical path
-             │ read-all, Ray  │ │ server, fault table     │
-             │ removed   (A)  │ │ (plain TCP)        (B)  │
-             └────────┬───────┘ └──┬──────────────┬───────┘
-                      │            │              │
-  24–26 Dec  ┌────────▼────────────▼───┐   ┌──────▼─────────────────┐
-             │ S3 relay node: probes,  │   │ S4 client directory,   │ 24–25 (B)
-             │ epochs, startup pull (A)│──►│ image, scripts     (B) │
-             └────────┬────────────────┘   │ S2b TLS            (B) │ 26
-                      │                    └──────┬─────────────────┘
-  27–29 Dec  ┌────────▼────────────────┐   ┌──────▼─────────────────┐
-             │ S5 anti-entropy and     │◄──│ S5f fake link matrix   │ 27 AM (B)
-             │ partition fuzz       (A)│   │ S4 end-to-end with S3  │ 27 PM (B)
-             └────────┬────────────────┘   │ S6 partitions, scripts,│ 28–29 (B)
-                      │                    │ scenarios, workload    │
-                      │                    └──────┬─────────────────┘
-  30–31 Dec  ┌────────▼───────────────────────────▼────┐
-             │ S7 integrate, tune, measure      (both) │  S9 Ray baseline from
-             └────────────────────┬────────────────────┘  the tag, 31 AM (B)
-  31 Dec –   ┌────────────────────▼────────────────────┐
-  1 Jan      │ S8 contract, docs, report, submit (both)│  end of 1 Jan: deadline
-             └─────────────────────────────────────────┘
-```
+
+Blue is Dev A, green is Dev B, grey is both. An arrow means "depends on what comes
+before it". Thick arrows are the critical path.
 
 **Critical path:** S0 → S2a and S1 → S3 → S5 → S7 → S8. S2a is on it,
 because the relay node is built on the transport. **Parallel pairs:** S1 ‖ S2a,
@@ -147,22 +161,21 @@ What this changes:
 
 ### The December steps
 
-
-| Step | Owner | Person-days | Calendar |
-|---|---|---|---|
-| S0 | Both | 0.25 each | 22 Dec morning |
-| S1 | A | 1.75 | 22–23 Dec |
-| S2a | B | 1.75 | 22–23 Dec |
-| S3 | A | 3.0 | 24–26 Dec |
-| S4 | B | 2.5 | 24–25 Dec, and the end-to-end on 27 Dec afternoon |
-| S2b (TLS) | B | 1.0 | 26 Dec |
-| S5f | B | 0.5 | 27 Dec morning |
-| S5 | A | 3.0 | 27–29 Dec |
-| S6 | B | 2.0 | 28–29 Dec |
-| S7 | A 1.5, B 1.0 | — | 30 Dec, and 31 Dec morning for Dev A |
-| S9 (Ray baseline) | B | 0.5 | 31 Dec morning |
-| S8 | Both | 1.0 each | 31 Dec afternoon, 1 Jan morning |
-| **Total** | | **A ≈ 10.5, B ≈ 10.5** | against about 11 available each (A2) |
+| Step | Owner | Person-days | Calendar | State, 25 Dec |
+|---|---|---|---|---|
+| S0 | Both | 0.25 each | 22 Dec morning | Done, except the joint reading and X3 |
+| S1 | A | 1.75 | 22–23 Dec | **Merged** (pull request 24) |
+| S2a | B | 1.75 | 22–23 Dec | **Merged** (pull request 22) |
+| S3 | A | 3.0 | 24–26 Dec | **Merged** (pull request 25), except `inspect`, which waits for S4 |
+| S4 | B | 2.5 | 24–25 Dec, and the end-to-end on 27 Dec afternoon | Started: `feat/p2-s4-directory` has the directory and some of the scripts |
+| S2b (TLS) | B | 1.0 | 26 Dec | — |
+| S5f | B | 0.5 | 27 Dec morning | — |
+| S5 | A | 3.0 | 27–29 Dec | — |
+| S6 | B | 2.0 | 28–29 Dec | — |
+| S7 | A 1.5, B 1.0 | — | 30 Dec, and 31 Dec morning for Dev A | — |
+| S9 (Ray baseline) | B | 0.5 | 31 Dec morning | — |
+| S8 | Both | 1.0 each | 31 Dec afternoon, 1 Jan morning | — |
+| **Total** | | **A ≈ 10.5, B ≈ 10.5** | against about 11 available each (A2) | |
 
 **Checked arithmetic** (the second review found B's total stated wrongly):
 - A = 0.25 + 1.75 + 3.0 + 3.0 + 1.5 + 1.0 = **10.5**.
@@ -263,7 +276,7 @@ feature freeze on 17 January. If it is not built, it stays a stated limit.
 
 **Done on 2026-12-21:** tasks 3 (the tag), 5 and 7, and the decisions in
 task 1 (all twelve ADRs accepted). **Done on 2026-12-22:** task 4, the freeze.
-**Still to do:** the joint reading, the names, and candidate X3.
+**Still to do:** the joint reading, and candidate X3.
 
 **Context.** Twelve ADRs (0020 to 0031) were *proposed*. Nothing should be
 built on an ADR the team has not accepted. Phase 1 froze `core/ports.py` at a
@@ -312,6 +325,10 @@ in-process test addressing. The Ray system must be tagged before S1 deletes it
 
 **Owner:** Dev A · **When:** 22–23 Dec · **Depends on:** S0 (tag, frozen ports) · **Model:** strongest
 **Parallel with:** S2a
+**Merged, 2026-12-25** ([guide](../guides/2026-12-25-relay-without-ray-guide.md)). What differs from the tasks below:
+- `mailboxes_not_ours` is deleted and `placement_fingerprint` moved into `tests/test_ring.py`: only tests used them;
+- `LINKCHAT_POLL_INTERVAL_S` is not read yet, because the client's entry point is a stub until S4.
+
 **Changed by [ADR-0032](../decisions/0032-freeze-the-phase-2-interfaces-as-code.md) (2026-12-22):**
 - tasks 1 and 8 are mostly done;
 - `ring.py` and `MailboxStore` take the relay **names**, not a `Roster`;
@@ -445,9 +462,10 @@ without touching callers. The protocol is in
    exceptions.
 2. `linkchat/native/transport.py`:
    `async def call(name, op, body, *, timeout, resolver, ssl=None) -> Any`.
-   - It resolves the name through the injected resolver (Docker DNS by
-     default, or a `name=host:port` roster entry), connects, sends one frame,
-     reads one frame and closes.
+   - It gets the relay's fixed address from its roster entry
+     (`name=host:port`) through the injected resolver, connects, sends one
+     frame, reads one frame and closes. Docker's DNS is not used unless the
+     examiners approve it (ADR-0021).
    - A timeout or a refused connection becomes `RelayUnreachable`.
    - It consults the fault table before connecting.
 3. `linkchat/native/faults.py`: per (caller, callee): drop, delay, lose some,
@@ -502,6 +520,9 @@ revert freely.
 **Owner:** Dev A · **When:** 24–26 Dec · **Depends on:** S1, S2a · **Model:** default (strongest for the hysteresis and epoch tests)
 
 **Changed by [ADR-0032](../decisions/0032-freeze-the-phase-2-interfaces-as-code.md) (2026-12-22):** `native/peers.py` moves to S2a, and this step deletes the old `RelayPeers.pull`.
+
+**Merged, 2026-12-25** ([guide](../guides/2026-12-25-relay-without-ray-guide.md)), except
+`inspect` (task 6), which needs S4's `directory.py`.
 
 **Context.** A relay is now a plain process: one event loop, a `MailboxStore`,
 background loops under supervision, `SYNCING` then `READY` (SDD §7.1). While
@@ -582,8 +603,8 @@ Ray. Containers start one by one, in any order, without Compose, under
    `client`.
 4. `scripts/native/`:
    - `env.sh`, `net-up.sh`;
-   - `up-relay.sh <i>`, with `--init` and an optional `--restart=on-failure`
-     toggle;
+   - `up-relay.sh <i>`, with `--init` and a fixed `--ip` (ADR-0021), and
+     without `--restart` unless the examiners approve it (ADR-0026);
    - `up-client.sh <i>`, `up.sh`, `down.sh`, `status.sh`;
    - `kill-nodes.sh`, `kill-process.sh`.
 5. Measure memory per relay (`docker stats`) and record it in the SDD (Q9).

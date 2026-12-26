@@ -124,6 +124,14 @@ class Server:
         self._connections.add(connection)
         connection.add_done_callback(self._connections.discard)
 
+        def close_if_never_ran(done: asyncio.Task[None]) -> None:
+            # A task cancelled before it first ran never reaches the abort in
+            # `_serve`, and a connection left open keeps `close` waiting for ever.
+            if done.cancelled():
+                writer.transport.abort()
+
+        connection.add_done_callback(close_if_never_ran)
+
     async def _serve(
         self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
     ) -> None:

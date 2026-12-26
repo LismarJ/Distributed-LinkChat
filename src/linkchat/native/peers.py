@@ -17,13 +17,11 @@ from linkchat.core.ports import (
     DigestQuery,
     PeerReply,
     PullPage,
-    PullResult,
     PushBatch,
     Record,
     RelayPeers,
     RelayUnreachable,
     StoreOutcome,
-    Tombstone,
 )
 from linkchat.core.roster import InvalidRoster, Roster
 from linkchat.core.types import EnvelopeId, Epoch, MailboxId, RelayName
@@ -82,16 +80,12 @@ class Peers:
         response = await self._transport.call(peer, Op.FETCH_IDS, body)
         return PeerReply(response.epoch, response.body)
 
-    # Phase 1 only. They go with the port's own.
-
-    async def pull(self, peer: RelayName, for_relay: RelayName) -> PullResult:
-        raise NotImplementedError("use pull_page")
+    # Phase 1 only. It goes with the port's own.
 
     async def handoff(
         self,
         peer: RelayName,
         records: Sequence[Record],
-        tombstones: Sequence[Tombstone],
     ) -> None:
         raise NotImplementedError("use push")
 

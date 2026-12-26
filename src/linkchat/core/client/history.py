@@ -552,13 +552,6 @@ class History:
         )
         return True
 
-    def trim_seen(self, older_than: float) -> int:
-        """Forget ids past TTL plus a margin: relays can no longer offer them."""
-        with self._tx() as db:
-            return db.execute(
-                "DELETE FROM seen WHERE seen_at < ?", (older_than,)
-            ).rowcount
-
     # -- sessions -----------------------------------------------------------
 
     def load_sessions(self, peer: UserId) -> list[SessionRow]:

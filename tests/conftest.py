@@ -21,7 +21,7 @@ class FakeClock:
     """A `Clock` that only moves when a test moves it.
 
     `sleep` returns at once and advances the clock instead of waiting, so a
-    seven-day tombstone lifetime can be tested in microseconds.
+    seven-day message lifetime can be tested in microseconds.
     """
 
     def __init__(self, now: float = 1_000_000.0) -> None:

@@ -14,7 +14,6 @@ from linkchat.core.client.client import ChatClient
 from linkchat.core.client.history import History, MessageState
 from linkchat.core.client.mailbox_ids import mailbox_for
 from linkchat.core.clock import SystemClock
-from linkchat.core.constants import RELAY_NAMES
 from linkchat.core.crypto.acks import identity_signer, sign_ack
 from linkchat.core.crypto.sessions import NoBundle, RelaysUnavailable
 from linkchat.core.envelope import ENVELOPE_SIZE, envelope_id
@@ -22,6 +21,7 @@ from linkchat.core.payload import Clock2, Payload
 from linkchat.core.ports import CredentialRejected, Record
 from linkchat.core.replication import SendResult, send_to_three
 from linkchat.core.ring import primaries
+from linkchat.core.roster import DEFAULT_RELAY_NAMES
 from linkchat.core.types import Credential, RelayName
 
 from .fakes.transport import FakeCluster
@@ -38,14 +38,16 @@ class Relays:
         """Stores on the three primaries only. Enough until R5 exists."""
         self.stored.append(record)
         directory = self.cluster.directory()
-        names = primaries(record.mailbox_id)
+        names = primaries(record.mailbox_id, DEFAULT_RELAY_NAMES)
         await asyncio.gather(*(directory.gateway(n).store(record) for n in names))
         return SendResult(confirmed_relays=tuple(names))
 
     async def hold_only(self, record: Record) -> SendResult:
         """Confirms without storing: the test places the record itself."""
         self.stored.append(record)
-        return SendResult(confirmed_relays=tuple(primaries(record.mailbox_id)))
+        return SendResult(
+            confirmed_relays=tuple(primaries(record.mailbox_id, DEFAULT_RELAY_NAMES))
+        )
 
 
 def make_client(path: Path, relays: Relays, send=None) -> ChatClient:
@@ -148,14 +150,14 @@ async def test_no_relay_answering_is_not_mistaken_for_no_bundle(tmp_path) -> Non
     bob = make_client(tmp_path / "bob.db", relays)
     alice.add_contact(bob.me)
     await bob.publish()
-    relays.cluster.kill(*RELAY_NAMES)
+    relays.cluster.kill(*DEFAULT_RELAY_NAMES)
 
     with pytest.raises(RelaysUnavailable) as raised:
         await alice.send(bob.me, "anyone?")
     assert isinstance(raised.value, NoBundle)
     assert texts(alice, bob.me) == []
 
-    relays.cluster.revive(*RELAY_NAMES)
+    relays.cluster.revive(*DEFAULT_RELAY_NAMES)
     await alice.send(bob.me, "now")
     assert texts(alice, bob.me) == ["now"]
 
@@ -197,7 +199,7 @@ async def test_a_backlog_is_read_in_ratchet_order(tmp_path) -> None:
 
     directory = relays.cluster.directory()
     for record in reversed(relays.stored):
-        for name in primaries(record.mailbox_id):
+        for name in primaries(record.mailbox_id, DEFAULT_RELAY_NAMES):
             await directory.gateway(name).store(record)
 
     assert await bob.receiver.receive_once(alice.me) == 30
@@ -223,7 +225,7 @@ async def test_a_held_message_is_announced_again_when_released(tmp_path) -> None
     await alice.send(bob.me, "held")
     await alice.outbox.run_once()
     held = relays.stored[1]  # "lost" never reaches a relay
-    for name in primaries(held.mailbox_id):
+    for name in primaries(held.mailbox_id, DEFAULT_RELAY_NAMES):
         await relays.cluster.directory().gateway(name).store(held)
     events = bob.events.subscribe()
 
@@ -251,12 +253,12 @@ async def test_mallory_cannot_write_as_alice(tmp_path) -> None:
     )
     mailbox = mailbox_for(alice.me, bob.me)
     record = Record(mailbox, envelope_id(forged), forged, relays.cluster.clock.now() + 60)
-    for name in primaries(mailbox):
+    for name in primaries(mailbox, DEFAULT_RELAY_NAMES):
         await relays.cluster.directory().gateway(name).store(record)
 
     assert await bob.receiver.receive_once(alice.me) == 0
     assert texts(bob, alice.me) == []
-    first = primaries(mailbox)[0]
+    first = primaries(mailbox, DEFAULT_RELAY_NAMES)[0]
     assert relays.cluster.stores[first].has(mailbox, record.envelope_id)  # not acked
 
 
@@ -271,13 +273,15 @@ async def test_mallory_knows_both_ids_but_cannot_delete_bobs_mail(tmp_path) -> N
     eids = [record.envelope_id for record in relays.stored]
     forged = sign_ack(identity_signer(mallory.identity), alice.me, mailbox, eids)
 
-    for name in primaries(mailbox):
+    for name in primaries(mailbox, DEFAULT_RELAY_NAMES):
         with pytest.raises(CredentialRejected):
             await relays.cluster.directory().gateway(name).ack(mailbox, forged, eids)
 
     assert await bob.receiver.receive_once(alice.me) == 1
     assert texts(bob, alice.me) == ["for Bob only"]
-    for name in primaries(mailbox):  # and Bob's own, signed ack did clear it
+    for name in primaries(
+        mailbox, DEFAULT_RELAY_NAMES
+    ):  # and Bob's own, signed ack did clear it
         assert (
             await relays.cluster.directory().gateway(name).fetch(mailbox, Credential(b""))
             == []

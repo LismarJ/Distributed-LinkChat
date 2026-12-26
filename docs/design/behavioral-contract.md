@@ -1,6 +1,6 @@
 # The behavioural contract
 
-**Status:** frozen at the phase 1 exit gate, 2026-11-26 · **Amended:** 2026-11-28 and 2026-12-21 (§7)
+**Status:** frozen at the phase 1 exit gate, 2026-11-26 · **Amended:** 2026-11-28, 2026-12-21 and 2026-12-25 (§7)
 **Required by:** the examiners' methodology, *Required Phase 1 artifacts* item 3
 **Frozen at:** the phase 1 exit gate. Changes after that need an explicit justification, recorded here and in an ADR.
 
@@ -57,7 +57,7 @@ Paths are stable; this is the contract.
 | Send a message | `POST /api/conversations/{peer}/messages` | `201` `{envelope_id, state: "pending"}` | `404` not a contact · `409` contact's keys not yet published · `503` no relay answered for the keys · `413` message too long |
 | Read a conversation | `GET /api/conversations/{peer}` | `200` `{peer, messages: [...]}` | `404` not a contact |
 | Watch for changes | `WS /api/ws` | `{kind, peer, envelope_id}` per change | socket closes |
-| Inspect the relay tier | `GET /api/relays[?peer=]` | `200` `[{name, state, records, tombstones, hinted_records, holds_mailbox, rank}]` | `404` unknown `peer` |
+| Inspect the relay tier | `GET /api/relays[?peer=]` | `200` `[{name, state, records, hinted_records, holds_mailbox, rank}]` | `404` unknown `peer` |
 
 A **UserId** is 64 lowercase hex digits: BLAKE2b-256 of an Ed25519 identity
 public key. It is self-certifying — holding the key proves the id — which is
@@ -216,3 +216,7 @@ rule.
 and failure requirements that phase 2 adds, and the last two correct claims
 that were already wrong in phase 1. Section 6's prediction, that removing Ray
 would need no change here, held.
+
+**2026-12-25.** `GET /api/relays` no longer returns `tombstones`: phase 2 relays
+keep none ([ADR-0033](../decisions/0033-simplify-the-phase-2-design.md)). The
+browser panel drops the same count.

@@ -15,7 +15,7 @@ things, all from the credential itself:
 Nothing the relay holds is consulted, so a relay restarted a moment ago, with no
 bundles in memory, checks an ack as well as one that has run for days.
 
-What this leaves open, on purpose: `fetch` and `wait_for_mail` take no proof,
+What this leaves open, on purpose: `fetch` takes no proof,
 because they return only fixed-size ciphertext. A replayed ack acknowledges the
 same records again, which is idempotent and therefore harmless.
 """

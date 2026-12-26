@@ -8,6 +8,7 @@ import ssl
 from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager, suppress
 from typing import Any
+from unittest.mock import MagicMock
 
 import msgpack
 import pytest
@@ -429,6 +430,17 @@ async def test_an_answer_nobody_takes_does_not_keep_its_place(
         await asyncio.sleep(0.5)
         await transport.call(ME, Op.STORE, RECORD)
     await asyncio.wait_for(running.close(), 2)
+
+
+async def test_a_connection_cancelled_before_it_ran_is_still_closed() -> None:
+    """Otherwise `close` waits for it for ever."""
+    running = await server.start_server(Relay(), ROSTER, host="127.0.0.1", port=0)
+    writer = MagicMock()
+
+    running._accept(asyncio.StreamReader(), writer)
+    await asyncio.wait_for(running.close(), 2)
+
+    writer.transport.abort.assert_called()
 
 
 async def test_a_connection_over_the_limit_is_closed_without_an_answer(
