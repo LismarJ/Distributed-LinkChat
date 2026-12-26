@@ -22,6 +22,7 @@ from x3dh import Bundle
 
 from linkchat.core.constants import MAX_BUNDLE_BYTES
 from linkchat.core.crypto.identity import user_id_of
+from linkchat.core.crypto.suite import signed_the_prekey
 from linkchat.core.ports import BundleRejected, RelayDirectory, RelayError
 from linkchat.core.types import RelayName, UserId
 
@@ -80,7 +81,8 @@ def decode_bundle(data: bytes, expected: UserId) -> Bundle:
 
     Raises:
         InvalidBundle: on malformed or too many bytes, an unknown version, bad
-            key lengths, or an identity key whose hash is not `expected`.
+            key lengths, an identity key whose hash is not `expected`, or a prekey
+            that this identity key did not sign.
     """
     # Unknown fields are ignored below, so without this anyone could have a relay
     # keep as much as fits in a message under their own user id.
@@ -118,6 +120,11 @@ def decode_bundle(data: bytes, expected: UserId) -> Bundle:
     # Bob's UserId.
     if user_id_of(identity_key) != expected:
         raise InvalidBundle("the identity key belongs to another user")
+
+    # Anyone can copy Bob's identity key next to a prekey of their own. Nobody could
+    # read anything with it, but nobody new could write to Bob either.
+    if not signed_the_prekey(identity_key, signed_pre_key, signature):
+        raise InvalidBundle("the signature is not of this prekey by this user")
 
     return Bundle(
         identity_key=identity_key,
@@ -164,10 +171,8 @@ async def publish_bundle(
 def check_published_bundle(user_id: UserId, raw: bytes) -> None:
     """What a relay runs before storing a bundle. Raises `BundleRejected`.
 
-    The same binding check a reader applies (`decode_bundle` with `expected`),
-    moved forward to the relay so that a forged or garbage bundle is never
-    stored in the first place. A relay cannot verify more than that, and does
-    not need to: the signature on the signed prekey is checked by the reader.
+    The same check a reader applies (`decode_bundle` with `expected`), moved forward
+    to the relay so that a forged or garbage bundle never replaces the real one.
     """
     try:
         decode_bundle(raw, expected=user_id)
