@@ -5,13 +5,15 @@ One user: their keys, their history, and the page their browser opens.
 Settings, from the environment:
     LINKCHAT_RELAYS           the relays, in the format of `core/roster.py`
     LINKCHAT_DATA_DIR         where the SQLite file lives (default `data`)
+    LINKCHAT_HOST             who reaches the page (default 127.0.0.1: this machine)
     LINKCHAT_PORT             the port the page is on (default 8000)
     LINKCHAT_POLL_INTERVAL_S  seconds between two rounds of reading
     LINKCHAT_NODE_NAME        who it is in its logs and in the fault file
     LINKCHAT_LOG_LEVEL        default INFO
     LINKCHAT_FAULTS           the fault file, if any
 
-Exit codes: 0 after SIGTERM, 2 for bad configuration, 3 if the port is taken.
+Exit codes: 0 after SIGTERM, 2 for bad configuration or if another client is using
+the folder, 3 if the port is taken.
 """
 
 from __future__ import annotations
@@ -35,6 +37,9 @@ from linkchat.core.roster import CLIENT_CALLER, Roster
 from linkchat.native.directory import connect_directory
 from linkchat.native.logs import JsonLines
 
+DEFAULT_HOST = "127.0.0.1"
+"""The page asks for no password: whoever reaches it reads and writes as the user."""
+
 DEFAULT_PORT = 8000
 
 STOP_TIMEOUT_S = 5
@@ -54,7 +59,7 @@ def main(env: Mapping[str, str] = os.environ) -> int:
     try:
         uvicorn.run(
             create_app(client),
-            host="0.0.0.0",  # the container's; `up-client.sh` decides who reaches it
+            host=env.get("LINKCHAT_HOST", DEFAULT_HOST),
             port=port,
             log_config=None,  # ours
             access_log=False,  # its lines hold the user ids that are in the paths
@@ -79,6 +84,10 @@ def _configure(env: Mapping[str, str]) -> tuple[ChatClient, int]:
     logging.basicConfig(
         level=env.get("LINKCHAT_LOG_LEVEL", "INFO"), handlers=[handler], force=True
     )
+
+    # Its DEBUG lines hold what is sent to the browser, user ids included.
+    quiet = max(logging.INFO, logging.getLogger().level)
+    logging.getLogger("uvicorn.error").setLevel(quiet)
 
     directory = connect_directory(Roster.from_env(env))
     data_dir = Path(env.get("LINKCHAT_DATA_DIR", "data"))

@@ -31,13 +31,13 @@ for index in "$@"; do
   fi
   docker rm --force "${name}" >/dev/null 2>&1 || true
   # Published on this machine only: whoever opens the page reads and writes as the
-  # user, and it asks for no password.
+  # user, and it asks for no password. Inside its container it must listen on every
+  # address, or nothing could be published.
   # The volume is not phase 1's, so that the two systems never share a history.
   docker run --detach --init \
     --name "${name}" \
     --hostname "${name}" \
     --label "${LABEL}" \
-    --label linkchat.role=client \
     --network "${NETWORK}" \
     --publish "127.0.0.1:${port}:8000" \
     --volume "linkchat-native-client-${index}:/data" \
@@ -45,6 +45,7 @@ for index in "$@"; do
     --env "LINKCHAT_NODE_NAME=${name}" \
     --env "LINKCHAT_DATA_DIR=/data" \
     --env "LINKCHAT_PORT=8000" \
+    --env "LINKCHAT_HOST=0.0.0.0" \
     "${IMAGE}" client >/dev/null
   echo "started ${name} on http://localhost:${port}"
 done

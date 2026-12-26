@@ -170,6 +170,9 @@ class History:
         self._conn = sqlite3.connect(
             str(path), isolation_level=None, check_same_thread=False
         )
+        # One program at a time. Two would encrypt with the same keys, and the other
+        # user could read only one of them. Before WAL, which takes the lock.
+        self._conn.execute("PRAGMA locking_mode=EXCLUSIVE")
         self._conn.execute("PRAGMA journal_mode=WAL")
         self._conn.execute("PRAGMA synchronous=FULL")
         self._conn.execute("PRAGMA foreign_keys=ON")

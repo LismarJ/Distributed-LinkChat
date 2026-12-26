@@ -15,9 +15,13 @@ from typing import Any
 
 import httpx
 import pytest
+import uvicorn
 
 from linkchat.client_app.__main__ import main
+from linkchat.core.client.history import History
 from linkchat.core.crypto.bundle import fetch_bundle
+from linkchat.core.envelope import envelope_id
+from linkchat.core.ports import Record
 from linkchat.core.roster import DEFAULT_RELAY_NAMES
 from linkchat.native.logs import JsonLines
 
@@ -30,8 +34,10 @@ TEXT = "a text that no log may hold"
 
 
 @pytest.fixture
-def own_logging() -> Iterator[None]:
-    """`main` sets the handlers of the whole process. Put pytest's back."""
+def in_this_process(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """`main` sets the handlers of the whole process: put pytest's back. And it must
+    not serve, or a test in which it should have stopped would never end."""
+    monkeypatch.setattr(uvicorn, "run", lambda *_, **__: pytest.fail("it started"))
     root = logging.getLogger()
     handlers, level = root.handlers[:], root.level
     yield
@@ -39,7 +45,7 @@ def own_logging() -> Iterator[None]:
     root.setLevel(level)
 
 
-@pytest.mark.usefixtures("own_logging")
+@pytest.mark.usefixtures("in_this_process")
 @pytest.mark.parametrize(
     "wrong",
     [
@@ -49,7 +55,7 @@ def own_logging() -> Iterator[None]:
         {"LINKCHAT_POLL_INTERVAL_S": "0"},
         {"LINKCHAT_POLL_INTERVAL_S": "nan"},
         {"LINKCHAT_LOG_LEVEL": "LOUD"},
-        {"LINKCHAT_DATA_DIR": "/dev/null/data"},
+        {"LINKCHAT_DATA_DIR": str(Path(__file__) / "data")},
     ],
 )
 def test_bad_configuration_is_one_line_and_exit_2(
@@ -59,12 +65,48 @@ def test_bad_configuration_is_one_line_and_exit_2(
     assert len(capsys.readouterr().err.strip().splitlines()) == 1
 
 
+@pytest.mark.usefixtures("in_this_process")
+def test_two_programs_cannot_use_the_same_folder(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Both would encrypt with the same keys, and the other user could not read it."""
+    first = History(tmp_path / "client.db")
+    assert main({"LINKCHAT_DATA_DIR": str(tmp_path)}) == 2
+    assert "locked" in capsys.readouterr().err
+    first.close()
+
+
+@pytest.mark.usefixtures("in_this_process")
+@pytest.mark.parametrize(
+    "env, host", [({}, "127.0.0.1"), ({"LINKCHAT_HOST": "0.0.0.0"}, "0.0.0.0")]
+)
+def test_only_this_machine_reaches_the_page_unless_told_otherwise(
+    env: dict[str, str], host: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Whoever reaches it reads and writes as the user, without a password."""
+    served: dict[str, Any] = {}
+    monkeypatch.setattr(uvicorn, "run", lambda app, **options: served.update(options))
+    monkeypatch.setattr(signal, "signal", lambda *_: None)
+    assert main({"LINKCHAT_DATA_DIR": str(tmp_path), **env}) == 0
+    assert served["host"] == host
+
+
 async def test_failures_are_logged_without_saying_who(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     relays = Relays()
     alice, bob = await two_friends(tmp_path, relays)
     caplog.set_level(logging.DEBUG)
+
+    # An envelope with the right size and id that does not open.
+    now = relays.cluster.clock.now()
+    await alice.channel.send(bob.me, TEXT, sent_at=now, expires_at=now + 60)
+    [item] = alice.history.due_outbox(now)
+    broken = item.envelope[:-1] + bytes([item.envelope[-1] ^ 1])
+    record = Record(item.mailbox_id, envelope_id(broken), broken, item.expires_at)
+    store = relays.cluster.directory().gateway(DEFAULT_RELAY_NAMES[0]).store
+    assert (await store(record)).accepted
+    await bob.receiver.receive_once(alice.me)
 
     # Relays that serve the bundle of somebody else, and a history that is closed.
     for keys in relays.cluster.prekeys.values():
@@ -76,8 +118,10 @@ async def test_failures_are_logged_without_saying_who(
     await alice.stop()
 
     lines = [JsonLines("alice").format(record) for record in caplog.records]
+    assert any("cannot read envelope" in line for line in lines)
     assert any("invalid bundle" in line for line in lines)
-    assert any(json.loads(line).get("error") == "ProgrammingError" for line in lines)
+    failures = [json.loads(line) for line in lines if "ProgrammingError" in line]
+    assert failures and all(".py:" in failure["where"] for failure in failures)
     assert not [s for s in (alice.me, bob.me) if s in "".join(lines)]
     bob.history.close()
 

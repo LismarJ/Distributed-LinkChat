@@ -109,8 +109,8 @@ class Receiver:
         if silent > MAX_FAILURES:  # now a `sent` message may be out of reach
             log.warning("%d relays did not answer", silent)
 
-        # Checked before merging: relays do not verify ids yet, and a forged copy
-        # merged first would hide the real one from another relay.
+        # Checked before merging: a relay that lies can serve a forged copy, and merged
+        # first it would hide the real one from another relay.
         merged: dict[EnvelopeId, Record] = {}
         forged: set[EnvelopeId] = set()
         for records in answered.values():
