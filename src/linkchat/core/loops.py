@@ -49,7 +49,11 @@ async def supervise(
             log.warning(
                 "loop.failed",
                 extra={
-                    "fields": {"loop": name, "error": repr(exc), "in_a_row": failures}
+                    "fields": {
+                        "loop": name,
+                        "error": type(exc).__name__,
+                        "in_a_row": failures,
+                    }
                 },
             )
             if failures >= MAX_LOOP_FAILURES:

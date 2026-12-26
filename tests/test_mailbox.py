@@ -426,3 +426,12 @@ def test_repair_stops_at_the_listed_ids_limit() -> None:
 
     assert store.absorb(records)[-1] is StoreOutcome.FULL
     assert len(store) == MAX_LISTED_IDS
+
+
+def test_a_stand_in_counts_what_it_holds_for_others_without_a_hint(
+    clock: FakeClock,
+) -> None:
+    covering = stand_ins(MAILBOX, DEFAULT_RELAY_NAMES)[0]
+    store = MailboxStore(covering, DEFAULT_RELAY_NAMES, clock)
+    store.store(make_record())
+    assert store.counts().hinted_records == 1

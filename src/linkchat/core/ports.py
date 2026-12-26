@@ -1,9 +1,8 @@
 """The ports: the only way `linkchat.core` reaches anything outside itself.
 
-Nothing in `linkchat.core` may import Ray. Phase 1 implements these ports with
-Ray actor calls in `linkchat.ray_runtime`; phase 2 replaces that implementation
-and leaves this file alone (ADR-0013). A fault-injecting fake implements them
-for tests.
+Nothing in `linkchat.core` may import Ray or open a socket (ADR-0013).
+`linkchat.native` implements these ports, and a fault-injecting fake implements
+them for tests.
 
 **Frozen 2026-11-12, gate G0; amended for phase 2 at blueprint step S0.** Both
 work tracks are written against these signatures, so changing one blocks the
@@ -178,8 +177,6 @@ class StoreOutcome(Enum):
     ALREADY_PRESENT = "already_present"
     """A record with this id is here. This is how a retry succeeds."""
 
-    """Phase 1. Already acknowledged, so not stored: it must not come back."""
-
     EXPIRED = "expired"
     """Its `expires_at` has passed, so not stored."""
 
@@ -225,8 +222,6 @@ class RelayStatus:
     name: RelayName
     state: RelayState
     records: int
-    """Phase 1."""
-
     mailboxes: int
     hinted_records: int
     """How many records it holds for mailboxes it is not a primary of."""
@@ -543,7 +538,7 @@ class RelayPeers(Protocol):
         peer: RelayName,
         records: Sequence[Record],
     ) -> None:
-        """Give `peer` records it should hold, it may have missed.
+        """Give `peer` records it should hold and may have missed.
 
         Used by a stand-in returning records to a primary that is back, and by
         a primary pushing to a relay that joined its set. The sender deletes its

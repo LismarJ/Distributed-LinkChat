@@ -52,3 +52,13 @@ async def test_a_success_resets_the_count() -> None:
     nearly = [False] * (MAX_LOOP_FAILURES - 1)
     with pytest.raises(asyncio.CancelledError):
         await run({}, *nearly, True, *nearly)
+
+
+async def test_the_log_of_a_failed_round_leaves_the_error_text_out(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The text may hold a mailbox id, which no log may (ADR-0028)."""
+    with pytest.raises(asyncio.CancelledError):
+        await run({}, False)
+    (record,) = caplog.records
+    assert record.__dict__["fields"]["error"] == "RuntimeError"

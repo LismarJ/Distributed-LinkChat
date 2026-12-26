@@ -366,11 +366,11 @@ class MailboxStore:
         return StoreCounts(
             records=self._record_count,
             mailboxes=len(self._mailboxes),
+            # What we hold as a stand-in. A phase 2 sender sets no hint.
             hinted_records=sum(
-                1
-                for mailbox in self._mailboxes.values()
-                for record in mailbox.records.values()
-                if record.hint is not None
+                len(mailbox.records)
+                for mailbox_id, mailbox in self._mailboxes.items()
+                if not is_primary(self.relay, mailbox_id, self._names)
             ),
         )
 

@@ -54,7 +54,7 @@ from tests.fakes.transport import FakeCluster  # noqa: E402
 DEFAULT_PORT = 8000
 
 HELP = f"""commands:
-  down [N ...]   take relays down (all, or relay number N); with three or more
+  down [N ...]   take relays down (all, or relay number N); with five or more
                  down, sends stay pending; with fewer, stand-ins cover
   up [N ...]     bring relays back up (all, or relay number N)
   off NAME       turn a client off: it neither sends nor receives
