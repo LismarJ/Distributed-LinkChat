@@ -43,7 +43,7 @@ import pytest
 from linkchat.core.client.client import ChatClient
 from linkchat.core.client.history import History, MessageState, StoredMessage
 from linkchat.core.crypto.sessions import NoBundle
-from linkchat.core.repair import handoff_round, resync
+from linkchat.core.repair import handoff_round
 from linkchat.core.replication import send_to_three
 from linkchat.core.roster import DEFAULT_RELAY_NAMES
 from linkchat.core.types import RelayName
@@ -142,13 +142,7 @@ class _Chaos:
         self.cluster.faults.drop_next.pop(name, None)
         self.cluster.faults.latency.pop(name, None)
         if name in self.syncing:
-            # R6, exactly as `RelayActor._resync` runs it in production.
-            await resync(
-                name,
-                self.cluster.stores[name],
-                self.cluster.peers(name),
-            )
-            self.cluster.set_ready(name)
+            await self.cluster.sync(name)
             self.syncing.discard(name)
 
     async def heal_everything(self) -> None:

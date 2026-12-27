@@ -1,7 +1,6 @@
-"""Tests for the fake transport itself (C2). These PASS: they prove the harness.
+"""The in-process cluster: real relays, with links and faults that a test controls.
 
-If these ever fail, the harness is wrong and every R5-R7 test built on it is
-suspect, so they are the foundation the rest stands on.
+If these fail, the harness is wrong and every test built on it is suspect.
 """
 
 from __future__ import annotations
@@ -23,6 +22,7 @@ from linkchat.core.ports import (
     CredentialRejected,
     DigestQuery,
     PushBatch,
+    Record,
     RelayGone,
     RelayState,
     RelaySyncing,
@@ -32,6 +32,7 @@ from linkchat.core.ports import (
 from linkchat.core.ring import primaries
 from linkchat.core.roster import DEFAULT_RELAY_NAMES
 from linkchat.core.types import Credential, EnvelopeId, MailboxId, RelayName, UserId
+from linkchat.native.relay import RelayNode
 
 from .conftest import ack_credential, inbox, make_reader, make_record
 from .fakes.transport import FakeCluster
@@ -351,6 +352,7 @@ async def test_calls_obey_the_links():
     with pytest.raises(RelayUnreachable):
         await cluster.peers(R[0]).probe(R[2])
 
+    await cluster.probe_until_settled()
     status = await alice.gateway(R[0]).status()
     assert [name for name, seen in status.reachable.items() if seen] == [R[1]]
 
@@ -384,7 +386,7 @@ async def test_digest_tells_equal_from_differing_and_changes_nothing():
 
 
 async def test_a_digest_answer_that_is_full_leaves_whole_mailboxes_out(monkeypatch):
-    monkeypatch.setattr("tests.fakes.transport.MAX_LISTED_IDS", 3)
+    monkeypatch.setattr("linkchat.core.mailbox.MAX_LISTED_IDS", 3)
     cluster = FakeCluster()
     boxes = [MailboxId(name) for name in ("a", "b")]
     for mailbox in boxes:
@@ -467,3 +469,37 @@ async def test_a_syncing_relay_takes_writes_but_serves_no_mail():
         await gateway.get_prekeys(user)
     await gateway.publish_prekeys(user, encode_bundle(bundle))
     assert await gateway.get_prekeys(user) == encode_bundle(bundle)
+
+
+# -- what runs behind it is the real thing -------------------------------------
+
+
+async def test_the_cluster_runs_the_relay_that_ships(monkeypatch):
+    """The cluster once had its own copy of what a relay does, so a relay that kept
+    nothing passed the whole two-failure fuzz."""
+
+    async def keep_nothing(self: RelayNode, record: Record) -> StoreOutcome:
+        return StoreOutcome.STORED
+
+    monkeypatch.setattr(RelayNode, "store", keep_nothing)
+    cluster = FakeCluster()
+    gateway = cluster.directory().gateway(R[0])
+
+    await gateway.store(make_record(mailbox="mb"))
+
+    assert await gateway.fetch(MailboxId("mb"), CRED) == []
+
+
+async def test_a_relay_learns_of_a_cut_by_probing():
+    cluster = FakeCluster()
+    await cluster.probe_until_settled()
+    cluster.isolate(R[2])
+    seen_before = cluster.nodes[R[0]].view.reachable[R[2]]
+
+    await cluster.probe_until_settled()
+
+    assert seen_before is True
+    for name in R:
+        view = cluster.nodes[name].view.reachable
+        reached = {peer for peer, seen in view.items() if seen} | {name}
+        assert reached == cluster.reachable_from(name)

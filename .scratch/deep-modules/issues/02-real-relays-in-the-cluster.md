@@ -4,9 +4,9 @@
 
 **Blocked by:** 01 (same file).
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] A relay changed to keep nothing makes the two-failure fuzz fail in every seed
-- [ ] The relay takes its clock from whoever creates it
-- [ ] Partitions, drops, delays, duplicates, kill and restart behave as section 8 of the freeze says
-- [ ] The cluster has no copy of a relay's rules: no admission check, paging or digest
+- [x] A relay changed to keep nothing makes the two-failure fuzz fail in every seed
+- [x] The relay takes its clock from whoever creates it
+- [x] Partitions, drops, delays, duplicates, kill and restart behave as section 8 of the freeze says
+- [x] The cluster has no copy of a relay's rules: no admission check, paging or digest
