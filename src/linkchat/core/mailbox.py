@@ -1,7 +1,8 @@
 """What a relay actually holds. Task R2.
 
 Plain Python, no network, no disk. A relay process wraps one of these and
-supplies the transport; everything about what is kept and for how long is here.
+supplies the transport. Everything a relay keeps is here, envelopes and key bundles,
+with the rules for what gets in, how long it stays and what another relay is given.
 
 Four rules shape the whole thing, and each exists because of a failure we
 cannot otherwise survive.
@@ -31,21 +32,37 @@ asked to.
 
 from __future__ import annotations
 
+import heapq
 import logging
 import math
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from contextlib import suppress
 from dataclasses import dataclass, field, replace
 
 from .constants import (
+    CHUNK_BUNDLES,
     CHUNK_RECORDS,
     CLOCK_GRACE_S,
+    MAX_BUNDLES,
     MAX_LISTED_IDS,
     MESSAGE_TTL_S,
 )
+from .crypto.bundle import check_published_bundle
+from .digests import mailbox_digest
 from .envelope import ENVELOPE_SIZE, envelope_id
-from .ports import Clock, Record, StoreOutcome
+from .ports import (
+    BadRequest,
+    BundleRejected,
+    Clock,
+    DigestAnswer,
+    DigestQuery,
+    MailboxFull,
+    PullPage,
+    Record,
+    StoreOutcome,
+)
 from .ring import is_primary
-from .types import EnvelopeId, MailboxId, RelayName
+from .types import EnvelopeId, MailboxId, RelayName, UserId
 
 log = logging.getLogger(__name__)
 
@@ -127,6 +144,7 @@ class MailboxStore:
 
         self._mailboxes: dict[MailboxId, _Mailbox] = {}
         self._record_count = 0
+        self._bundles: dict[UserId, bytes] = {}
 
     # -- writing ------------------------------------------------------------
 
@@ -248,8 +266,49 @@ class MailboxStore:
         mailbox = self._mailboxes.get(mailbox_id)
         return mailbox is not None and envelope_id in mailbox.records
 
-    def share_for(self, relay: RelayName) -> list[Record]:
-        """Everything we hold that `relay` ought to hold too.
+    def records(
+        self, mailbox_id: MailboxId, envelope_ids: Sequence[EnvelopeId]
+    ) -> list[Record]:
+        """The named records, leaving out any that are not here."""
+        wanted = set(envelope_ids)
+        return [r for r in self._live(mailbox_id) if r.envelope_id in wanted]
+
+    # -- key bundles --------------------------------------------------------
+
+    def put_bundle(self, user_id: UserId, bundle: bytes) -> None:
+        """Keep a user's key bundle, in place of the one we had.
+
+        Raises `BundleRejected` if it is not that user's, and `MailboxFull` for a
+        new user when we keep `MAX_BUNDLES`.
+        """
+        check_published_bundle(user_id, bundle)
+        if user_id not in self._bundles and len(self._bundles) >= MAX_BUNDLES:
+            raise MailboxFull(f"{self.relay} keeps no more bundles")
+        self._bundles[user_id] = bundle
+
+    def bundle(self, user_id: UserId) -> bytes | None:
+        return self._bundles.get(user_id)
+
+    def absorb_bundles(self, bundles: Mapping[UserId, bytes]) -> None:
+        """Take what a peer sent us that is genuine and that we do not have."""
+        for user_id, bundle in bundles.items():
+            if user_id not in self._bundles:
+                with suppress(BundleRejected, MailboxFull):
+                    self.put_bundle(user_id, bundle)
+
+    # -- what other relays ask for ------------------------------------------
+
+    def share_for(
+        self,
+        relay: RelayName,
+        *,
+        after: tuple[str, str] = ("", ""),
+        limit: int | None = None,
+    ) -> list[Record]:
+        """What we hold that `relay` ought to hold too, by mailbox and envelope id.
+
+        `after` is the (mailbox, envelope id) to start behind, and `limit` the most
+        to return.
 
         This is what a relay coming back from a restart asks its peers for. The
         asking relay does not describe what it wants: both sides compute
@@ -257,32 +316,71 @@ class MailboxStore:
         answer itself.
 
         Includes records this relay is holding as a stand-in, because a
-        stand-in is often the only copy a restarted primary can get.
-
-        **The hint is cleared on the way out,** for the same reason
-        `repair.handoff_round` clears it on the copy it hands over. Every record
-        returned here belongs to a mailbox `relay` is a primary of, so it is
-        `relay`'s own record, and a hint is only ever a stand-in's note to hand
-        something back. Handing a primary its own record still marked as
-        someone else's makes its handoff loop hand that record away and
-        `forget_record` it. When the hint names `relay` itself, that is a
-        self-handoff followed by a forget of the very copy just absorbed — and
-        if the stand-in was the last holder, which is exactly the situation
-        after two failures, the record is destroyed. Our own copy keeps its
-        hint; only the outgoing one is stripped.
+        stand-in is often the only copy a restarted primary can get. **The hint is
+        cleared on the way out:** the record is the primary's own, and with a hint
+        its handoff loop would give it away and forget it.
         """
-        now = self._clock.now()
-        records: list[Record] = []
+        found: list[Record] = []
+        for mailbox_id in sorted(m for m in self._mailboxes if m >= after[0]):
+            if limit is not None and len(found) >= limit:
+                break
+            if is_primary(relay, mailbox_id, self._names):
+                behind = [
+                    record
+                    for record in self._live(mailbox_id)
+                    if (mailbox_id, record.envelope_id) > after
+                ]
+                found += sorted(behind, key=lambda r: r.envelope_id)
+        return [replace(r, hint=None) if r.hint else r for r in found[:limit]]
 
-        for mailbox_id, mailbox in self._mailboxes.items():
-            if not is_primary(relay, mailbox_id, self._names):
-                continue
-            records.extend(
-                replace(r, hint=None)
-                for r in mailbox.records.values()
-                if r.expires_at > now
-            )
-        return records
+    def page_for(self, relay: RelayName, cursor: str | None) -> PullPage:
+        """The next records of its share, and the next bundles, after `cursor`.
+
+        The cursor names the last key sent, not a position, so what is acknowledged
+        or expires between two pages hides nothing that comes after it.
+
+        Raises `BadRequest` for a cursor that no relay could have made.
+        """
+        parts = ["", "", ""] if cursor is None else cursor.split(".")
+        if len(parts) != 3:
+            raise BadRequest("not a cursor")
+        mailbox_id, eid, user_id = parts
+        records = self.share_for(relay, after=(mailbox_id, eid), limit=CHUNK_RECORDS + 1)
+        users = heapq.nsmallest(
+            CHUNK_BUNDLES + 1, (user for user in self._bundles if user > user_id)
+        )
+        more = len(records) > CHUNK_RECORDS or len(users) > CHUNK_BUNDLES
+        records, users = records[:CHUNK_RECORDS], users[:CHUNK_BUNDLES]
+        if records:
+            mailbox_id, eid = records[-1].mailbox_id, records[-1].envelope_id
+        if users:
+            user_id = users[-1]
+        return PullPage(
+            records=records,
+            bundles={user: self._bundles[user] for user in users},
+            next_cursor=f"{mailbox_id}.{eid}.{user_id}" if more else None,
+        )
+
+    def compare(self, query: DigestQuery) -> DigestAnswer:
+        """What we hold of what a peer holds. Changes nothing.
+
+        A mailbox is listed whole or left out, and the first always fits: no mailbox
+        holds more than `MAX_LISTED_IDS`.
+        """
+        equal: set[MailboxId] = set()
+        differing: dict[MailboxId, Sequence[EnvelopeId]] = {}
+        room = MAX_LISTED_IDS
+        for mailbox_id, theirs in query.mailboxes.items():
+            held = self.ids(mailbox_id)
+            if mailbox_digest(held) == theirs:
+                equal.add(mailbox_id)
+            elif len(held) <= room:
+                differing[mailbox_id] = held
+                room -= len(held)
+        missing = frozenset(query.users) - self._bundles.keys()
+        return DigestAnswer(frozenset(equal), differing, missing)
+
+    # -- standing in for a primary (phase 1, goes in S5) --------------------
 
     def clear_hint(self, mailbox_id: MailboxId, envelope_id: EnvelopeId) -> bool:
         """Keep a record, but stop treating it as held for someone else.

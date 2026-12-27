@@ -7,27 +7,40 @@ feature they exercise.
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import replace
 
 import pytest
 
+from linkchat.core import ring
 from linkchat.core.constants import (
     CHUNK_RECORDS,
     CLOCK_GRACE_S,
     MAX_LISTED_IDS,
     MESSAGE_TTL_S,
 )
+from linkchat.core.crypto.bundle import encode_bundle
+from linkchat.core.crypto.identity import user_id_of
+from linkchat.core.crypto.suite import new_x3dh_state
 from linkchat.core.envelope import ENVELOPE_SIZE, envelope_id
 from linkchat.core.mailbox import MailboxStore
-from linkchat.core.ports import Record, StoreOutcome
-from linkchat.core.ring import primaries, stand_ins
+from linkchat.core.ports import (
+    BadRequest,
+    BundleRejected,
+    MailboxFull,
+    PullPage,
+    Record,
+    StoreOutcome,
+)
+from linkchat.core.ring import is_primary, primaries, stand_ins
 from linkchat.core.roster import DEFAULT_RELAY_NAMES
-from linkchat.core.types import MailboxId
+from linkchat.core.types import MailboxId, RelayName, UserId
 from tests.conftest import make_record
 from tests.fakes.clock import FakeClock
 
 MAILBOX = MailboxId("mailbox-1")
+RELAYS = DEFAULT_RELAY_NAMES
 
 
 def a_store(clock: FakeClock, **kwargs: object) -> MailboxStore:
@@ -469,3 +482,113 @@ def test_a_stand_in_counts_what_it_holds_for_others_without_a_hint(
     store = MailboxStore(covering, DEFAULT_RELAY_NAMES, clock)
     store.store(make_record())
     assert store.counts().hinted_records == 1
+
+
+# -- what one relay gives another ----------------------------------------------
+
+
+def pages(store: MailboxStore, relay: RelayName) -> list[PullPage]:
+    found, cursor = [], None
+    while True:
+        found.append(store.page_for(relay, cursor))
+        cursor = found[-1].next_cursor
+        if cursor is None:
+            return found
+
+
+def test_pages_hold_the_whole_share_once_and_only_the_share(clock: FakeClock) -> None:
+    store = MailboxStore(RELAYS[0], RELAYS, clock)
+    records = [
+        make_record(mailbox=f"mb-{n % 40}", body=str(n).encode()) for n in range(400)
+    ]
+    store.absorb(records)
+
+    for relay in RELAYS[1:]:
+        found = pages(store, relay)
+        given = [record for page in found for record in page.records]
+        assert all(len(page.records) <= CHUNK_RECORDS for page in found)
+        assert given == sorted(given, key=lambda r: (r.mailbox_id, r.envelope_id))
+        assert set(given) == {
+            r for r in records if is_primary(relay, r.mailbox_id, RELAYS)
+        }
+        assert len(given) == len(set(given))
+
+
+def test_what_goes_or_arrives_between_two_pages_hides_nothing_else(
+    clock: FakeClock,
+) -> None:
+    store = MailboxStore(RELAYS[0], RELAYS, clock)
+    peer = primaries(MailboxId("mb"), RELAYS)[0]
+    records = [make_record(mailbox="mb", body=str(n).encode()) for n in range(300)]
+    store.absorb(records)
+
+    first = store.page_for(peer, None)
+    store.ack(MailboxId("mb"), [first.records[-1].envelope_id])  # where it stopped
+    store.absorb([make_record(mailbox="mb", body=b"new")])
+    rest: list[Record] = []
+    cursor = first.next_cursor
+    while cursor is not None:
+        page = store.page_for(peer, cursor)
+        rest += page.records
+        cursor = page.next_cursor
+
+    assert set(records) <= {*first.records, *rest}
+    assert not set(first.records) & set(rest)
+
+
+@pytest.mark.parametrize("cursor", ["nonsense", "a.b", "a.b.c.d"])
+def test_a_cursor_no_relay_made_is_refused(clock: FakeClock, cursor: str) -> None:
+    with pytest.raises(BadRequest):
+        MailboxStore(RELAYS[0], RELAYS, clock).page_for(RELAYS[1], cursor)
+
+
+def test_a_store_keeps_its_users_bundles_and_no_more_than_the_limit(
+    clock: FakeClock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("linkchat.core.mailbox.MAX_BUNDLES", 2)
+    store = MailboxStore(RELAYS[0], RELAYS, clock)
+    (one, a), (two, b), (three, c) = (new_bundle() for _ in range(3))
+
+    store.put_bundle(one, a)
+    store.absorb_bundles({three: b"junk", two: b, one: b"junk"})
+    with pytest.raises(MailboxFull):
+        store.put_bundle(three, c)
+    store.absorb_bundles({three: c})
+    store.put_bundle(one, a)  # one it already has needs no room
+
+    assert [store.bundle(user) for user in (one, two, three)] == [a, b, None]
+
+
+def test_a_bundle_that_is_not_the_users_is_refused(clock: FakeClock) -> None:
+    store = MailboxStore(RELAYS[0], RELAYS, clock)
+    owner, raw = new_bundle()
+    with pytest.raises(BundleRejected):
+        store.put_bundle(UserId("d" * 64), raw)
+    assert store.bundle(owner) is None
+
+
+def test_each_mailbox_is_placed_once_however_often_it_is_asked_about(
+    clock: FakeClock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """K3 and K7: every page and every count worked out all the places again."""
+    store = MailboxStore(RELAYS[0], RELAYS, clock)
+    store.absorb([make_record(mailbox=f"placed-{n}") for n in range(300)])
+    hashed: list[str] = []
+    score = ring._score
+
+    def counted(mailbox_id: str, relay: str) -> int:
+        hashed.append(mailbox_id)
+        return score(mailbox_id, relay)
+
+    monkeypatch.setattr(ring, "_score", counted)
+
+    for relay in RELAYS[1:]:
+        pages(store, relay)
+        store.counts()
+
+    assert max(Counter(hashed).values()) == len(RELAYS)
+
+
+def new_bundle() -> tuple[UserId, bytes]:
+    bundle = new_x3dh_state().bundle
+    return user_id_of(bundle.identity_key), encode_bundle(bundle)
