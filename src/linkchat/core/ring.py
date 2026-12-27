@@ -76,19 +76,23 @@ def preference_list(
 
 
 def primaries(mailbox_id: MailboxId, names: Sequence[RelayName]) -> tuple[RelayName, ...]:
-    """The relays that are supposed to hold this mailbox's records."""
+    """The first three relays of the preference list, reachable or not.
+
+    A sender tries them first, and a relay that starts collects the mailboxes it
+    is a primary of. Where a record belongs right now is `target_set`.
+    """
     return preference_list(mailbox_id, names)[:PRIMARY_COUNT]
 
 
 def stand_ins(mailbox_id: MailboxId, names: Sequence[RelayName]) -> tuple[RelayName, ...]:
-    """The relays that cover for an unreachable primary, in fallback order."""
+    """The relays after the primaries, in the order they stand in for one."""
     return preference_list(mailbox_id, names)[PRIMARY_COUNT:]
 
 
 def is_primary(
     relay: RelayName, mailbox_id: MailboxId, names: Sequence[RelayName]
 ) -> bool:
-    """Whether `relay` should hold this mailbox as one of its own."""
+    """Whether `relay` is one of this mailbox's primaries."""
     return relay in primaries(mailbox_id, names)
 
 
