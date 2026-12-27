@@ -58,7 +58,7 @@ ban-relative-imports = "parents"
 [tool.mypy]
 python_version = "3.11"
 mypy_path = "src"
-files = ["src/linkchat", "tests"]
+files = ["src/linkchat", "tests", "scripts"]
 # Strict everywhere: the core is where a type error becomes a correctness bug.
 strict = true
 warn_unreachable = true

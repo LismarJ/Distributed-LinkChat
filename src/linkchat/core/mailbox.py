@@ -377,7 +377,7 @@ class MailboxStore:
             elif len(held) <= room:
                 differing[mailbox_id] = held
                 room -= len(held)
-        missing = frozenset(query.users) - self._bundles.keys()
+        missing = frozenset(query.users).difference(self._bundles)
         return DigestAnswer(frozenset(equal), differing, missing)
 
     # -- standing in for a primary (phase 1, goes in S5) --------------------

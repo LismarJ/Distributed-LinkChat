@@ -78,7 +78,6 @@ class DevCluster:
     def sender(self, name: str) -> SendFn:
         """The real replicated write (R5), unless the console asked to lose one."""
         directory = self.cluster.directory()
-        clock = SystemClock()
 
         async def send(record: Record) -> SendResult:
             if name in self.lose_next:
@@ -87,7 +86,7 @@ class DevCluster:
                 return SendResult(
                     confirmed_relays=primaries(record.mailbox_id, DEFAULT_RELAY_NAMES)
                 )
-            return await send_to_three(record, directory, clock=clock)
+            return await send_to_three(record, directory)
 
         return send
 

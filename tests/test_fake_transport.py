@@ -398,6 +398,7 @@ async def test_digest_tells_equal_from_differing_and_changes_nothing():
     assert reply.value.equal == {same}
     assert reply.value.differing == {other: [theirs.envelope_id], absent: []}
     assert reply.value.missing_users == {"unknown"}
+    assert isinstance(reply.value.missing_users, frozenset)
     assert len(there) == 2
 
 
