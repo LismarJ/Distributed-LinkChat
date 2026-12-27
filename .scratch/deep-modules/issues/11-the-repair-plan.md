@@ -4,10 +4,12 @@
 
 **Blocked by:** 10.
 
-**Status:** ready-for-human
+**Status:** done
+**Changed, 2026-12-26:** Jocdan decided that an agent writes them, as an exception to blueprint §2. They are in `core/repair_plan.py`.
 
-- [ ] The tests of the plan and the partition fuzz pass over at least 40 seeds
-- [ ] Planted bug: repair stops at two copies. The fuzz fails. The seeds are in the pull request
-- [ ] Planted bug: the sender's limit applies to repair. The fuzz fails
-- [ ] Seven relays in one process: a killed relay's share is copied again and `under_replicated` returns to 0
+
+- [x] The tests of the plan and the partition fuzz pass over at least 40 seeds
+- [x] Planted bug: repair stops at two copies. The fuzz fails. The seeds are in the pull request
+- [x] Planted bug: the sender's limit applies to repair. The fuzz fails
+- [x] Seven relays in one process: a killed relay's share is copied again and `under_replicated` returns to 0
 - [ ] Lianet reviews it line by line
