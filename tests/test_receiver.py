@@ -49,8 +49,9 @@ def plain_accept(history: History, open_envelope=open_plain):
     async def accept(peer: UserId, eid, envelope: bytes, received_at: float) -> bool:
         if history.is_seen(eid):
             return False
-        return history.commit_incoming(
-            peer, eid, open_envelope(peer, envelope), received_at
+        payload = open_envelope(peer, envelope)
+        return history.commit_opened(
+            peer, eid, payload, received_at=received_at, sessions=()
         )
 
     return accept
@@ -159,7 +160,7 @@ async def test_killed_between_commit_and_ack(cluster, history, receiver) -> None
     record = message(cluster, 1)
     put(cluster, record, *primaries(INBOX, DEFAULT_RELAY_NAMES))
     payload = open_plain(PEER, record.envelope)
-    history.commit_incoming(PEER, record.envelope_id, payload, received_at=0.0)
+    history.commit_opened(PEER, record.envelope_id, payload, received_at=0.0, sessions=())
 
     assert await receiver.receive_once(PEER) == 0  # the seen-set drops it
     assert texts(history) == ["hola-1"]

@@ -11,10 +11,12 @@ import time
 
 import pytest
 
-from linkchat.core.client.history import MessageState, StoredMessage
+from linkchat.core.client.history import History, MessageState, StoredMessage
 from linkchat.core.client.ordering import DisplayMessage, Timeline, timeline
-from linkchat.core.payload import Clock2
+from linkchat.core.payload import Clock2, Payload
 from linkchat.core.types import EnvelopeId, UserId
+
+from . import test_history
 
 ALICE = UserId("aaaa")  # low slot
 BOB = UserId("bbbb")  # high slot
@@ -553,65 +555,21 @@ def test_a_long_conversation_is_ordered_in_one_pass() -> None:
 
 
 def test_order_matches_history_after_a_full_exchange(tmp_path) -> None:
-    """Ordering works over rows produced by History queue/commit."""
-
-    from linkchat.core.client.history import History
-    from linkchat.core.envelope import pad_payload
-    from linkchat.core.payload import Payload, encode
-    from linkchat.core.types import MailboxId
-
-    def seal(payload: Payload) -> bytes:
-        return pad_payload(encode(payload))
-
-    alice = History(
-        tmp_path / "alice.db",
-        ALICE,
-    )
-
+    """The rows that the history writes are in the form that ordering expects."""
+    alice = History(tmp_path / "alice.db", test_history.ME)
     alice.open_conversation(
-        PEER,
-        send_mailbox=MailboxId("mb"),
-        recv_mailbox=MailboxId("in"),
+        test_history.PEER,
+        send_mailbox=test_history.MAILBOX,
+        recv_mailbox=test_history.INBOX,
     )
+    reply = Payload(text="hey", clock=Clock2(low=1, high=1), prev=None, sent_at=2.0)
 
-    try:
-        alice.queue_outgoing(
-            PEER,
-            "hola",
-            sent_at=1.0,
-            expires_at=99.0,
-            seal=seal,
-        )
+    test_history.queue(alice, "hola", sent_at=1.0)
+    alice.commit_opened(
+        PEER, EnvelopeId("in-1"), reply, received_at=NOW - 1.0, sessions=()
+    )
+    test_history.queue(alice, "bien", sent_at=4.0)
+    shown = order(alice.messages(PEER))
+    alice.close()
 
-        payload = Payload(
-            text="hey",
-            clock=Clock2(low=1, high=1),
-            prev=None,
-            sent_at=2.0,
-        )
-
-        alice.commit_incoming(
-            PEER,
-            EnvelopeId("in-1"),
-            payload,
-            received_at=NOW - 1.0,
-        )
-
-        alice.queue_outgoing(
-            PEER,
-            "bien",
-            sent_at=4.0,
-            expires_at=99.0,
-            seal=seal,
-        )
-
-        shown = order(alice.messages(PEER))
-
-        assert [d.message.text for d in shown] == [
-            "hola",
-            "hey",
-            "bien",
-        ]
-
-    finally:
-        alice.close()
+    assert [d.message.text for d in shown] == ["hola", "hey", "bien"]

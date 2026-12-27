@@ -4,8 +4,8 @@
 
 **Blocked by:** 04 (same tests).
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Every method of the history that writes a message is called by the client
-- [ ] The random-kill test covers the methods that production uses
-- [ ] The outbox has no method that only tests call
+- [x] Every method of the history that writes a message is called by the client
+- [x] The random-kill test covers the methods that production uses
+- [x] The outbox has no method that only tests call
