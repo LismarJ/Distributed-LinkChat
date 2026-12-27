@@ -195,7 +195,7 @@ FROZEN_OPS = {
     "ack": (5.0, False, {"credential"}),
     "publish_prekeys": (5.0, False, {"bundle", "full"}),
     "get_prekeys": (5.0, False, {"syncing"}),
-    "status": (5.0, False, set()),
+    "status": (2.0, False, set()),
     "probe": (0.5, True, set()),
     "pull": (2.0, True, set()),
     "digest": (2.0, True, set()),

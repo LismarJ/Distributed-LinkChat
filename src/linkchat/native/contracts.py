@@ -75,11 +75,15 @@ MAX_CURSOR_CHARS = 256
 CLIENT_CALL_TIMEOUT_S = 5.0
 PEER_CALL_TIMEOUT_S = 2.0
 PROBE_TIMEOUT_S = 0.5
-"""Each covers the whole call: connect, TLS, send and receive."""
+"""Each covers the whole call: connect, TLS, send and receive. Nobody else limits a call:
+a caller that did would give up on a relay without the directory learning why."""
 
 FETCH_TIMEOUT_S = 2.0
 """Shorter than the other client calls. A round of reading waits for every relay, so
 one that has gone silent delays every message by this much."""
+
+STATUS_TIMEOUT_S = 2.0
+"""The relay panel has to show that a relay is gone soon after it is killed."""
 
 MAX_CALLS_AT_ONCE = 256
 """A call over this limit is answered `busy` at once, and never queued.
@@ -164,7 +168,7 @@ OPS: Mapping[Op, OpSpec] = MappingProxyType(
         Op.GET_PREKEYS: OpSpec(
             CLIENT_CALL_TIMEOUT_S, errors=frozenset({ErrorCode.SYNCING})
         ),
-        Op.STATUS: OpSpec(CLIENT_CALL_TIMEOUT_S),
+        Op.STATUS: OpSpec(STATUS_TIMEOUT_S),
         Op.PROBE: OpSpec(PROBE_TIMEOUT_S, relays_only=True),
         Op.PULL: OpSpec(PEER_CALL_TIMEOUT_S, relays_only=True),
         Op.DIGEST: OpSpec(PEER_CALL_TIMEOUT_S, relays_only=True),

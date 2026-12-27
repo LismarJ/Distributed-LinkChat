@@ -18,11 +18,12 @@ import itertools
 import logging
 from collections.abc import Awaitable, Callable, Sequence
 
+from linkchat.core.ask import ask_every_relay
 from linkchat.core.client.history import History
 from linkchat.core.constants import CHUNK_RECORDS, MAX_FAILURES, MAX_LISTED_IDS
 from linkchat.core.crypto import wire
 from linkchat.core.envelope import MalformedEnvelope, envelope_id
-from linkchat.core.ports import Clock, Record, RelayDirectory, RelayError
+from linkchat.core.ports import Clock, Record, RelayDirectory, RelayGateway
 from linkchat.core.types import Credential, EnvelopeId, MailboxId, RelayName, UserId
 
 log = logging.getLogger(__name__)
@@ -32,8 +33,6 @@ POLL_INTERVAL_S = 1.0
 
 SKIP_RESET_S = 20.0
 """The least time between two emptyings of the skip list."""
-
-ACK_TIMEOUT_S = 5.0
 
 LOGGED_ID_CHARS = 8
 """Logs carry the start of an envelope id, and never a mailbox id (ADR-0028)."""
@@ -60,7 +59,6 @@ class Receiver:
         accept: AcceptFn,
         *,
         sign_ack: SignAck,
-        timeout_s: float = ACK_TIMEOUT_S,
         poll_interval_s: float = POLL_INTERVAL_S,
         on_new: Callable[[UserId, EnvelopeId], None] | None = None,
     ) -> None:
@@ -69,7 +67,6 @@ class Receiver:
         self._clock = clock
         self._accept = accept
         self._sign_ack = sign_ack
-        self._timeout_s = timeout_s
         self._poll_interval_s = poll_interval_s
         self._unreadable: set[EnvelopeId] = set()
         self._skipped: dict[UserId, set[EnvelopeId]] = {}
@@ -153,30 +150,11 @@ class Receiver:
     async def _read(
         self, mailbox: MailboxId, skipped: set[EnvelopeId]
     ) -> dict[RelayName, Sequence[Record]]:
-        """Fetch from every relay at once. Those that do not answer are left out."""
-        names = self._directory.relay_names
+        """Fetch from every relay at once. Those down or syncing are left out."""
         skip = tuple(itertools.islice(skipped, MAX_LISTED_IDS))
-        results = await asyncio.gather(
-            *(self._fetch(name, mailbox, skip) for name in names)
+        return await ask_every_relay(
+            self._directory, lambda relay: relay.fetch(mailbox, NO_CREDENTIAL, skip)
         )
-        return {
-            name: records
-            for name, records in zip(names, results, strict=True)
-            if records is not None
-        }
-
-    async def _fetch(
-        self, name: RelayName, mailbox: MailboxId, skip: Sequence[EnvelopeId]
-    ) -> Sequence[Record] | None:
-        """None if the relay is down or syncing.
-
-        No timeout here, unlike the ack: the gateway sets its own.
-        """
-        try:
-            gateway = self._directory.gateway(name)
-            return await gateway.fetch(mailbox, NO_CREDENTIAL, skip)
-        except RelayError:
-            return None
 
     def _note_unreadable(self, eid: EnvelopeId, why: str) -> None:
         if eid not in self._unreadable:  # log once, not every round
@@ -198,16 +176,12 @@ class Receiver:
         """
         credential = self._sign_ack(peer, mailbox, eids)
 
-        async def one(name: RelayName) -> None:
-            gateway = self._directory.gateway(name)
-            await asyncio.wait_for(
-                gateway.ack(mailbox, credential, eids), self._timeout_s
-            )
+        async def acknowledge(relay: RelayGateway) -> None:
+            await relay.ack(mailbox, credential, eids)
 
-        results = await asyncio.gather(*(one(n) for n in relays), return_exceptions=True)
-        for name, result in zip(relays, results, strict=True):
-            if isinstance(result, Exception):
-                log.info("ack to %s failed: %r", name, result)
+        done = await ask_every_relay(self._directory, acknowledge, among=relays)
+        if len(done) < len(relays):
+            log.info("%d relays missed an ack", len(relays) - len(done))
 
 
 def _chain_position(record: Record) -> int:

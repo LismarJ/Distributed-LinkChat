@@ -329,7 +329,7 @@ A relay may be listed with two addresses, one per network, which our network-spl
 | Clients | `store`, `fetch`, `ack`, `publish_prekeys`, `get_prekeys`, `status` |
 | Relays only | `probe`, `pull`, `digest`, `push`, `fetch_ids` |
 
-**How it decides.** Very little, on purpose. A refused connection, a timeout or a broken message all become "relay unreachable". The transport does not retry or choose another relay, because those decisions depend on what the caller is doing.
+**How it decides.** Very little, on purpose. A refused connection, a timeout or a broken message all become "relay unreachable". The transport does not retry or choose another relay, because those decisions depend on what the caller is doing. It is also the only place that limits how long a call can take: two seconds to read or to ask for the status, half a second for a probe, five to store. Components do not add limits of their own.
 
 "Unreachable" also means *unknown*: the relay may have done the work and failed before replying. We never try to find out. Every operation can be repeated safely, so the caller repeats it.
 

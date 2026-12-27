@@ -20,10 +20,16 @@ import logging
 import msgpack
 from x3dh import Bundle
 
+from linkchat.core.ask import ask_every_relay
 from linkchat.core.constants import MAX_BUNDLE_BYTES
 from linkchat.core.crypto.identity import user_id_of
 from linkchat.core.crypto.suite import signed_the_prekey
-from linkchat.core.ports import BundleRejected, RelayDirectory, RelayError
+from linkchat.core.ports import (
+    BundleRejected,
+    RelayDirectory,
+    RelayError,
+    RelayGateway,
+)
 from linkchat.core.types import RelayName, UserId
 
 log = logging.getLogger(__name__)
@@ -32,9 +38,6 @@ BUNDLE_VERSION = 1
 KEY_SIZE = 32
 """Identity key and signed prekey, both 32 bytes."""
 SIGNATURE_SIZE = 64
-
-BUNDLE_TIMEOUT_S = 5.0
-"""Per-relay timeout for publishing and for fetching a bundle."""
 
 
 class InvalidBundle(ValueError):
@@ -144,26 +147,10 @@ async def publish_bundle(
     everywhere means any single relay that answers is enough to read.
     """
 
-    names = tuple(directory.relay_names)  # one snapshot for both loops
+    async def publish(relay: RelayGateway) -> None:
+        await relay.publish_prekeys(user_id, encoded)
 
-    async def one(name: RelayName) -> bool:
-        gateway = directory.gateway(name)
-        try:
-            await asyncio.wait_for(
-                gateway.publish_prekeys(user_id, encoded), BUNDLE_TIMEOUT_S
-            )
-        except (RelayError, TimeoutError) as exc:
-            log.info("publish to %s failed: %r", name, exc)
-            return False
-        return True
-
-    # return_exceptions: an unexpected error on one relay counts as a miss,
-    # it does not cancel the publish on the others.
-    results = await asyncio.gather(*(one(name) for name in names), return_exceptions=True)
-    for name, result in zip(names, results, strict=True):
-        if isinstance(result, BaseException):
-            log.warning("publish to %s raised: %r", name, result)
-    confirmed = sum(1 for result in results if result is True)
+    confirmed = len(await ask_every_relay(directory, publish))
     log.debug("bundle confirmed by %d relays", confirmed)
     return confirmed
 
@@ -184,7 +171,7 @@ async def fetch_bundle(directory: RelayDirectory, user_id: UserId) -> Bundle | N
     """The first bundle that passes `decode_bundle`, or None if nobody has one.
 
     Asks every relay at once and keeps the first valid answer, so relays that
-    hang (a relay being restarted) cost at most one timeout, not one each.
+    hang cost at most one time limit, not one each.
     Skips relays that are down, that have nothing, and that serve a bundle for
     the wrong identity. Logs the skips; does not stop on them.
 
@@ -199,8 +186,8 @@ async def fetch_bundle(directory: RelayDirectory, user_id: UserId) -> Bundle | N
         """(whether the relay answered, the valid bundle it served if any)."""
         gateway = directory.gateway(name)
         try:
-            raw = await asyncio.wait_for(gateway.get_prekeys(user_id), BUNDLE_TIMEOUT_S)
-        except (RelayError, TimeoutError) as exc:
+            raw = await gateway.get_prekeys(user_id)
+        except RelayError as exc:
             log.info("fetch from %s failed: %r", name, exc)
             return False, None
         if raw is None:

@@ -242,34 +242,6 @@ async def accept_anything(peer, eid, envelope, received_at) -> bool:
     return True
 
 
-async def test_a_fetch_of_many_pages_may_take_longer_than_one_call(
-    cluster, history, monkeypatch
-) -> None:
-    """The gateway limits each page. One limit around all of them cut a long backlog
-    off on a slow link, on every relay and in every round."""
-    put(cluster, message(cluster, 1), *primaries(INBOX, DEFAULT_RELAY_NAMES))
-    gateway_type = type(
-        cluster.directory().gateway(primaries(INBOX, DEFAULT_RELAY_NAMES)[0])
-    )
-    fetch_at_once = gateway_type.fetch
-
-    async def fetch_slowly(self, mailbox_id, credential, skip=()):
-        await asyncio.sleep(0.05)
-        return await fetch_at_once(self, mailbox_id, credential, skip)
-
-    monkeypatch.setattr(gateway_type, "fetch", fetch_slowly)
-    receiver = Receiver(
-        history,
-        cluster.directory(),
-        cluster.clock,
-        plain_accept(history),
-        sign_ack=functools.partial(sign_ack, READER),
-        timeout_s=0.01,
-    )
-
-    assert await receiver.receive_once(PEER) == 1
-
-
 async def test_a_forged_copy_on_one_relay_does_not_hide_the_real_one(
     cluster, history, receiver
 ) -> None:

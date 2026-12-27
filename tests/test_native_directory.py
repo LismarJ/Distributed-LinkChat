@@ -11,7 +11,6 @@ from typing import Any
 
 import pytest
 
-from linkchat.core.client.overlay import OVERLAY_TIMEOUT_S
 from linkchat.core.ports import (
     MailboxFull,
     RelayDirectory,
@@ -22,10 +21,10 @@ from linkchat.core.ports import (
 from linkchat.core.replication import send_to_three
 from linkchat.core.roster import Address, Roster
 from linkchat.core.types import Credential, RelayName, UserId
-from linkchat.native.contracts import FETCH_TIMEOUT_S, Op
+from linkchat.native import transport
+from linkchat.native.contracts import Op, OpSpec
 from linkchat.native.directory import (
     QUARANTINE_S,
-    SILENT_S,
     Directory,
     connect_directory,
 )
@@ -161,39 +160,37 @@ async def test_a_relay_that_answers_with_an_error_is_alive(
         await directory.gateway(ME).fetch(MAILBOX, NO_CREDENTIAL)
 
 
-async def abandon_a_call(
-    relay: Relay, directory: Directory, clock: FakeClock, after: float
+@pytest.mark.parametrize("op", CALLS)
+async def test_a_relay_that_stays_silent_has_failed_whatever_it_was_asked(
+    relay: Relay, clock: FakeClock, op: Op, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A caller with a shorter limit of its own, or one that got its answer elsewhere."""
-    relay.gate.clear()
-    call = asyncio.ensure_future(directory.gateway(ME).store(RECORD))
-    await until(lambda: relay.waiting == 1)
-    clock.advance(after)
-    call.cancel()
-    with pytest.raises(asyncio.CancelledError):
-        await call
-    relay.gate.set()
-
-
-async def test_a_relay_abandoned_after_a_long_silence_has_failed(
-    relay: Relay, clock: FakeClock
-) -> None:
+    monkeypatch.setattr(transport, "OPS", dict.fromkeys(Op, OpSpec(timeout_s=0.05)))
+    call, _ = CALLS[op]
     async with serving(relay) as address:
-        directory = client(Door(address), clock)
-        await abandon_a_call(relay, directory, clock, after=SILENT_S)
+        door = Door(address)
+        directory = client(door, clock)
+        relay.gate.clear()
+        with pytest.raises(RelayUnreachable):
+            await call(directory.gateway(ME))
+        relay.gate.set()
         with pytest.raises(RelayUnreachable):
             await directory.gateway(ME).store(RECORD)
+        assert len(door.asked) == 1, "the second call went to look"
 
 
-def test_a_caller_with_the_shortest_limit_still_notices_a_silent_relay() -> None:
-    assert min(OVERLAY_TIMEOUT_S, FETCH_TIMEOUT_S) > SILENT_S
-
-
-async def test_a_relay_abandoned_sooner_has_not(relay: Relay, clock: FakeClock) -> None:
+async def test_a_call_nobody_waits_for_any_more_says_nothing(
+    relay: Relay, clock: FakeClock
+) -> None:
     """Reading a bundle asks every relay and drops the rest after the first answer."""
     async with serving(relay) as address:
         directory = client(Door(address), clock)
-        await abandon_a_call(relay, directory, clock, after=1.7)  # slow, and healthy
+        relay.gate.clear()
+        call = asyncio.ensure_future(directory.gateway(ME).store(RECORD))
+        await until(lambda: relay.waiting == 1)
+        call.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await call
+        relay.gate.set()
         await directory.gateway(ME).store(RECORD)
 
 

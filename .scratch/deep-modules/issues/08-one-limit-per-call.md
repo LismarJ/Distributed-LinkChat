@@ -4,9 +4,9 @@
 
 **Blocked by:** 06 (same functions). Changes frozen text (the ports, and the limit of `status`), so it needs Lianet's agreement: freeze §10, rule 2.
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] No module of the client sets a time limit on a relay call
-- [ ] The relay panel still shows a silent relay as unreachable within two seconds
-- [ ] A relay that does not answer is skipped after its first silent call, whichever operation it was
-- [ ] The freeze says who limits a call
+- [x] No module of the client sets a time limit on a relay call
+- [x] The relay panel still shows a silent relay as unreachable within two seconds
+- [x] A relay that does not answer is skipped after its first silent call, whichever operation it was
+- [x] The freeze says who limits a call

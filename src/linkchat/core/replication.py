@@ -7,8 +7,8 @@ the behaviour.
 The shape of the mechanism:
 
 1. Call `store` on the first three relays of the mailbox's preference list at
-   once, each with its own timeout.
-2. For every one that fails or times out, call `store` on the next relay of the
+   once.
+2. For every one that fails, call `store` on the next relay of the
    list.
 3. When THREE DISTINCT relays have confirmed, the message is `sent`.
 4. If three confirmations cannot be collected, it stays `pending` and the
@@ -28,9 +28,6 @@ from .ports import Record, RelayDirectory, RelayError
 from .ring import preference_list
 from .types import RelayName
 
-DEFAULT_SEND_TIMEOUT_S = 5.0
-"""Per-relay timeout for a store during a send. Tune with the spike (G1)."""
-
 
 @dataclass(frozen=True, slots=True)
 class SendResult:
@@ -45,12 +42,7 @@ class SendResult:
         return len(set(self.confirmed_relays)) >= WRITE_COPIES
 
 
-async def send_to_three(
-    record: Record,
-    directory: RelayDirectory,
-    *,
-    timeout_s: float = DEFAULT_SEND_TIMEOUT_S,
-) -> SendResult:
+async def send_to_three(record: Record, directory: RelayDirectory) -> SendResult:
     """Store `record` on three distinct relays, falling through stand-ins. R5.
 
     Returns a `SendResult`; `result.sent` says whether three confirmations were
@@ -77,10 +69,8 @@ async def send_to_three(
         says so without raising, and holds nothing.
         """
         try:
-            outcome = await asyncio.wait_for(
-                directory.gateway(relay).store(record), timeout_s
-            )
-        except (RelayError, TimeoutError):
+            outcome = await directory.gateway(relay).store(record)
+        except RelayError:
             return False
         return outcome.accepted
 

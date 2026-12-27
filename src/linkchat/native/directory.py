@@ -10,7 +10,6 @@ answer, which every caller already handles.
 
 from __future__ import annotations
 
-import asyncio
 import logging
 import ssl
 from collections.abc import Sequence
@@ -45,15 +44,6 @@ log = logging.getLogger(__name__)
 
 QUARANTINE_S = 3.0
 """How long a relay that did not answer is skipped."""
-
-SILENT_S = 1.9
-"""A call abandoned by its caller counts as a failure if it had waited this long.
-
-Several callers have a limit of their own, as long as the transport's or shorter. When
-theirs ends first, the call is cancelled and nobody says that the relay was silent. A
-call abandoned sooner says nothing: its caller may have the answer from another relay.
-So it is just under the shortest of those limits, `OVERLAY_TIMEOUT_S`.
-"""
 
 _LOGGED_ROSTER_CHARS = 32
 
@@ -90,17 +80,13 @@ class Directory:
 
     async def call(self, name: RelayName, op: Op, body: Any) -> Any:
         """One call, unless `name` failed a moment ago. What it returned, or raises."""
-        started = self._clock.monotonic()
-        if started < self._skip_until.get(name, started):
+        now = self._clock.monotonic()
+        if now < self._skip_until.get(name, now):
             raise RelayUnreachable(f"{name} did not answer a moment ago")
         try:
             response = await self._transport.call(name, op, body)
         except RelayUnreachable:
             self._skip(name)
-            raise
-        except asyncio.CancelledError:
-            if self._clock.monotonic() - started >= SILENT_S:
-                self._skip(name)
             raise
         except RelayError:
             self._skip_until.pop(name, None)  # it refused, so it is alive

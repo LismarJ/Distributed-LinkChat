@@ -32,6 +32,7 @@ from linkchat.core.ports import (
 from linkchat.core.ring import primaries
 from linkchat.core.roster import DEFAULT_RELAY_NAMES
 from linkchat.core.types import Credential, EnvelopeId, MailboxId, RelayName, UserId
+from linkchat.native.contracts import OPS, Op
 from linkchat.native.relay import RelayNode
 
 from .conftest import ack_credential, inbox, make_reader, make_record
@@ -358,6 +359,21 @@ async def test_calls_obey_the_links():
 
 
 # -- what relays ask each other ------------------------------------------------
+
+
+async def test_a_call_ends_by_itself_at_the_limit_of_its_operation():
+    cluster = FakeCluster()
+    slow = DEFAULT_RELAY_NAMES[0]
+    limit = OPS[Op.STATUS].timeout_s
+    started = cluster.clock.monotonic()
+
+    cluster.faults.latency[slow] = limit - 0.1
+    await cluster.directory().gateway(slow).status()
+    cluster.faults.latency[slow] = 60
+    with pytest.raises(RelayUnreachable):
+        await cluster.directory().gateway(slow).status()
+
+    assert cluster.clock.monotonic() - started == pytest.approx(2 * limit - 0.1)
 
 
 async def test_digest_tells_equal_from_differing_and_changes_nothing():

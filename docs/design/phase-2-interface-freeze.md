@@ -204,7 +204,11 @@ cancels the call.
 
 ### 5.3 Operations
 
-Timeouts and error codes are in `contracts.OPS`. "Syncing" is what a relay
+**Every call ends by itself.** The time limit of each operation, and its error codes, are in
+`contracts.OPS`, and the transport applies them. No caller adds a limit of its own: if that one
+ended first, the call would be cancelled, and the client's directory would never learn that the
+relay is silent. `status` has 2 seconds, because the relay panel must show soon that a relay is
+gone. "Syncing" is what a relay
 that is still refilling does.
 
 | Op | Request body | Response body | Syncing |

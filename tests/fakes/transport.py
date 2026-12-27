@@ -59,6 +59,7 @@ from linkchat.core.types import (
     RelayName,
     UserId,
 )
+from linkchat.native.contracts import OPS, Op
 from linkchat.native.reachability import (
     HITS_TO_REACHABLE,
     MISSES_TO_UNREACHABLE,
@@ -85,7 +86,8 @@ class FaultController:
         self.drop_next: dict[RelayName, int] = {}
         """Drop (raise on) the next N calls to a relay, then recover."""
         self.latency: dict[RelayName, float] = {}
-        """Seconds a call to a relay takes, advancing the manual clock."""
+        """Seconds a call to a relay takes, advancing the manual clock. At the limit of
+        its operation the call ends, as in the real transport."""
         self.duplicate: set[RelayName] = set()
         """Relays that apply every write twice (tests idempotence)."""
 
@@ -207,7 +209,7 @@ class FakeCluster:
 
     # -- internals used by the fake gateway/peers ---------------------------
 
-    async def _transport(self, caller: str, relay: RelayName) -> None:
+    async def _transport(self, caller: str, relay: RelayName, op: Op) -> None:
         """Apply the faults of the network before a call reaches a relay."""
         if not self._links.open(caller, relay):
             raise RelayUnreachable(f"{caller} cannot reach {relay}")
@@ -220,8 +222,10 @@ class FakeCluster:
             self.faults.drop_next[relay] = remaining - 1
             raise RelayUnreachable(f"{relay} dropped the call")
         latency = self.faults.latency.get(relay, 0.0)
-        if latency:
-            await self.clock.sleep(latency)
+        limit = OPS[op].timeout_s
+        await self.clock.sleep(min(latency, limit))
+        if latency >= limit:
+            raise RelayUnreachable(f"{relay} did not answer in time")
 
 
 class _FakeDirectory(RelayDirectory):
@@ -247,12 +251,12 @@ class _FakeGateway(RelayGateway):
         self._name = name
         self._client = client
 
-    async def _reach(self) -> RelayNode:
-        await self._cluster._transport(self._client, self._name)
+    async def _reach(self, op: Op) -> RelayNode:
+        await self._cluster._transport(self._client, self._name, op)
         return self._cluster.nodes[self._name]
 
     async def store(self, record: Record) -> StoreOutcome:
-        relay = await self._reach()
+        relay = await self._reach(Op.STORE)
         outcome = await relay.store(record)
         if self._name in self._cluster.faults.duplicate:
             await relay.store(record)  # idempotent: must change nothing
@@ -266,7 +270,7 @@ class _FakeGateway(RelayGateway):
     ) -> Sequence[Record]:
         if len(skip) > MAX_LISTED_IDS:
             raise BadRequest(f"{len(skip)} ids to skip")
-        return await (await self._reach()).fetch(mailbox_id, skip)
+        return await (await self._reach(Op.FETCH)).fetch(mailbox_id, skip)
 
     async def ack(
         self,
@@ -276,16 +280,18 @@ class _FakeGateway(RelayGateway):
     ) -> None:
         if len(envelope_ids) > MAX_ACK_IDS:
             raise BadRequest(f"{len(envelope_ids)} ids in one ack")
-        await (await self._reach()).ack(mailbox_id, credential, envelope_ids)
+        relay = await self._reach(Op.ACK)
+        await relay.ack(mailbox_id, credential, envelope_ids)
 
     async def publish_prekeys(self, user_id: UserId, bundle: bytes) -> None:
-        await (await self._reach()).publish_prekeys(user_id, bundle)
+        relay = await self._reach(Op.PUBLISH_PREKEYS)
+        await relay.publish_prekeys(user_id, bundle)
 
     async def get_prekeys(self, user_id: UserId) -> bytes | None:
-        return await (await self._reach()).get_prekeys(user_id)
+        return await (await self._reach(Op.GET_PREKEYS)).get_prekeys(user_id)
 
     async def status(self) -> RelayStatus:
-        return await (await self._reach()).status()
+        return await (await self._reach(Op.STATUS)).status()
 
 
 class _FakePeers(RelayPeers):
@@ -299,8 +305,8 @@ class _FakePeers(RelayPeers):
     def peer_names(self) -> Sequence[RelayName]:
         return tuple(name for name in DEFAULT_RELAY_NAMES if name != self._this)
 
-    async def _reach(self, peer: RelayName) -> RelayNode:
-        await self._cluster._transport(self._this, peer)
+    async def _reach(self, peer: RelayName, op: Op) -> RelayNode:
+        await self._cluster._transport(self._this, peer, op)
         return self._cluster.nodes[peer]
 
     async def handoff(
@@ -308,19 +314,19 @@ class _FakePeers(RelayPeers):
         peer: RelayName,
         records: Sequence[Record],
     ) -> None:
-        outcomes = (await self._reach(peer))._store.absorb(records)
+        outcomes = (await self._reach(peer, Op.PUSH))._store.absorb(records)
         if refused := sum(
             o in (StoreOutcome.FULL, StoreOutcome.INVALID) for o in outcomes
         ):
             raise MailboxFull(f"{peer} refused {refused} handed-over records")
 
     async def probe(self, peer: RelayName) -> Epoch:
-        return (await self._reach(peer)).epoch
+        return (await self._reach(peer, Op.PROBE)).epoch
 
     async def pull_page(
         self, peer: RelayName, for_relay: RelayName, cursor: str | None = None
     ) -> PeerReply[PullPage]:
-        relay = await self._reach(peer)
+        relay = await self._reach(peer, Op.PULL)
         return PeerReply(relay.epoch, await relay.pull_page(for_relay, cursor))
 
     async def digest(
@@ -328,7 +334,7 @@ class _FakePeers(RelayPeers):
     ) -> PeerReply[DigestAnswer]:
         _check_size("mailboxes", len(query.mailboxes), DIGEST_BATCH)
         _check_size("users", len(query.users), DIGEST_BATCH)
-        relay = await self._reach(peer)
+        relay = await self._reach(peer, Op.DIGEST)
         return PeerReply(relay.epoch, await relay.digest(query))
 
     async def push(
@@ -336,7 +342,7 @@ class _FakePeers(RelayPeers):
     ) -> PeerReply[Sequence[StoreOutcome]]:
         _check_size("records", len(batch.records), CHUNK_RECORDS)
         _check_size("bundles", len(batch.bundles), CHUNK_BUNDLES)
-        relay = await self._reach(peer)
+        relay = await self._reach(peer, Op.PUSH)
         outcomes = await relay.push(batch)
         if peer in self._cluster.faults.duplicate:
             await relay.push(batch)  # idempotent: must change nothing
@@ -346,7 +352,7 @@ class _FakePeers(RelayPeers):
         self, peer: RelayName, mailbox_id: MailboxId, envelope_ids: Sequence[EnvelopeId]
     ) -> PeerReply[Sequence[Record]]:
         _check_size("envelope_ids", len(envelope_ids), CHUNK_RECORDS, least=1)
-        relay = await self._reach(peer)
+        relay = await self._reach(peer, Op.FETCH_IDS)
         return PeerReply(relay.epoch, await relay.fetch_ids(mailbox_id, envelope_ids))
 
 
