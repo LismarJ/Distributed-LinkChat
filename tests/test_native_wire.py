@@ -205,13 +205,6 @@ def test_no_bundle_is_a_normal_answer() -> None:
     assert wire.decode_response(Op.GET_PREKEYS, payload, request_id=1).body is None
 
 
-def test_a_hint_never_goes_on_the_wire() -> None:
-    record = dataclasses.replace(RECORD, hint=RELAY)
-    frame = wire.encode_request(Op.STORE, record, request_id=1, caller=RELAY)
-    body = msgpack.unpackb(frame[LENGTH_PREFIX_BYTES:])["body"]
-    assert set(body) == {"mailbox_id", "envelope_id", "envelope", "expires_at"}
-
-
 def test_a_client_sends_no_roster() -> None:
     frame = wire.encode_request(Op.STATUS, None, request_id=1, caller="client")
     payload = frame[LENGTH_PREFIX_BYTES:]

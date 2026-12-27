@@ -43,6 +43,11 @@ class Reachability:
         self._needed = {True: hits, False: misses}
         self._on_change = on_change
 
+    @property
+    def up(self) -> frozenset[RelayName]:
+        """The peers that can be reached now."""
+        return frozenset(peer for peer, up in self.reachable.items() if up)
+
     def hit(self, peer: RelayName, epoch: Epoch) -> None:
         old = self.epochs.get(peer)
         self.epochs[peer] = epoch

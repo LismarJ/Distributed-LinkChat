@@ -57,6 +57,7 @@ class Cluster:
     """Relays in this process, each behind a real server on a port of its own."""
 
     def __init__(self) -> None:
+        self.repair_interval_s = 0.05
         self.ports: dict[RelayName, int] = {}
         self.nodes: dict[RelayName, RelayNode] = {}
         self._servers: dict[RelayName, Server] = {}
@@ -68,7 +69,14 @@ class Cluster:
 
     def node(self, name: RelayName, roster: Roster = ROSTER) -> RelayNode:
         peers = connect_peers(name, roster, resolve=self.resolve)
-        return RelayNode(name, roster, peers, probe_interval_s=0.05, sync_deadline_s=1.0)
+        return RelayNode(
+            name,
+            roster,
+            peers,
+            probe_interval_s=0.05,
+            sync_deadline_s=1.0,
+            repair_interval_s=self.repair_interval_s,
+        )
 
     async def start(self, name: RelayName, roster: Roster = ROSTER) -> RelayNode:
         node = self.node(name, roster)
@@ -347,6 +355,94 @@ async def test_a_relay_with_another_roster_is_refused(cluster: Cluster) -> None:
         await peers.probe(ours)
     with pytest.raises(RosterMismatch):
         await peers.pull_page(ours, theirs)
+
+
+async def converged(cluster: Cluster) -> None:
+    """What a script waits for (freeze, section 6.3)."""
+
+    async def now() -> bool:
+        statuses = {name: await node.status() for name, node in cluster.nodes.items()}
+        return all(
+            status.state is RelayState.READY
+            and {peer for peer, up in status.reachable.items() if up} | {name}
+            == statuses.keys()
+            and all(
+                status.peer_epochs[peer] == cluster.nodes[peer].epoch
+                for peer in statuses
+                if peer != name
+            )
+            and status.under_replicated == 0
+            for name, status in statuses.items()
+        )
+
+    async with asyncio.timeout(5):
+        while not await now():  # noqa: ASYNC110 -- nothing signals it
+            await asyncio.sleep(0.02)
+
+
+async def seven_with_mail(cluster: Cluster) -> list[Record]:
+    """All relays running and seeing each other, and 30 messages, each on three."""
+    for name in DEFAULT_RELAY_NAMES:
+        await cluster.start(name)
+    await until(lambda: all(len(n.view.up) == 6 for n in cluster.nodes.values()))
+    mail = [later(b"%d" % n, f"{n:064x}") for n in range(30)]
+    for record in mail:
+        for name in primaries(record.mailbox_id, DEFAULT_RELAY_NAMES):
+            await cluster.nodes[name].store(record)
+    return mail
+
+
+def least_copies(cluster: Cluster, mail: list[Record]) -> int:
+    return min(
+        sum(n._store.has(r.mailbox_id, r.envelope_id) for n in cluster.nodes.values())
+        for r in mail
+    )
+
+
+async def test_the_share_of_a_dead_relay_is_copied_again_at_once(
+    cluster: Cluster, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The pause between two visits is an hour, so only the change that the probes
+    notice can start them. That a relay does not answer is no failure of the loop."""
+    caplog.set_level(logging.INFO)
+    cluster.repair_interval_s = 3600.0
+    mail = await seven_with_mail(cluster)
+
+    await cluster.stop(DEFAULT_RELAY_NAMES[0])
+    assert least_copies(cluster, mail) == 2
+    await until(lambda: least_copies(cluster, mail) >= 3)
+
+    events = {record.message for record in caplog.records}
+    assert {"ae.round", "ae.push"} <= events
+    assert "loop.failed" not in events
+
+
+async def test_the_relays_say_when_the_share_of_a_dead_one_is_safe(
+    cluster: Cluster,
+) -> None:
+    """The exit criterion of blueprint S5: `under_replicated` back to 0."""
+    mail = await seven_with_mail(cluster)
+    await converged(cluster)
+
+    await cluster.stop(DEFAULT_RELAY_NAMES[0])
+    await converged(cluster)
+    assert least_copies(cluster, mail) >= 3
+
+
+async def test_relays_without_changes_still_compare_in_turn(cluster: Cluster) -> None:
+    """A copy that is missing although no relay failed: its sender reached only the
+    first of the three."""
+    await seven_with_mail(cluster)
+    await converged(cluster)
+
+    record = later()
+    first, *others = primaries(MAILBOX, DEFAULT_RELAY_NAMES)
+    await cluster.nodes[first].store(record)
+    assert (await cluster.nodes[first].status()).under_replicated == 1
+
+    await converged(cluster)
+    for name in others:
+        assert cluster.nodes[name]._store.has(MAILBOX, record.envelope_id)
 
 
 # -- the command ----------------------------------------------------------

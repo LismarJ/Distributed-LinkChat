@@ -9,12 +9,6 @@ work tracks are written against these signatures, so changing one blocks the
 other. `tests/test_interface_freeze.py` pins them, and
 docs/design/phase-2-interface-freeze.md says how to change one.
 
-**Phase 1 leftovers.** Some members are still here only because phase 1 code calls
-them. Each goes with its last caller, and none has a wire operation. Do not write
-new code against them:
-
-- S5: `RelayPeers.handoff` and `Record.hint`.
-
 Deliberately absent from this file: Ray handles, `ObjectRef`, Ray's exception
 types, actor names, namespaces, and anything about how a relay is addressed.
 If one of those appears here, the phase 2 migration has already started leaking.
@@ -158,13 +152,6 @@ class Record:
     A relay drops the record at this time whether or not an acknowledgement
     ever arrives. This, not acknowledgement, is the guarantee requirement R9
     rests on.
-    """
-
-    hint: RelayName | None = None
-    """Phase 1 only, and never on the wire. Goes with `handoff` in S5.
-
-    It named the primary a stand-in was covering for. In phase 2 a stand-in is a
-    relay of the target set that is not a primary, which needs no note (ADR-0024).
     """
 
 
@@ -512,21 +499,6 @@ class RelayPeers(Protocol):
         """The named records, leaving out any `peer` no longer holds.
 
         At most `CHUNK_RECORDS` ids.
-        """
-        ...
-
-    async def handoff(
-        self,
-        peer: RelayName,
-        records: Sequence[Record],
-    ) -> None:
-        """Give `peer` records it should hold and may have missed.
-
-        Used by a stand-in returning records to a primary that is back, and by
-        a primary pushing to a relay that joined its set. The sender deletes its
-        own copy of a handed-off record only once this call has succeeded; if it
-        raises, the copy stays and the attempt is repeated. Raises `MailboxFull`
-        if `peer` did not take every record.
         """
         ...
 

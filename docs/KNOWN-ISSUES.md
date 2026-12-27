@@ -40,7 +40,6 @@ starts without encryption and does not say so.
 
 | # | Missing | What it means today | Step |
 |---|---|---|---|
-| K11 | Repair between running relays | A relay that misses a copy while it is running gets it back only if it restarts. The relays already answer `digest`, `push` and `fetch_ids`, but none asks | S5 |
 | K12 | TLS | A program that says it is a relay is believed. Tested: a stranger downloaded envelopes that way. Their content is encrypted, but the mailbox ids are visible. Relays answer `push` since 26 December, so a stranger can also store that way, without the limits for clients: up to 8 000 records per mailbox instead of 1 000, and with any expiry, even after seven days | S2b, the first step to be cut if time runs out |
 | K14 | Telling the user when a relay has another list of relays | Report 4 §3.6 says that the client warns the user. It only writes `roster.mismatch` in its log, while the relay panel is open | None (question F6 of the freeze) |
 | K15 | Deleting junk that nobody can open | A mailbox full of junk accepts nothing new until the junk expires | Not decided (candidate X3) |
@@ -110,7 +109,7 @@ K2 as well. Remember it when phase 3 compares the two versions.
 | K13: `python -m linkchat.native inspect` did not exist | S4: `native/inspection.py`, and `scripts/native/status.sh` |
 | K16: the S4 branch used code that S1 removed | `b6297e7` |
 | K3: a full relay did not refill in 5 seconds (13.6 s for 10 000 mailboxes) | `7628b5b`: 0.09 s. Each mailbox is placed once and pages go in order |
-| K7: `status` took 79 ms with 10 000 mailboxes | `7628b5b`: 3.6 ms, and 70 ms the first time |
+| K7: `status` took 79 ms with 10 000 mailboxes | `7628b5b`: 3.6 ms, and 70 ms the first time. Since S5 about 45 ms on a full relay, because it also counts what is not on three relays yet |
 | K6: a held message could appear late, because its timer ended a little early | `3f21fde`: the client looks again and waits the rest |
 | K27: after a restart, a client never announced a message that was held before | `3f21fde` |
 | K28: collecting 1 000 waiting messages took 38.8 s, because every message ordered the whole conversation again | `3f21fde`: 0.6 s |
@@ -118,6 +117,8 @@ K2 as well. Remember it when phase 3 compares the two versions.
 | K23: an empty `LINKCHAT_HOST` opened the client's page to the whole network | `4c1f225`: no variable can be set and empty |
 | K26a and b: a wrong port or interval gave an error that did not name the variable, and a folder in use one that did not name the folder | `4c1f225`: `native/settings.py` reads every setting |
 | K31: with a damaged history, the client printed what it had read, which could include private keys | `b26c72e`: one line with the kind of error, and exit code 2 |
+| K11: a relay that missed a copy while running got it back only by restarting | S5: relays compare what they hold and copy what is missing (`core/repair.py`) |
+| K30: a seed of the random tests did not repeat its run, because the keys were random | S5: the seed gives the keys too (`rng` in `tests/conftest.py`) |
 | K29: the random tests ran a copy of the relay, so a real relay that kept nothing passed them | `9c7da4b`: they run the real one ([ADR-0034](decisions/0034-one-home-for-each-rule.md)) |
 
 The defects found in the review of 25 November, before the submission, are in

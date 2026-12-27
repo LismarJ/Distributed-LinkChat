@@ -90,6 +90,7 @@ def test_everything_else_has_a_default() -> None:
     relay = for_relay(RELAY)
     assert (relay.name, relay.roster, relay.port) == (ME, Roster.default(), 7400)
     assert (relay.probe_interval_s, relay.sync_deadline_s) == (1.0, 5.0)
+    assert relay.repair_interval_s == 2.0
     assert (relay.misses_to_unreachable, relay.hits_to_reachable) == (3, 2)
     assert (relay.log_level, relay.faults) == ("INFO", None)
 
@@ -111,6 +112,7 @@ def test_what_is_set_is_what_is_used() -> None:
             "LINKCHAT_RELAY_PORT": "7500",
             "LINKCHAT_PROBE_INTERVAL_S": "0.1",
             "LINKCHAT_SYNC_DEADLINE_S": "2",
+            "LINKCHAT_REPAIR_INTERVAL_S": "0.5",
             "LINKCHAT_MISSES_TO_UNREACHABLE": "5",
             "LINKCHAT_HITS_TO_REACHABLE": "4",
             "LINKCHAT_LOG_LEVEL": "DEBUG",
@@ -118,6 +120,7 @@ def test_what_is_set_is_what_is_used() -> None:
     )
     assert (relay.name, relay.roster.names, relay.port) == ("b", ("a", "b", "c"), 7500)
     assert (relay.probe_interval_s, relay.sync_deadline_s) == (0.1, 2.0)
+    assert relay.repair_interval_s == 0.5
     assert (relay.misses_to_unreachable, relay.hits_to_reachable) == (5, 4)
     assert relay.log_level == "DEBUG"
 

@@ -48,7 +48,7 @@ that belongs to the team.
 | F4 | Docker's DNS is not approved yet, so scripts put fixed addresses in the roster (ADR-0021) | The default roster, names only, works unchanged | Examiners | Open |
 | F5 | All relays share one host's clock (SDD A4) | `CLOCK_GRACE_S` must grow | — | Assumed |
 | F6 | A client that sees a relay with another roster fingerprint must warn its user (Report 4 §3.6). Today it writes `roster.mismatch` in its log, and only while the relay panel is open, because only `status` carries the fingerprint | Keep the line in the log, and say so in Report 4 (proposed), or show it in the panel | Team | S8 |
-| F7 | `tests/test_fuzz_two_failures.py` "stays as it is" (blueprint S5), but it calls `handoff_round`, which S5 deletes | Not a decision: S5 has to port it to the new repair rounds | Dev A | S5 |
+| F7 | ~~`tests/test_fuzz_two_failures.py` calls `handoff_round`, which S5 deletes~~ **Done in S5:** it runs one probe and one round of visits per step | — | — | Closed |
 
 ## 3. Who writes what
 
@@ -79,31 +79,28 @@ step before starting the next.
 | File | Owner, in order |
 |---|---|
 | `core/ports.py`, `types.py`, `constants.py`, `roster.py`, `digests.py`, `native/contracts.py` | Frozen. Section 10 to change them |
-| `core/ring.py`, `replication.py`, `repair.py`, `loops.py` | Dev A |
+| `core/ring.py`, `replication.py`, `repair.py`, `repair_plan.py`, `loops.py` | Dev A |
 | `core/ask.py`, `core/client/receiver.py`, `client.py`, `overlay.py`, `ordering.py`, `held.py` | Dev A |
 | `core/mailbox.py` | S1 Dev A → **S4 Dev B** (hash and size) → S5 Dev A |
 | `core/crypto/bundle.py` | S1 Dev A → **S4 Dev B** (signature check) |
-| `native/relay.py`, `reachability.py`, `logs.py` | Dev A |
+| `native/relay.py`, `reachability.py`, `visits.py`, `logs.py` | Dev A |
 | `native/settings.py` | Both: whoever adds a setting |
 | `native/__main__.py` | S3 Dev A → S2b Dev B (passes the TLS contexts) |
 | `native/wire.py`, `transport.py`, `server.py`, `peers.py`, `directory.py`, `faults.py`, `tls.py` | Dev B |
 | `client_app/__main__.py` | S1 Dev A (the stub) → S4 Dev B |
 | `Dockerfile`, `docker/`, `scripts/native/` | Dev B |
 | `tests/fakes/links.py` | **S5f Dev B** |
-| `tests/fakes/transport.py` | S1 and S3 Dev A (the relay names; `pull` goes) → **S5f Dev B** → Dev A (it runs real relays; S5: `handoff` goes) |
+| `tests/fakes/transport.py` | S1 and S3 Dev A (the relay names; `pull` goes) → **S5f Dev B** → Dev A (it runs real relays) |
 
-**Phase 1 leftovers.** Some members of the ports stay only because phase 1 code calls
-them. None has a wire operation, so `peers.py` and `directory.py` raise
-`NotImplementedError` for them. Dev A deletes each one everywhere at once: the port,
-the freeze test, the fake and the file that raises. This is agreed here and needs no
-new agreement.
+**Phase 1 leftovers.** Some members of the ports stayed only because phase 1 code called them. All
+of them are gone since S5.
 
 | Leftover | Goes in | State, 26 Dec |
 |---|---|---|
 | `wait_for_mail`, `ids_digest`, `IdsDigest`; tombstones: `Tombstone`, `TOMBSTONED`, `RelayStatus.tombstones`, `TOMBSTONE_TTL_S`, the tombstone arguments of `absorb`, `handoff` and `PullResult`, and the count in `GET /api/relays`, the browser panel and the contract | S1, with Ray | Removed |
 | `History.trim_seen`, which nobody calls and rule 8 forbids | S1 | Removed |
 | `RelayPeers.pull`, `PullResult` | S3 | Removed |
-| `RelayPeers.handoff`, `Record.hint` | S5 | Still there |
+| `RelayPeers.handoff`, `Record.hint` | S5 | Removed |
 
 **Working before the other side exists.**
 - Dev B tests the server in S2a against a stub `RelayService` that returns fixed
@@ -141,7 +138,8 @@ The first eight lose, hide or repeat messages if one side gets them wrong.
 8. **Never trim the table of seen messages.** Without tombstones it is all that stops a
    message from being shown twice.
 
-The rest affect only `under_replicated`, the counter that says when repair is done.
+The rest affect only `under_replicated`, the counter that says when repair is done. All of them are
+inside `Repair` (`core/repair.py`), so no caller has to know them.
 
 9. **A confirmation belongs to (peer, epoch, mailbox, envelope id).** The same envelope
    can be in two mailboxes, so the id alone does not say which copy was confirmed.
@@ -192,7 +190,7 @@ cancels the call.
 | Bundle | binary | Empty, or over `MAX_BUNDLE_BYTES` |
 | Cursor | string or nil | Over `MAX_CURSOR_CHARS` |
 | `StoreOutcome`, `RelayState` | its value, a string | — (only in responses) |
-| **record** | `{mailbox_id, envelope_id, envelope: bin, expires_at}` | A wrong type. `hint` is never sent |
+| **record** | `{mailbox_id, envelope_id, envelope: bin, expires_at}` | A wrong type |
 
 - A list or map over its limit is `bad_request`.
 - A missing field is `bad_request`. An unknown field is **ignored**, so an optional
@@ -288,6 +286,7 @@ parameter, `faults`, and no longer look in the environment.
 | `LINKCHAT_MISSES_TO_UNREACHABLE` | Relay | `3` | Probes missed in a row that make a relay unreachable | `native/reachability.py` |
 | `LINKCHAT_HITS_TO_REACHABLE` | Relay | `2` | Answers in a row that make it reachable again | `native/reachability.py` |
 | `LINKCHAT_SYNC_DEADLINE_S` | Relay | `5.0` | The longest a starting relay waits for the others | `core/repair.py` |
+| `LINKCHAT_REPAIR_INTERVAL_S` | Relay | `2.0` | Seconds between two visits of a relay to another. A change in what it can reach starts them at once | `native/relay.py` |
 | `LINKCHAT_POLL_INTERVAL_S` | Client | `1.0` | Seconds between two rounds of reading | `core/client/receiver.py` |
 
 <!-- END AUTO-GENERATED -->
@@ -344,6 +343,10 @@ should be up:
 - `r.peer_epochs[p]` equals the epoch that *p* itself reports;
 - `r.under_replicated` is 0.
 
+**How long it takes.** The copies are made in the first round of visits, which starts as soon as the
+probes notice a change. The counter reaches 0 later: a relay that has just received a copy counts it
+only after it has visited the others itself, which can be a whole turn of about twelve seconds.
+
 `churn-same-names` waits for this before each kill. Keep the recipient online in that
 scenario, or stop sending while it waits: a new message always counts as
 under-replicated until its three copies are confirmed between relays.
@@ -367,8 +370,8 @@ log.info("ae.push", extra={"fields": {"peer": peer, "records": 12}})
 | `roster.mismatch` | `peer`, `theirs` |
 | `sync.start` | — |
 | `sync.done` | `peers_answered`, `records`, `seconds` |
-| `ae.round` | `peer`, `compared`, `differing` |
-| `ae.push` | `peer`, `records`, `bundles` |
+| `ae.round` | `peer`, `compared` and `differing` (mailboxes), `taken` (envelopes it lacked and got). One line per visit, so one every two seconds |
+| `ae.push` | `peer`, `records`, `bundles`. Only if the other relay took something |
 | `store` | `envelope`, `outcome` |
 | `store.bad_id` | `envelope` |
 | `ack` | `count` |
@@ -377,8 +380,6 @@ log.info("ae.push", extra={"fields": {"peer": peer, "records": 12}})
 | `faults.loaded` | `rules` |
 | `faults.invalid` | `error` |
 | `server.internal` | `op`, `error`, `where` |
-
-`ae.round` and `ae.push` (S5) are not written yet.
 
 A line about an exception also has `error`, its type, and `where`, the file and line that
 raised it. Never its text.
@@ -403,16 +404,24 @@ MailboxStore(relay: RelayName, names: Sequence[RelayName], clock: Clock, ...)
 MailboxStore.mailboxes() -> list[MailboxId]
 MailboxStore.ids(mailbox_id) -> list[EnvelopeId]            # unexpired only
 MailboxStore.fetch(mailbox_id, skip=()) -> list[Record]     # as RelayGateway.fetch
+MailboxStore.held() -> dict[MailboxId, list[EnvelopeId]]    # the ids of everything, now
 MailboxStore.absorb(records) -> list[StoreOutcome]          # one per record, in order
 MailboxStore.records(mailbox_id, envelope_ids) -> list[Record]   # those that are here
 
 MailboxStore.put_bundle(user_id, bundle) -> None            # as RelayGateway.publish_prekeys
 MailboxStore.bundle(user_id) -> bytes | None
+MailboxStore.users() -> list[UserId]
+MailboxStore.bundles(users) -> dict[UserId, bytes]          # those that are here
 MailboxStore.absorb_bundles(bundles) -> None                # keeps the ones it has
 
 MailboxStore.share_for(relay, *, after=("", ""), limit=None) -> list[Record]
 MailboxStore.page_for(relay, cursor) -> PullPage            # as RelayPeers.pull_page
 MailboxStore.compare(query: DigestQuery) -> DigestAnswer    # as RelayPeers.digest
+
+# core/repair.py
+Repair(this_relay, names, store: MailboxStore, peers: RelayPeers)
+async Repair.round(peer, reachable) -> RoundReport           # one visit. A peer that fails is no error
+Repair.under_replicated(reachable, epochs) -> int            # as RelayStatus.under_replicated
 ```
 
 - They take the **names**, not a `Roster` as blueprint S1 says: a client has only
@@ -420,7 +429,7 @@ MailboxStore.compare(query: DigestQuery) -> DigestAnswer    # as RelayPeers.dige
 - **A relay puts itself in `reachable`.** Otherwise it would not count its own copy. A
   client passes only relays.
 - `target_set` returns fewer than three names when fewer are reachable.
-- `store`, `ack`, `forget_record` and `counts` keep their phase 1 signatures.
+- `store`, `ack` and `counts` keep their phase 1 signatures.
   `expire` returns only a number.
 - `share_for` gives its records in order of (mailbox, envelope id). `after` is the last pair
   already sent.
@@ -449,10 +458,12 @@ cluster.peers(name: RelayName) -> RelayPeers
 cluster.reachable_from(name: str) -> frozenset[RelayName]
 
 cluster.nodes: dict[RelayName, RelayNode]
-cluster.give_store(name, store: MailboxStore) -> None   # with other limits or another clock
+cluster.give_store(name, store: MailboxStore) -> None   # starts it again, on this store
 async cluster.sync(name) -> None                        # what a relay does when it starts
 cluster.set_ready(name) -> None                         # serve without refilling
+async cluster.probe_once() -> None                      # one round of probes on every live relay
 async cluster.probe_until_settled() -> None             # every view becomes the truth
+async cluster.repair() -> None                          # every live relay visits all it can reach
 ```
 
 - Each call replaces the previous shape, except `cut`, which adds to it. `heal` removes
@@ -467,8 +478,8 @@ async cluster.probe_until_settled() -> None             # every view becomes the
 - `reachable_from` is the truth, for checking invariants. It includes the relay itself
   and leaves out killed ones.
 - `restart(name)` puts a new relay in its place: empty, `SYNCING`, with a new epoch.
-- The loops of the relays do not run by themselves. A test calls `sync` and
-  `probe_until_settled` when it wants them to happen.
+- The loops of the relays do not run by themselves. A test calls `sync`,
+  `probe_until_settled` and `repair` when it wants them to happen.
 - `store`, `ack` and `publish_prekeys` accept calls while syncing, as section 5.3 says.
 - `digest`, `push` and `fetch_ids` work, with the limits of section 5.3.
 
