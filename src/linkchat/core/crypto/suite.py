@@ -10,6 +10,7 @@ https://signal.org/docs/specifications/doubleratchet/#recommended-cryptographic-
 
 from __future__ import annotations
 
+import xeddsa
 from doubleratchet import DoubleRatchet, EncryptedMessage, Header, JSONObject
 from doubleratchet.recommended import (
     HashFunction,
@@ -46,6 +47,20 @@ def new_x3dh_state() -> LinkChatX3DH:
         hash_function=X3DH_HASH_FUNCTION,
         info=X3DH_INFO,
     )
+
+
+def signed_the_prekey(identity_key: bytes, signed_pre_key: bytes, sig: bytes) -> bool:
+    """Whether the owner of `identity_key` signed `signed_pre_key`.
+
+    The check the library makes when it uses a bundle, for whoever only stores one.
+    """
+    signed = LinkChatX3DH._encode_public_key(
+        IdentityKeyFormat.CURVE_25519, signed_pre_key
+    )
+    try:
+        return bool(xeddsa.ed25519_verify(sig, identity_key, signed))
+    except ValueError:  # not a valid Ed25519 key
+        return False
 
 
 # -- Double Ratchet building blocks -------------------------------------------

@@ -23,6 +23,7 @@ import re
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from fastapi import (
     APIRouter,
@@ -199,7 +200,13 @@ def create_app(
 
         Also listens, so a browser that leaves (or a server shutting down) is
         noticed at once, not at the next event.
+
+        A browser lets any page connect here, so a page from elsewhere is refused.
         """
+        origin = socket.headers.get("origin")  # only browsers send it
+        if origin and urlsplit(origin).netloc != socket.headers.get("host"):
+            await socket.close(status.WS_1008_POLICY_VIOLATION)
+            return
         await socket.accept()
         queue = client.events.subscribe()
 

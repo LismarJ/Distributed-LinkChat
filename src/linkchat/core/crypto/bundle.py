@@ -22,6 +22,7 @@ from x3dh import Bundle
 
 from linkchat.core.constants import MAX_BUNDLE_BYTES
 from linkchat.core.crypto.identity import user_id_of
+from linkchat.core.crypto.suite import signed_the_prekey
 from linkchat.core.ports import BundleRejected, RelayDirectory, RelayError
 from linkchat.core.types import RelayName, UserId
 
@@ -80,7 +81,8 @@ def decode_bundle(data: bytes, expected: UserId) -> Bundle:
 
     Raises:
         InvalidBundle: on malformed or too many bytes, an unknown version, bad
-            key lengths, or an identity key whose hash is not `expected`.
+            key lengths, an identity key whose hash is not `expected`, or a prekey
+            that this identity key did not sign.
     """
     # Unknown fields are ignored below, so without this anyone could have a relay
     # keep as much as fits in a message under their own user id.
@@ -117,7 +119,12 @@ def decode_bundle(data: bytes, expected: UserId) -> Bundle:
     # prekey of its own perfectly well, but it cannot make its key hash to
     # Bob's UserId.
     if user_id_of(identity_key) != expected:
-        raise InvalidBundle(f"bundle identity key does not belong to {expected}")
+        raise InvalidBundle("the identity key belongs to another user")
+
+    # Anyone can copy Bob's identity key next to a prekey of their own. Nobody could
+    # read anything with it, but nobody new could write to Bob either.
+    if not signed_the_prekey(identity_key, signed_pre_key, signature):
+        raise InvalidBundle("the signature is not of this prekey by this user")
 
     return Bundle(
         identity_key=identity_key,
@@ -157,22 +164,20 @@ async def publish_bundle(
         if isinstance(result, BaseException):
             log.warning("publish to %s raised: %r", name, result)
     confirmed = sum(1 for result in results if result is True)
-    log.debug("bundle for %s confirmed by %d relays", user_id, confirmed)
+    log.debug("bundle confirmed by %d relays", confirmed)
     return confirmed
 
 
 def check_published_bundle(user_id: UserId, raw: bytes) -> None:
     """What a relay runs before storing a bundle. Raises `BundleRejected`.
 
-    The same binding check a reader applies (`decode_bundle` with `expected`),
-    moved forward to the relay so that a forged or garbage bundle is never
-    stored in the first place. A relay cannot verify more than that, and does
-    not need to: the signature on the signed prekey is checked by the reader.
+    The same check a reader applies (`decode_bundle` with `expected`), moved forward
+    to the relay so that a forged or garbage bundle never replaces the real one.
     """
     try:
         decode_bundle(raw, expected=user_id)
     except InvalidBundle as exc:
-        raise BundleRejected(f"bundle refused for {user_id}: {exc}") from exc
+        raise BundleRejected(f"bundle refused: {exc}") from exc
 
 
 async def fetch_bundle(directory: RelayDirectory, user_id: UserId) -> Bundle | None:
@@ -203,9 +208,7 @@ async def fetch_bundle(directory: RelayDirectory, user_id: UserId) -> Bundle | N
         try:
             return True, decode_bundle(raw, expected=user_id)
         except InvalidBundle as exc:
-            log.warning(
-                "relay %s served an invalid bundle for %s: %s", name, user_id, exc
-            )
+            log.warning("relay %s served an invalid bundle: %s", name, exc)
             return True, None
 
     tasks = [asyncio.create_task(one(name)) for name in directory.relay_names]
@@ -215,7 +218,7 @@ async def fetch_bundle(directory: RelayDirectory, user_id: UserId) -> Bundle | N
             try:
                 did_answer, bundle = await finished
             except Exception as exc:  # one relay misbehaving is never fatal
-                log.warning("fetch of %s's bundle raised: %r", user_id, exc)
+                log.warning("fetch of a bundle raised: %r", exc)
                 continue
             if bundle is not None:
                 return bundle

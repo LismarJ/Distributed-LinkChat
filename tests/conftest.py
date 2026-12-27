@@ -12,7 +12,7 @@ import pytest
 from linkchat.core.client.mailbox_ids import mailbox_for
 from linkchat.core.crypto.acks import AckSigner, identity_signer, sign_ack
 from linkchat.core.crypto.suite import new_x3dh_state
-from linkchat.core.envelope import envelope_id
+from linkchat.core.envelope import ENVELOPE_SIZE, envelope_id
 from linkchat.core.ports import Record
 from linkchat.core.types import Credential, EnvelopeId, MailboxId, UserId
 
@@ -56,12 +56,13 @@ def make_record(
 
     Deriving it properly rather than making one up keeps the tests honest about
     the property the whole store depends on: two records with the same content
-    are the same record.
+    are the same record. `body` is filled up to the size of an envelope.
     """
+    envelope = body.ljust(ENVELOPE_SIZE, b"\x00")
     return Record(
         mailbox_id=MailboxId(mailbox),
-        envelope_id=envelope_id(body),
-        envelope=body,
+        envelope_id=envelope_id(envelope),
+        envelope=envelope,
         expires_at=expires_at,
         hint=hint,  # type: ignore[arg-type]
     )

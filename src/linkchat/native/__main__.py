@@ -1,7 +1,8 @@
-"""`python -m linkchat.native relay` (the freeze, sections 6.1 and 6.2).
+"""`python -m linkchat.native relay|inspect` (the freeze, sections 6.1 and 6.2).
 
-Exit codes: 0 after SIGTERM, 1 after a loop gave up, 2 for bad configuration.
-`inspect` needs `directory.py` and comes once that is merged.
+Exit codes of `relay`: 0 after SIGTERM, 1 after a loop gave up, 2 for bad
+configuration. Of `inspect`: 0 if every relay asked answered, 1 if one did not, 2 for
+bad configuration or arguments.
 """
 
 from __future__ import annotations
@@ -11,7 +12,6 @@ import logging
 import os
 import signal
 import sys
-import traceback
 from collections.abc import Mapping, Sequence
 from contextlib import suppress
 
@@ -19,6 +19,7 @@ from linkchat.core.repair import SYNC_DEADLINE_S
 from linkchat.core.roster import Roster
 from linkchat.core.types import RelayName
 
+from .inspection import inspect
 from .logs import JsonLines
 from .peers import connect_peers
 from .reachability import HITS_TO_REACHABLE, MISSES_TO_UNREACHABLE, PROBE_INTERVAL_S
@@ -26,7 +27,7 @@ from .relay import RelayNode
 from .server import start_server
 
 DEFAULT_PORT = 7400
-USAGE = "usage: python -m linkchat.native relay"
+USAGE = "usage: python -m linkchat.native relay | inspect [--json] [NAME ...]"
 
 log = logging.getLogger(__name__)
 
@@ -34,7 +35,10 @@ log = logging.getLogger(__name__)
 def main(
     arguments: Sequence[str] | None = None, env: Mapping[str, str] = os.environ
 ) -> int:
-    if list(sys.argv[1:] if arguments is None else arguments) != ["relay"]:
+    arguments = list(sys.argv[1:] if arguments is None else arguments)
+    if arguments[:1] == ["inspect"]:
+        return _inspect(arguments[1:], env)
+    if arguments != ["relay"]:
         print(USAGE, file=sys.stderr)
         return 2
     try:
@@ -43,6 +47,20 @@ def main(
         print(f"linkchat relay: {error}", file=sys.stderr)
         return 2
     return asyncio.run(_serve(node, roster, port))
+
+
+def _inspect(arguments: Sequence[str], env: Mapping[str, str]) -> int:
+    as_json = "--json" in arguments
+    names = [RelayName(argument) for argument in arguments if argument != "--json"]
+    try:
+        roster = Roster.from_env(env)
+        for name in names:
+            if name not in roster.names:
+                raise ValueError(f"{name!r} is not in the roster")
+        return asyncio.run(inspect(roster, names or roster.names, as_json=as_json))
+    except ValueError as error:
+        print(f"linkchat inspect: {error}", file=sys.stderr)
+        return 2
 
 
 def _configure(env: Mapping[str, str]) -> tuple[RelayNode, Roster, int]:
@@ -103,13 +121,7 @@ async def _serve(node: RelayNode, roster: Roster, port: int) -> int:
     while isinstance(failure, BaseExceptionGroup):  # `run` wraps what its tasks raise.
         failure = failure.exceptions[0]
     assert failure is not None
-    frame = traceback.extract_tb(failure.__traceback__)[-1]
-    fields = {
-        "loop": "relay",
-        "error": type(failure).__name__,
-        "where": f"{frame.filename}:{frame.lineno}",
-    }
-    log.error("loop.failed", extra={"fields": fields})
+    log.error("loop.failed", exc_info=failure, extra={"fields": {"loop": "relay"}})
     return 1
 
 

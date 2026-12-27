@@ -113,7 +113,7 @@ def test_malformed_bundles_are_rejected(mutate) -> None:
 
 
 async def test_a_tampered_signature_fails_key_agreement() -> None:
-    """Not ours to check: the library verifies it when the bundle is used."""
+    """The library checks it once more when the bundle is used."""
     bob, _ = identity()
     alice, _ = identity()
     sig = bytearray(bob.bundle.signed_pre_key_sig)
@@ -124,6 +124,33 @@ async def test_a_tampered_signature_fails_key_agreement() -> None:
 
     with pytest.raises(KeyAgreementException):
         await alice.get_shared_secret_active(forged, require_pre_key=False)
+
+
+def with_a_false_prekey(theirs: LinkChatX3DH, mallory: LinkChatX3DH) -> bytes:
+    """Their real identity key, and a prekey that only Mallory can use."""
+    return encode_bundle(
+        Bundle(
+            theirs.bundle.identity_key,
+            mallory.bundle.signed_pre_key,
+            mallory.bundle.signed_pre_key_sig,
+            frozenset(),
+        )
+    )
+
+
+def test_a_prekey_that_its_owner_did_not_sign_is_rejected() -> None:
+    bob, bob_id = identity()
+    mallory, _ = identity()
+    with pytest.raises(InvalidBundle, match="signature"):
+        decode_bundle(with_a_false_prekey(bob, mallory), bob_id)
+
+
+def test_an_identity_key_that_is_no_key_is_rejected() -> None:
+    bob, _ = identity()
+    no_key = b"\xff" * 32
+    fields = {"spk": bob.bundle.signed_pre_key, "sig": bob.bundle.signed_pre_key_sig}
+    with pytest.raises(InvalidBundle):
+        decode_bundle(raw(v=1, ik=no_key, **fields), user_id_of(no_key))
 
 
 # -- on the relays --------------------------------------------------------------
@@ -184,6 +211,22 @@ async def test_forged_bundles_are_skipped_whatever_the_order() -> None:
 
     assert fetched is not None
     assert fetched.identity_key == bob.bundle.identity_key
+
+
+async def test_a_stranger_cannot_replace_the_keys_of_somebody_who_is_offline() -> None:
+    cluster = FakeCluster()
+    bob, bob_id = identity()
+    mallory, _ = identity()
+    false = with_a_false_prekey(bob, mallory)
+    await publish_bundle(cluster.directory(), bob_id, encode_bundle(bob.bundle))
+
+    assert await publish_bundle(cluster.directory(), bob_id, false) == 0
+    assert await fetch_bundle(cluster.directory(), bob_id) == without_prekeys(bob.bundle)
+
+    # A relay that lies and serves it anyway is skipped.
+    for name in DEFAULT_RELAY_NAMES[:-1]:
+        cluster.prekeys[name][bob_id] = false
+    assert await fetch_bundle(cluster.directory(), bob_id) == without_prekeys(bob.bundle)
 
 
 async def test_garbage_on_a_relay_is_skipped() -> None:

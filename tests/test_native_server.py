@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import socket
 import ssl
 from collections.abc import AsyncIterator, Sequence
@@ -49,6 +50,7 @@ from linkchat.native.contracts import (
     OPS,
     Op,
 )
+from linkchat.native.logs import JsonLines
 from linkchat.native.transport import Transport
 
 from .test_native_wire import EPOCH, MAILBOX, RECORD, REQUESTS, RESPONSES
@@ -239,10 +241,11 @@ async def test_a_bug_is_logged_and_the_caller_told_nothing(
     assert type(caught.value) is RelayError
     assert MAILBOX not in str(caught.value)
     [entry] = [r for r in caplog.records if r.message == "server.internal"]
-    fields = entry.__dict__["fields"]
+    line = JsonLines(ME).format(entry)
+    fields = json.loads(line)
     assert (fields["op"], fields["error"]) == ("store", "KeyError")
     assert "test_native_server.py" in fields["where"]
-    assert MAILBOX not in caplog.text + str(fields)
+    assert MAILBOX not in line
 
 
 async def test_an_impossible_answer_is_a_bug_too(relay: Relay) -> None:
