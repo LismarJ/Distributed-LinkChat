@@ -150,8 +150,8 @@ Python 3.14). The CI tests in `tests/test_ray_runtime.py` exercise them on
 Python 3.12 with Ray, and are where gate G1's assumptions (async `__init__`,
 actor restart, which exception a caller sees first) get their first real test.
 The core interface this builds on was also reconciled with the thinner version
-that had been merged to `main` (see the reconciliation spec in
-`docs/superpowers/specs/`).
+that had been merged to `main`. The reconciliation spec has since been removed; it is
+still in git history (`git show fa8c9f7:docs/superpowers/specs/2026-11-15-core-interface-reconciliation-design.md`).
 
 **2026-11-24. The graded mechanisms are implemented, and the gate moves from
 "does the code exist" to "does it run in containers".** Seven days to delivery.

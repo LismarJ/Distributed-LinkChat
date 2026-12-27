@@ -87,8 +87,9 @@ code doesn't break. Concretely:
 
 Three small decisions are flagged in the PR for Dev B to confirm (the `Envelope`
 field mapping, deferring the actual version byte, and whether `get_live_peers`
-should be an explicit method). Full reasoning is in
-`docs/superpowers/specs/2026-11-15-core-interface-reconciliation-design.md`.
+should be an explicit method). The full reasoning was in a design spec that has since
+been removed. It is still in git history:
+`git show fa8c9f7:docs/superpowers/specs/2026-11-15-core-interface-reconciliation-design.md`.
 
 ---
 
