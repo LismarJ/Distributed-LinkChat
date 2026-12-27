@@ -6,10 +6,12 @@ import json
 import logging
 import os
 import signal
+import sqlite3
 import subprocess
 import sys
 import time
 from collections.abc import AsyncIterator, Iterator
+from contextlib import closing
 from pathlib import Path
 from typing import Any
 
@@ -20,6 +22,7 @@ import uvicorn
 from linkchat.client_app.__main__ import main
 from linkchat.core.client.history import History
 from linkchat.core.crypto.bundle import fetch_bundle
+from linkchat.core.crypto.identity import load_or_create_identity
 from linkchat.core.envelope import envelope_id
 from linkchat.core.ports import Record
 from linkchat.core.roster import DEFAULT_RELAY_NAMES
@@ -79,6 +82,31 @@ def test_two_programs_cannot_use_the_same_folder(
     assert "locked" in said
     assert str(tmp_path) in said
     first.close()
+
+
+@pytest.mark.usefixtures("in_this_process")
+@pytest.mark.parametrize(
+    "damage",
+    [
+        "x3dh = '{'",
+        """x3dh = '{"identity_key": "a private key"}'""",
+        "user_id = 'of another key'",
+    ],
+)
+def test_a_damaged_history_is_one_line_and_exit_2(
+    damage: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    history = History(tmp_path / "client.db")
+    load_or_create_identity(history)
+    history.close()
+    with closing(sqlite3.connect(tmp_path / "client.db")) as db, db:
+        db.execute(f"UPDATE identity SET {damage}")
+
+    assert main({"LINKCHAT_DATA_DIR": str(tmp_path)}) == 2
+    [line] = capsys.readouterr().err.strip().splitlines()
+    assert line.startswith("linkchat client: LINKCHAT_DATA_DIR: ")
+    assert str(tmp_path) in line
+    assert "a private key" not in line  # nor would it say a real one
 
 
 @pytest.mark.usefixtures("in_this_process")
