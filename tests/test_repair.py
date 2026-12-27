@@ -17,7 +17,8 @@ from linkchat.core.ring import primaries, stand_ins
 from linkchat.core.roster import DEFAULT_RELAY_NAMES
 from linkchat.core.types import MailboxId
 
-from .conftest import FakeClock, make_record
+from .conftest import make_record
+from .fakes.clock import FakeClock
 from .fakes.transport import FakeCluster
 
 # -- R6: sync on restart ----------------------------------------------------

@@ -77,31 +77,9 @@ from linkchat.core.types import (
 )
 
 from . import links
+from .clock import FakeClock
 
 T = TypeVar("T")
-
-
-class ManualClock:
-    """A `Clock` that only moves when a test moves it (or when `sleep` is used).
-
-    Expiry and delays can then be tested in microseconds. Satisfies the `Clock`
-    port, including `monotonic`.
-    """
-
-    def __init__(self, now: float = 1_000_000.0) -> None:
-        self._now = now
-
-    def now(self) -> float:
-        return self._now
-
-    def monotonic(self) -> float:
-        return self._now
-
-    async def sleep(self, seconds: float) -> None:
-        self._now += seconds
-
-    def advance(self, seconds: float) -> None:
-        self._now += seconds
 
 
 class FaultController:
@@ -133,7 +111,7 @@ class FakeCluster:
     """
 
     def __init__(self, clock: Clock | None = None) -> None:
-        self.clock: Clock = clock or ManualClock()
+        self.clock: Clock = clock or FakeClock()
         self.faults = FaultController()
         self.stores: dict[RelayName, MailboxStore] = {
             name: MailboxStore(name, DEFAULT_RELAY_NAMES, self.clock)

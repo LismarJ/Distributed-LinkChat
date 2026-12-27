@@ -48,7 +48,8 @@ from linkchat.core.replication import send_to_three
 from linkchat.core.roster import DEFAULT_RELAY_NAMES
 from linkchat.core.types import RelayName
 
-from .fakes.transport import FakeCluster, ManualClock
+from .fakes.clock import FakeClock
+from .fakes.transport import FakeCluster
 
 MAX_DOWN = 2
 """The fault model: any two elements at once, never three."""
@@ -72,7 +73,7 @@ class _Chaos:
     tracks their state but not whether this test still owes them a `resync`.
     """
 
-    def __init__(self, cluster: FakeCluster, clock: ManualClock, rng: random.Random):
+    def __init__(self, cluster: FakeCluster, clock: FakeClock, rng: random.Random):
         self.cluster = cluster
         self.clock = clock
         self.rng = rng
@@ -227,7 +228,7 @@ async def test_confirmed_messages_survive_random_two_failures(
     tmp_path, seed: int
 ) -> None:
     rng = random.Random(seed)
-    clock = ManualClock()
+    clock = FakeClock()
     cluster = FakeCluster(clock)
     chaos = _Chaos(cluster, clock, rng)
     alice, bob = _pair(tmp_path, cluster)
@@ -306,7 +307,7 @@ async def test_a_relay_wipe_costs_nothing_the_clients_already_have(tmp_path) -> 
     Delivery item 6. The relays are memory only and hold padded ciphertext under
     opaque ids; the conversation lives in the clients' SQLite files.
     """
-    clock = ManualClock()
+    clock = FakeClock()
     cluster = FakeCluster(clock)
     alice, bob = _pair(tmp_path, cluster)
     await alice.publish()

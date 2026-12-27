@@ -31,7 +31,7 @@ from linkchat.native.directory import (
 )
 from linkchat.native.faults import BadFaults
 
-from .conftest import FakeClock
+from .fakes.clock import FakeClock
 from .test_native_server import ME, OTHER, ROSTER, Relay, serving, until
 from .test_native_wire import ENVELOPE, MAILBOX, RECORD, RESPONSES, STATUS
 

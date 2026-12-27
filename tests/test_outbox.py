@@ -17,7 +17,8 @@ from linkchat.core.ports import Record
 from linkchat.core.replication import SendResult, send_to_three
 from linkchat.core.types import EnvelopeId, MailboxId, RelayName
 
-from .fakes.transport import FakeCluster, ManualClock
+from .fakes.clock import FakeClock
+from .fakes.transport import FakeCluster
 from .test_history import INBOX, MAILBOX, ME, PEER, seal
 
 TTL = 3600.0
@@ -52,8 +53,8 @@ def make_history(path: Path) -> History:
 
 
 @pytest.fixture
-def clock() -> ManualClock:
-    return ManualClock()
+def clock() -> FakeClock:
+    return FakeClock()
 
 
 @pytest.fixture
@@ -189,7 +190,7 @@ async def test_killed_mid_send_finishes_after_restart(tmp_path: Path, clock) -> 
 
 async def test_run_wakes_up_on_submit(history) -> None:
     send = FakeSend()
-    outbox = Outbox(history, send, ManualClock())
+    outbox = Outbox(history, send, FakeClock())
     task = asyncio.create_task(outbox.run())
     await asyncio.sleep(0)  # the loop is now waiting with an empty outbox
 
@@ -236,7 +237,7 @@ async def test_one_item_failing_does_not_stop_the_others(
 
 async def test_run_survives_a_database_error(history, monkeypatch) -> None:
     monkeypatch.setattr(outbox_module, "ERROR_PAUSE_S", 0.0)
-    outbox = Outbox(history, FakeSend(), ManualClock())
+    outbox = Outbox(history, FakeSend(), FakeClock())
     real_due = history.due_outbox
     failures = [sqlite3.OperationalError("database is locked")]
 

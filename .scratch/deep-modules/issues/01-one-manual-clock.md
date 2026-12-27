@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately).
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] One class, used by the fixtures and by the cluster
-- [ ] No test changes what it checks
+- [x] One class, used by the fixtures and by the cluster
+- [x] No test changes what it checks

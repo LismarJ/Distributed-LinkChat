@@ -24,7 +24,8 @@ from linkchat.core.ports import Record, StoreOutcome
 from linkchat.core.ring import primaries, stand_ins
 from linkchat.core.roster import DEFAULT_RELAY_NAMES
 from linkchat.core.types import MailboxId
-from tests.conftest import FakeClock, make_record
+from tests.conftest import make_record
+from tests.fakes.clock import FakeClock
 
 MAILBOX = MailboxId("mailbox-1")
 
