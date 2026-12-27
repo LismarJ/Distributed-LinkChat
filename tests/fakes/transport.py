@@ -139,6 +139,8 @@ class FakeCluster:
 
     def kill(self, *names: RelayName) -> None:
         """Make these relays unreachable (a client sees `RelayUnreachable`)."""
+        if unknown := set(names) - self.nodes.keys():
+            raise ValueError(f"no such relay: {sorted(unknown)}")
         self.faults.killed.update(names)
 
     def revive(self, *names: RelayName) -> None:

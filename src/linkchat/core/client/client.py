@@ -135,7 +135,7 @@ class ChatClient:
 
     def ordered_messages(self, peer: UserId) -> list[DisplayMessage]:
         """The conversation as the user sees it now."""
-        return self._timeline(peer).shown
+        return self._timeline(peer, self._clock.now()).shown
 
     async def start(self) -> None:
         self._started = True
@@ -147,13 +147,13 @@ class ChatClient:
 
     async def stop(self) -> None:
         self._started = False
-        await self._held.stop()
         tasks = list(self._tasks.values())
         self._tasks.clear()
         for task in tasks:
             task.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await asyncio.gather(*tasks, return_exceptions=True)
+        await self._held.stop()  # last: a message that still arrives starts a wait
 
     # -- internals ----------------------------------------------------------
 
@@ -162,12 +162,12 @@ class ChatClient:
     ) -> bool:
         return await self.channel.receive(peer, eid, envelope, received_at=received_at)
 
-    def _timeline(self, peer: UserId) -> Timeline:
+    def _timeline(self, peer: UserId, now: float) -> Timeline:
         return timeline(
             self.history.messages(peer),
             me=self.me,
             peer=peer,
-            now=self._clock.now(),
+            now=now,
             hold_timeout_s=self._hold_timeout_s,
         )
 

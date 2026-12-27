@@ -1210,8 +1210,8 @@ mechanisms they belonged to (ADR-0033).
 
 > **Corrected 2026-12-22 by [ADR-0032](../decisions/0032-freeze-the-phase-2-interfaces-as-code.md).**
 > Build against [`../design/phase-2-interface-freeze.md`](../design/phase-2-interface-freeze.md)
-> and the code it points to, not against §8.1 and §8.2. They are kept as the
-> design record, and S8 brings them to *as built*.
+> and the code it points to, not against §8.2. It is kept as the design record,
+> and S8 brings it to *as built*. §8.1 describes the code as it is.
 
 ### 8.1 The ports (`core/ports.py`)
 
@@ -1484,9 +1484,9 @@ the ADR (blueprint step S0).
 relay written for the tests. A relay that kept nothing passed all 40 rounds of the fuzz, because the
 fuzz never ran it. The same bug now makes all 41 fail.
 
-The phase 1 fuzz harness caught a planted bug at seed 21. The extended
-harness gets the same check: plant a drop after a single confirmation and
-confirm that the harness fails.
+The phase 1 fuzz harness caught a planted bug at seed 21. The one with
+partitions gets the same check: with repair made to stop at two copies,
+39 of 48 seeds fail.
 
 The partition shapes are taken from Jepsen's nemesis library, which partitions
 by `iptables` rules: halves, a single isolated node, a "bridge" node that sees

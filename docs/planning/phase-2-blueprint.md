@@ -28,7 +28,7 @@ that, each step stands alone.
 
 > **Refactored, 2026-12-26.** [ADR-0034](../decisions/0034-one-home-for-each-rule.md) gave each rule
 > of the relay and the client one module. It is a pull request of its own, outside the steps, with
-> its [tickets](../../.scratch/deep-modules/spec.md). It changes no guarantee and nothing on the wire.
+> its [tickets](../../.scratch/deep-modules/spec.md). It changes no guarantee and no message format.
 > What it changes for the steps:
 >
 > | Step | What is different now |

@@ -3,8 +3,8 @@
 One user: their keys, their history, and the page their browser opens. Its settings are
 in `native/settings.py`.
 
-Exit codes: 0 after SIGTERM, 2 for bad configuration or if another client is using
-the folder, 3 if the port is taken.
+Exit codes: 0 after SIGTERM, 2 for bad configuration, for a folder that another client
+is using or that holds a damaged history, 3 if it cannot listen on the host and port.
 """
 
 from __future__ import annotations
@@ -15,13 +15,12 @@ import signal
 import sqlite3
 import sys
 from collections.abc import Mapping
-from pathlib import Path
 
 import uvicorn
 
 from linkchat.client_app.api import create_app
 from linkchat.core.client.client import ChatClient
-from linkchat.core.client.history import History
+from linkchat.core.client.history import History, IdentityConflict
 from linkchat.core.clock import SystemClock
 from linkchat.native.directory import connect_directory
 from linkchat.native.logs import log_to_stdout
@@ -39,17 +38,11 @@ STOP_TIMEOUT_S = 5
 def main(env: Mapping[str, str] = os.environ) -> int:
     try:
         settings = for_client(env)
-        history = _open_history(settings.data_dir)
+        client = _open_client(settings)
     except BadSetting as error:
         print(f"linkchat client: {error}", file=sys.stderr)
         return 2
     _start_logging(settings)
-    client = ChatClient(
-        history,
-        connect_directory(settings.roster, faults=settings.faults),
-        SystemClock(),
-        poll_interval_s=settings.poll_interval_s,
-    )
 
     # Uvicorn stops cleanly on SIGTERM and then raises the signal again, which would
     # end the process as if it had been killed.
@@ -64,16 +57,28 @@ def main(env: Mapping[str, str] = os.environ) -> int:
             timeout_graceful_shutdown=STOP_TIMEOUT_S,
         )
     finally:
-        history.close()
+        client.history.close()
     return 0
 
 
-def _open_history(data_dir: Path) -> History:
+def _open_client(settings: ClientSettings) -> ChatClient:
+    """The client whose keys and history are in the folder, both new if it is empty."""
+    directory = connect_directory(settings.roster, faults=settings.faults)
+    where = f"{ENV_DATA_DIR}: {settings.data_dir}"
     try:
-        data_dir.mkdir(parents=True, exist_ok=True)
-        return History(data_dir / "client.db")
+        settings.data_dir.mkdir(parents=True, exist_ok=True)
+        return ChatClient(
+            History(settings.data_dir / "client.db"),
+            directory,
+            SystemClock(),
+            poll_interval_s=settings.poll_interval_s,
+        )
     except (OSError, sqlite3.Error) as error:
-        raise BadSetting(f"{ENV_DATA_DIR}: {data_dir}: {error}") from error
+        raise BadSetting(f"{where}: {error}") from error
+    except (ValueError, IdentityConflict) as error:
+        # Only the kind of error: its text can quote what was read, private keys too.
+        kind = type(error).__name__
+        raise BadSetting(f"{where}: the history is damaged ({kind})") from error
 
 
 def _start_logging(settings: ClientSettings) -> None:

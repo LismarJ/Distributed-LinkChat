@@ -113,9 +113,10 @@ K2 as well. Remember it when phase 3 compares the two versions.
 | K6: a held message could appear late, because its timer ended a little early | `3f21fde`: the client looks again and waits the rest |
 | K27: after a restart, a client never announced a message that was held before | `3f21fde` |
 | K28: collecting 1 000 waiting messages took 38.8 s, because every message ordered the whole conversation again | `3f21fde`: 0.6 s |
-| K5, second half: `LINKCHAT_MISSES_TO_UNREACHABLE=0.5` became 0, so one lost probe made a relay unreachable | `native/settings.py`: a count must be a whole number |
-| K23: an empty `LINKCHAT_HOST` opened the client's page to the whole network | `native/settings.py`: no variable can be set and empty |
-| K26a and b: a wrong port or interval gave an error that did not name the variable, and a folder in use one that did not name the folder | `native/settings.py`, `client_app/__main__.py` |
+| K5, second half: `LINKCHAT_MISSES_TO_UNREACHABLE=0.5` became 0, so one lost probe made a relay unreachable | `4c1f225`: a count must be a whole number |
+| K23: an empty `LINKCHAT_HOST` opened the client's page to the whole network | `4c1f225`: no variable can be set and empty |
+| K26a and b: a wrong port or interval gave an error that did not name the variable, and a folder in use one that did not name the folder | `4c1f225`: `native/settings.py` reads every setting |
+| K31: with a damaged history, the client printed what it had read, which could include private keys | `b26c72e`: one line with the kind of error, and exit code 2 |
 | K11: a relay that missed a copy while running got it back only by restarting | S5: relays compare what they hold and copy what is missing (`core/repair.py`) |
 | K30: a seed of the random tests did not repeat its run, because the keys were random | S5: the seed gives the keys too (`rng` in `tests/conftest.py`) |
 | K29: the random tests ran a copy of the relay, so a real relay that kept nothing passed them | `9c7da4b`: they run the real one ([ADR-0034](decisions/0034-one-home-for-each-rule.md)) |

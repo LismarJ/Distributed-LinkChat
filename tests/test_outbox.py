@@ -15,6 +15,8 @@ from linkchat.core.client.history import History, MessageState
 from linkchat.core.client.outbox import CAP_S, Outbox
 from linkchat.core.ports import Record
 from linkchat.core.replication import SendResult, send_to_three
+from linkchat.core.ring import primaries
+from linkchat.core.roster import DEFAULT_RELAY_NAMES
 from linkchat.core.types import EnvelopeId, MailboxId, RelayName
 
 from .fakes.clock import FakeClock
@@ -269,7 +271,7 @@ async def test_with_real_three_copy_send(history) -> None:
     cluster = FakeCluster()
     send = functools.partial(send_to_three, directory=cluster.directory())
     outbox = Outbox(history, send, cluster.clock)
-    cluster.kill(RelayName("relay-0"), RelayName("relay-1"))
+    cluster.kill(*primaries(MailboxId(MAILBOX), DEFAULT_RELAY_NAMES)[:2])
 
     eid = submit(outbox, "hola")
     await outbox.run_once()
