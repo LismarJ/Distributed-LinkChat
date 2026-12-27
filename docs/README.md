@@ -81,6 +81,7 @@ The notes below are the sources the reports are built from; they keep the full d
 
 | Doc | What it covers |
 |---|---|
+| [`../GLOSSARY.md`](../GLOSSARY.md) | **The project's words**, one meaning each, and the words to avoid. Use it when you write a document, a UI text or new code |
 | [`design/behavioral-contract.md`](design/behavioral-contract.md) | **The frozen contract.** Every externally visible operation and outcome, the four delivery states, the seven guarantees and the seven things deliberately not promised. Names no Ray concept, so it should survive the redesign unchanged |
 | [`design/phase-2-interface-freeze.md`](design/phase-2-interface-freeze.md) | **The contract between the two phase 2 developers** (gate S0). Where each interface is defined and tested, who owns which file, thirteen rules a signature cannot show, every message field by field, environment, commands, status and logs, the core functions both developers use, the fake's partitions, what is not frozen, and how to change what is |
 | [`design/middleware-dependency-map.md`](design/middleware-dependency-map.md) | **What Ray does for us, and what we already do.** 13 requirements Ray provides and the question each poses for the native redesign, 14 that are already ours, and the five failure semantics we measured rather than assumed |
