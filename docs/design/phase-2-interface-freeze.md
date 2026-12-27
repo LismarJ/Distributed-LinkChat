@@ -300,6 +300,8 @@ variable: `linkchat relay: LINKCHAT_RELAY_PORT: 'x' is not a port, from 1 to 655
 - A timing is a positive number. `LINKCHAT_MISSES_TO_UNREACHABLE` and
   `LINKCHAT_HITS_TO_REACHABLE` are whole numbers, 1 or more.
 - A process with a fault file needs a `LINKCHAT_NODE_NAME`.
+- One wrong value is found only later: a `LINKCHAT_HOST` that is not an address of this machine.
+  The web server cannot listen, and the client ends with code 3, as when its port is taken.
 
 Nothing in `core/constants.py` or `native/contracts.py` can be set from the
 environment. Two processes with different limits would refuse each other's messages.
@@ -479,7 +481,7 @@ Change these without asking:
 - The format of `LINKCHAT_FAULTS`, the scripts, subnets, published ports, the
   Dockerfile, and how certificates are stored: Dev B.
 - `RelayNode`'s constructor, the reachability class, the confirmation book: Dev A.
-- `ordering.timeline` and `HeldMessages`, which only `ConversationClient` uses.
+- `ordering.timeline` and `HeldMessages`, which only `ChatClient` uses.
 - What a pull cursor contains: Dev A. Only the relay that made it reads it.
 
 ## 10. How to change something frozen

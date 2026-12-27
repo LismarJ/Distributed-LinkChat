@@ -25,10 +25,11 @@ The wire protocol, `Transport.call`, `SecureChannel`, `RelayService`, the seams
 
 ## Decisions made in the breakdown
 
-- **Branches follow the freeze, §10.** Tickets 01 to 06 change nothing frozen and
-  share one branch. Ticket 07 is in files Lianet owns. Tickets 08 and 09 change frozen
-  text, so each has a branch of its own and waits for Lianet's agreement. Tickets 10
-  and 11 are blueprint S5, and do not build on 07, 08 or 09.
+- **Two pull requests.** Tickets 01 to 09 are the refactor, on `refactor/p2-deep-modules`.
+  Tickets 10 and 11 are blueprint S5, on a branch that starts from it.
+- **Lianet has to agree to three tickets explicitly.** 07 is in files she owns and removes
+  `Roster.from_env`. 08 and 09 change frozen text. Freeze §10 asks for a pull request with
+  only that change, and the first plan gave 08 and 09 a branch each.
 - **Ticket 11 is for a person.** The blueprint (§2 and S5, task 1) says that the sweep
   plan, the diff and the confirmation book are written by the developer who defends
   them. Ticket 10 gives them a signature, a docstring and failing tests.

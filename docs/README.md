@@ -38,7 +38,7 @@ and the team confirmed on 21 December that it exists
 ADRs 0020 to 0034 record the decisions. [ADR-0033](decisions/0033-simplify-the-phase-2-design.md)
 simplified the design on 22 December and says what each cut costs.
 [ADR-0034](decisions/0034-one-home-for-each-rule.md) says which module is the home of each rule.
-Report 3 is history.
+Report 3 is history, except the six sections that its first lines name.
 
 **For phase 1:** [`design/ray-architecture.md`](design/ray-architecture.md) has the design, [`design/fault-tolerance.md`](design/fault-tolerance.md) the failures, edge cases and tradeoffs, and [`experiments/2026-11-26-phase-1-initial-experiments.md`](experiments/2026-11-26-phase-1-initial-experiments.md) the measured numbers. Two documents serve every phase: [`planning/phase-plan.md`](planning/phase-plan.md), how the three relate, and [`design/behavioral-contract.md`](design/behavioral-contract.md), the frozen contract both implementations are measured against.
 
@@ -51,7 +51,7 @@ Report 3 is history.
 | [`reports/Report4-Phase-2-Architecture-Report.md`](reports/Report4-Phase-2-Architecture-Report.md) | **The phase 2 design, and the submission**, in the methodology's five sections: service and guarantees; the architecture without Ray; every component; one message traced from sender to an offline recipient; every pair of failures, with a pair traced through recovery. Then the seventeen required decisions, the trust table and the decision table |
 | [`reports/Report4-review-against-methodology-2026-12-21.md`](reports/Report4-review-against-methodology-2026-12-21.md) | Report 4 checked against the full methodology text: compliant in shape, with six findings. The two that change the plan: 1 January requires the *report*, with the native system defended at the oral exam; and Docker DNS and the restart policy fall under "ask first; silence means no" |
 | [`reports/PR26-review-2026-12-26.md`](reports/PR26-review-2026-12-26.md) | What to fix in pull request 26 (S4): four faults before the merge, three quick points and eight smaller ones, with the place and the fix of each |
-| [`reports/Report3-Native-Software-Design-Document.md`](reports/Report3-Native-Software-Design-Document.md) | **History.** The first design of phase 2, before [ADR-0033](decisions/0033-simplify-the-phase-2-design.md) simplified it. Report 4 replaces it |
+| [`reports/Report3-Native-Software-Design-Document.md`](reports/Report3-Native-Software-Design-Document.md) | **History.** The first design of phase 2, before [ADR-0033](decisions/0033-simplify-the-phase-2-design.md) simplified it. Report 4 replaces it. Six sections describe the code as it is: components, parameters, ports, data, tests and the code map |
 
 The notes below are the sources the reports are built from; they keep the full detail and citations.
 
@@ -113,6 +113,14 @@ Step-by-step walkthroughs for contributors, including commit series explanations
 | [`guides/2026-12-06-project-learning-roadmap.md`](guides/2026-12-06-project-learning-roadmap.md) | A staged path through the whole project, from the brief to the cryptography and the cluster, with a checkpoint question at each stage and the defence readiness test |
 | [`guides/2026-11-25-review-and-durability-fixes.md`](guides/2026-11-25-review-and-durability-fixes.md) | The code review that found three defects in the graded mechanisms, and the fixes |
 | [`guides/2026-11-24-demonstration-runbook.md`](guides/2026-11-24-demonstration-runbook.md) | **Phase 1 only.** Pre-flight checklist, the seven scenarios, what to say if a grader asks about a skip, resource targets |
+
+## For coding agents
+
+| Doc | What it covers |
+|---|---|
+| [`agents/domain.md`](agents/domain.md) | What to read before working here, and which words to use |
+| [`agents/issue-tracker.md`](agents/issue-tracker.md) | Where tickets and specs are: `.scratch/` |
+| [`agents/triage-labels.md`](agents/triage-labels.md) | The five states of a ticket |
 
 ## Decisions
 

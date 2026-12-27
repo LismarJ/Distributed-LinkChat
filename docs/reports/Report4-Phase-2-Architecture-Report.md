@@ -8,7 +8,7 @@ LinkChat is one-to-one messaging for people whose devices may be switched off, w
 
 **Status of the implementation, 26 December 2026.** This report describes the whole design, and part of it is built. Ray is removed. The client core (cryptography, outbox, ordering, history) and the HTTP interface carry over from part 1, and the client now reads from every relay. The transport with its fault injection (3.7, 3.17) is written, and so is the relay (3.9 to 3.13, 3.15, 3.16): seven relays run as separate processes, notice when one is killed and restarted, and refill it. The client is connected to them, and a relay checks that an envelope's id matches its bytes (3.11).
 
-Not built yet: repair (3.14), of which the relays already answer the three operations and none starts a visit; TLS (3.8); and the scenarios on real containers (5.6), which are in progress. Unless a time is marked as *measured*, it is a design value.
+Not built yet: repair (3.14), of which the relays already answer the three operations and none starts a visit; TLS (3.8); the partitions in the randomised tests and the test of those tests with repair stopped at two copies (5.6), which need repair; and the scenarios on real containers (5.6), which are in progress. Unless a time is marked as *measured*, it is a design value.
 
 **Companion documents.** Each decision has a record with its alternatives and sources in [`../decisions/`](../decisions/), numbered 0020 to 0034 for this part. The exact messages between processes are in the [interface document](../design/phase-2-interface-freeze.md).
 
@@ -531,7 +531,7 @@ Merging is a union of sets. Two sides of a partition can hold *different* messag
 
 Log events have fixed names (`probe.unreachable`, `probe.epoch_changed`, `sync.done`, `ae.push` and others), so a test can check the sequence of events after a failure.
 
-`status` must be cheap, because every open relay panel asks for it every two seconds and the relay answers nobody else meanwhile. A relay with 10 000 mailboxes takes 3.6 ms (measured).
+`status` must be cheap, because every open relay panel asks for it every two seconds and the relay answers nobody else meanwhile. A relay with 10 000 mailboxes takes 3.6 ms, and about 70 ms the first time (measured).
 
 **Why this design.** A central collector would be one more component to run and to lose. Logs never contain a mailbox id: a permanent record of which mailboxes were active would undo the care taken to forget messages.
 

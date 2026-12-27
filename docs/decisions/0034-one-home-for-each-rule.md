@@ -2,7 +2,9 @@
 
 **Status:** proposed 2026-12-26. All eight items are built, in one pull request. The other developer accepts them by approving it · **Date:** 2026-12-26 · **Deciders:** both developers
 **Applies to:** phase 2 · **Refines:** [ADR-0013](0013-ray-free-core-for-phase-2.md) (the core and its ports), [ADR-0032](0032-freeze-the-phase-2-interfaces-as-code.md) (the freeze)
-**Changes no guarantee, and nothing on the wire.**
+**Changes no guarantee and no message format.** One thing is new on the network: relays now answer the
+three operations of repair (`digest`, `push`, `fetch_ids`), which they refused until now.
+[K12](../KNOWN-ISSUES.md) says what a stranger can do with that until there is TLS.
 **Tickets:** [`.scratch/deep-modules/`](../../.scratch/deep-modules/spec.md)
 
 ## Context
@@ -75,5 +77,5 @@ Measured on one Windows laptop, without a network.
 
 | # | Assumption or question | Owner | By |
 |---|---|---|---|
-| 1 | Items 7 and 8 change frozen text. Freeze §10 asks for a pull request with only that change. The team put the whole refactor in one, so the review has to agree to these two explicitly | Both | The review |
-| 2 | Item 6 is in files of the client and infrastructure track | Dev B | The review |
+| 1 | Items 6, 7 and 8 change frozen text: item 6 removes `Roster.from_env`. Freeze §10 asks for a pull request with only that change. The team put the whole refactor in one, so the review has to agree to these three explicitly | Both | The review |
+| 2 | Item 6 is also in files of the client and infrastructure track | Dev B | The review |
