@@ -373,32 +373,32 @@ Relay-to-relay operations require a relay's certificate and a matching roster. W
 
 **When something fails.** If a handler raises an unexpected error, the caller receives an explicit failure and goes to another relay. If the loop is blocked for several seconds, other relays will consider this one unreachable, which costs some extra copying and nothing else.
 
-### 3.10 Relay lifecycle and incarnation
+### 3.10 Relay lifecycle and epoch
 
 | | |
 |---|---|
 | Responsibility | Bring a relay from an empty start to serving, and let others notice that it restarted |
 | Placement | Relay process |
 | Inputs and outputs | Data from the other relays in; a filled store and a state out |
-| State owned | The incarnation number, and the state `syncing` or `ready` |
+| State owned | The epoch, and the state `syncing` or `ready` |
 | Dependencies | Transport, stores, the other relays |
-| Protocol | `pull`; the number travels in every response, in the field `epoch` |
+| Protocol | `pull`; the epoch travels in every response |
 
-**How it decides.** A relay keeps nothing on disk, so every start is an empty start. It picks a random number that identifies this *incarnation*, and asks all six others for the mailboxes of which it is a primary. It becomes `ready` when they have all answered or failed, and after five seconds in any case.
+**How it decides.** A relay keeps nothing on disk, so every start is an empty start. It picks a random number, its *epoch*, that identifies this run of the relay, and asks all six others for the mailboxes of which it is a primary. It becomes `ready` when they have all answered or failed, and after five seconds in any case.
 
 ```mermaid
 stateDiagram-v2
     direction LR
-    [*] --> syncing : start, empty,<br/>as a new incarnation
+    [*] --> syncing : start, empty,<br/>with a new epoch
     syncing --> ready : the other six have all<br/>answered or failed,<br/>or 5 s have passed
     ready --> [*] : the process dies, and<br/>its memory with it
 ```
 
 It never waits longer and never exits for lack of peers. A relay that is alone, because it started first or is cut off, must still be able to serve the users who can reach it. Whatever it could not collect arrives later through repair.
 
-**Why this design.** The number solves a problem that is easy to miss. Suppose a relay is restarted within two seconds, faster than the three seconds others need to notice that it is gone. To them nothing happened, and they still count it as holding copies that vanished with its memory. Because every response carries the incarnation, the first contact after the restart shows a different one. The others then discard everything they believed about that relay and refill it.
+**Why this design.** The number solves a problem that is easy to miss. Suppose a relay is restarted within two seconds, faster than the three seconds others need to notice that it is gone. To them nothing happened, and they still count it as holding copies that vanished with its memory. Because every response carries the epoch, the first contact after the restart shows a different one. The others then discard everything they believed about that relay and refill it.
 
-**When something fails.** If the relay dies while collecting its share, the next start begins again as a new incarnation. If some peers do not answer, the others usually have the same messages, since each is stored in three places.
+**When something fails.** If the relay dies while collecting its share, the next start begins again with a new epoch. If some peers do not answer, the others usually have the same messages, since each is stored in three places.
 
 ### 3.11 Mailbox store
 
@@ -454,11 +454,11 @@ When two relays compare bundles, each keeps those it has and takes those it lack
 | Responsibility | Know which relays this relay can reach |
 | Placement | Relay process |
 | Inputs and outputs | Probe answers in; a reachable or unreachable verdict per relay, and a signal on every change, out |
-| State owned | For each other relay: recent successes and failures, and its last incarnation |
+| State owned | For each other relay: recent successes and failures, and its last epoch |
 | Dependencies | Transport |
 | Protocol | `probe` |
 
-**How it decides.** Every second it probes the other six relays at once, allowing half a second each. Three failures in a row make a relay unreachable, and two successes in a row make it reachable again. Requiring several in a row prevents one slow answer from changing where messages are kept. A new incarnation is reported as a restart even if no probe failed.
+**How it decides.** Every second it probes the other six relays at once, allowing half a second each. Three failures in a row make a relay unreachable, and two successes in a row make it reachable again. Requiring several in a row prevents one slow answer from changing where messages are kept. A new epoch is reported as a restart even if no probe failed.
 
 Each relay keeps its own verdicts and does not share them.
 
@@ -489,7 +489,7 @@ If the hashes match, nothing else is sent, so an idle system exchanges only summ
 
 **What it never does.** It never removes a copy. After a relay returns or a partition heals, some relays hold copies that are no longer needed. They stay until the recipient acknowledges the message or it expires. That costs memory for at most seven days. In exchange, no relay ever has to judge whether a copy is surplus from a view of the network that may be out of date, and no two relays can each delete a copy because the other has one.
 
-**Why this design.** Part 1 had two mechanisms: a restarted relay collected its share, and a substitute returned what it had kept for an absent relay. Both assumed that Ray would bring the absent relay back. Neither replaces copies lost for good, and neither merges the two sides of a partition. The single rule "messages belong on the first three reachable relays" covers all of these cases. A relay dying, returning, or reappearing after a partition simply changes the target set, and the same procedure copies messages to it.
+**Why this design.** Part 1 had two mechanisms: a restarted relay collected its share, and a stand-in returned what it had kept for an absent relay. Both assumed that Ray would bring the absent relay back. Neither replaces copies lost for good, and neither merges the two sides of a partition. The single rule "messages belong on the first three reachable relays" covers all of these cases. A relay dying, returning, or reappearing after a partition simply changes the target set, and the same procedure copies messages to it.
 
 Merging is a union of sets. Two sides of a partition can hold *different* messages but never different *versions* of one, because an envelope's id is its content. That is why relays need neither a leader nor a consensus protocol. One hash per mailbox is enough for a few thousand messages in memory. The hash trees of Dynamo and Cassandra pay off with millions.
 
@@ -523,7 +523,7 @@ Merging is a union of sets. Two sides of a partition can hold *different* messag
 | Dependencies | All relay components |
 | Protocol | `status`; one JSON object per log line |
 
-**What it reports.** `status` gives the relay's state, incarnation, roster fingerprint, which relays it can reach, how many messages it holds, when each background task last succeeded, and `under_replicated`: how many of its messages are not yet confirmed on three targets. It also gives the last incarnation seen of each of the other relays. Repair has finished when every relay has noticed the failure and that number is zero on all of them. Zero alone is not enough, because just after a failure nobody has noticed it yet.
+**What it reports.** `status` gives the relay's state, epoch, roster fingerprint, which relays it can reach, how many messages it holds, when each background task last succeeded, and `under_replicated`: how many of its messages are not yet confirmed on three targets. It also gives the last epoch seen of each of the other relays. Repair has finished when every relay has noticed the failure and that number is zero on all of them. Zero alone is not enough, because just after a failure nobody has noticed it yet.
 
 Log events have fixed names (`probe.unreachable`, `probe.epoch_changed`, `sync.done`, `ae.push` and others), so a test can check the sequence of events after a failure.
 
@@ -648,7 +648,7 @@ Four things are outside the model: the machine running Docker, relays that delib
 
 ### 5.2 Every pair, in four groups
 
-**Two relays** (two processes, two nodes, or one of each). These behave alike because a relay keeps nothing on disk. However it dies, its memory is gone, and if it returns it is empty, as a new incarnation. Which two they are does not matter either:
+**Two relays** (two processes, two nodes, or one of each). These behave alike because a relay keeps nothing on disk. However it dies, its memory is gone, and if it returns it is empty, with a new epoch. Which two they are does not matter either:
 
 - *Nothing is lost.* A `sent` message had three copies, so at least one remains (5.3).
 - *It can be read.* The reader asks every relay.
@@ -682,11 +682,11 @@ This is the request of section 4. As Alice presses send, one command kills **r4'
 | Moments later | r6 is the only holder of the older message. Since r0 and r2 have just entered the target set, r6 contacts them at once and copies it to them. It has three copies again | Nothing |
 | From here on | The system could lose two more relays without losing either message. New messages go to r6, r0 and r2 | Sending works. Some messages take up to 5 s, when the client tries r4 and r1 again |
 
-**Recovery of r1.** The operator starts r1 again. It comes up empty, as a new incarnation, and collects its share from the others, including both messages. After two successful probes the others consider it reachable, and the target set becomes r1, r6, r0. Relay r2 no longer belongs to it and keeps its copies, so each message is now on four relays. When r4 returns, on five.
+**Recovery of r1.** The operator starts r1 again. It comes up empty, with a new epoch, and collects its share from the others, including both messages. After two successful probes the others consider it reachable, and the target set becomes r1, r6, r0. Relay r2 no longer belongs to it and keeps its copies, so each message is now on four relays. When r4 returns, on five.
 
 **Bob starts his client**, at any point in this sequence. It asks every relay, receives both messages from whichever hold them, and shows each one once, in order. His acknowledgement deletes them on all the relays that answered. Suppose one relay was unreachable at that moment and still has a copy. When it is back, Bob's client asks it like any other, finds the message, recognises it and acknowledges it again. Bob sees nothing.
 
-**If r1 had returned within two seconds**, the probes would not have shown it as missing. Its new incarnation does. The others stop counting it as a holder of anything, and refill it.
+**If r1 had returned within two seconds**, the probes would not have shown it as missing. Its new epoch does. The others stop counting it as a holder of anything, and refill it.
 
 **In short,** Alice sees `sent` a few seconds later than usual. While a relay is silent, Bob's messages may also arrive up to two seconds later than usual, because a round waits for every relay to answer or time out. Neither sees an error, a duplicate or a missing message.
 
@@ -756,7 +756,7 @@ After each one, a script checks that:
 
 **Communication.** Length-prefixed `msgpack` messages over TCP, one request per connection, always with a timeout. Browsers use HTTP and WebSocket to reach their own client process. (3.7)
 
-**Identity.** A user is the hash of their public key. A relay is a fixed name, plus an incarnation number for each time it starts. A mailbox is the hash of the sender's and recipient's ids. A message is the hash of its encrypted bytes, checked by every relay and by the reader. Operations need no lasting identity, because what must not be repeated is recognised by the message's id. (3.2, 3.6, 3.10)
+**Identity.** A user is the hash of their public key. A relay is a fixed name, plus an epoch, a new random number each time it starts. A mailbox is the hash of the sender's and recipient's ids. A message is the hash of its encrypted bytes, checked by every relay and by the reader. Operations need no lasting identity, because what must not be repeated is recognised by the message's id. (3.2, 3.6, 3.10)
 
 **Discovery and bootstrap.** Every process starts with the list of relays and their addresses. A relay that is not yet running is just one that does not answer, so there is no start order. (3.6)
 
@@ -830,7 +830,7 @@ Alternatives are compared, with sources, in the linked records.
 | Overload | Ray concurrency groups | One limit per kind of call / one limit | One limit, answering `busy` ([0033](../decisions/0033-simplify-the-phase-2-design.md)) | One number to explain. One kind of call can crowd out another |
 | Retry | Runtime policy | Idempotency / deduplication / none | Idempotent operations and a persistent outbox | An unknown outcome is resolved by repeating |
 | Failover | Restart on a spare node | Restart / election / reroute | Reroute to the next relay, then re-copy ([0024](../decisions/0024-repair-converges-to-the-target-set.md)) | Nothing needs to come back. No leader to elect |
-| Recovery | Restart, then refill | Checkpoint / refill from peers | Refill from peers, with an incarnation number ([0026](../decisions/0026-no-relay-supervisor-boot-epochs.md)) | A checkpoint would be the forbidden archive |
+| Recovery | Restart, then refill | Checkpoint / refill from peers | Refill from peers, with an epoch ([0026](../decisions/0026-no-relay-supervisor-boot-epochs.md)) | A checkpoint would be the forbidden archive |
 | Reconciliation | None needed | Hash per mailbox / hash trees / full exchange | Hash per mailbox ([0024](../decisions/0024-repair-converges-to-the-target-set.md)) | Enough for thousands of messages; trees would suit millions |
 | Partition policy | Excluded | Majority side only / both sides | Both sides ([0020](../decisions/0020-ap-sloppy-quorum-under-partitions.md)) | Messages cannot conflict. The other side's messages arrive after healing |
 | Scheduling | Custom resource | Scheduler / none | None | No work to assign |
