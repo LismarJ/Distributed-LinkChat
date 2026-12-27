@@ -48,7 +48,7 @@ NO_CREDENTIAL = Credential(b"")
 """For `fetch`, which returns only ciphertext and needs no proof."""
 
 SignAck = Callable[[UserId, MailboxId, Sequence[EnvelopeId]], Credential]
-"""(sender, mailbox, envelope ids) -> the signed credential relays require to ack."""
+"""(sender, mailbox, envelope ids) -> the signature relays require to ack (ADR-0007)."""
 
 
 class Receiver:
@@ -59,8 +59,7 @@ class Receiver:
         clock: Clock,
         accept: AcceptFn,
         *,
-        credential: Credential = NO_CREDENTIAL,
-        sign_ack: SignAck | None = None,
+        sign_ack: SignAck,
         timeout_s: float = ACK_TIMEOUT_S,
         poll_interval_s: float = POLL_INTERVAL_S,
         on_new: Callable[[UserId, EnvelopeId], None] | None = None,
@@ -69,9 +68,7 @@ class Receiver:
         self._directory = directory
         self._clock = clock
         self._accept = accept
-        self._credential = credential
         self._sign_ack = sign_ack
-        """Without it acks carry no proof, and relays refuse them (ADR-0007)."""
         self._timeout_s = timeout_s
         self._poll_interval_s = poll_interval_s
         self._unreadable: set[EnvelopeId] = set()
@@ -177,7 +174,7 @@ class Receiver:
         """
         try:
             gateway = self._directory.gateway(name)
-            return await gateway.fetch(mailbox, self._credential, skip)
+            return await gateway.fetch(mailbox, NO_CREDENTIAL, skip)
         except RelayError:
             return None
 
@@ -199,9 +196,7 @@ class Receiver:
         not which relay receives it. A round has at most 7 x 128 ids, under
         `MAX_ACK_IDS`.
         """
-        credential = (
-            self._sign_ack(peer, mailbox, eids) if self._sign_ack else self._credential
-        )
+        credential = self._sign_ack(peer, mailbox, eids)
 
         async def one(name: RelayName) -> None:
             gateway = self._directory.gateway(name)

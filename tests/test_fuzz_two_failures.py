@@ -166,7 +166,7 @@ class _Chaos:
 def _pair(tmp_path, cluster: FakeCluster) -> tuple[ChatClient, ChatClient]:
     """Two clients over the fake cluster, using the real three-copy send."""
     directory = cluster.directory()
-    send = functools.partial(send_to_three, directory=directory, clock=cluster.clock)
+    send = functools.partial(send_to_three, directory=directory)
     alice = ChatClient(
         History(tmp_path / "alice.db"), directory, cluster.clock, send=send
     )

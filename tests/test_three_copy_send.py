@@ -26,7 +26,7 @@ async def test_happy_path_confirms_the_three_primaries():
     cluster = FakeCluster()
     record = make_record(mailbox=MAILBOX, body=b"hello")
 
-    result = await send_to_three(record, cluster.directory(), clock=cluster.clock)
+    result = await send_to_three(record, cluster.directory())
 
     assert result.sent
     assert set(result.confirmed_relays) == set(
@@ -43,7 +43,7 @@ async def test_two_primaries_down_still_sends_through_standins():
     cluster.kill(prim[0], prim[1])
     record = make_record(mailbox=MAILBOX, body=b"resilient")
 
-    result = await send_to_three(record, cluster.directory(), clock=cluster.clock)
+    result = await send_to_three(record, cluster.directory())
 
     assert result.sent
     assert len(set(result.confirmed_relays)) == 3
@@ -58,7 +58,7 @@ async def test_five_relays_down_stays_pending():
     cluster.kill(*DEFAULT_RELAY_NAMES[:5])  # only two can ever confirm
     record = make_record(mailbox=MAILBOX, body=b"stuck")
 
-    result = await send_to_three(record, cluster.directory(), clock=cluster.clock)
+    result = await send_to_three(record, cluster.directory())
 
     assert not result.sent
     assert len(set(result.confirmed_relays)) == 2
@@ -68,8 +68,8 @@ async def test_resend_is_idempotent():
     cluster = FakeCluster()
     record = make_record(mailbox=MAILBOX, body=b"again")
 
-    first = await send_to_three(record, cluster.directory(), clock=cluster.clock)
-    second = await send_to_three(record, cluster.directory(), clock=cluster.clock)
+    first = await send_to_three(record, cluster.directory())
+    second = await send_to_three(record, cluster.directory())
 
     assert first.sent and second.sent
     # No relay holds two copies: every store of the same id is one record.
@@ -88,7 +88,7 @@ async def test_a_relay_that_refused_an_expired_record_did_not_confirm_it():
     cluster = FakeCluster()
     record = make_record(mailbox=MAILBOX, expires_at=cluster.clock.now() - 1)
 
-    result = await send_to_three(record, cluster.directory(), clock=cluster.clock)
+    result = await send_to_three(record, cluster.directory())
 
     assert not result.sent
     assert result.confirmed_relays == ()
@@ -101,4 +101,4 @@ async def test_an_already_acknowledged_record_counts_as_sent():
     for store in cluster.stores.values():
         store.ack(MailboxId(MAILBOX), [record.envelope_id])
 
-    assert (await send_to_three(record, cluster.directory(), clock=cluster.clock)).sent
+    assert (await send_to_three(record, cluster.directory())).sent

@@ -267,9 +267,7 @@ async def test_run_survives_a_database_error(history, monkeypatch) -> None:
 
 async def test_with_real_three_copy_send(history) -> None:
     cluster = FakeCluster()
-    send = functools.partial(
-        send_to_three, directory=cluster.directory(), clock=cluster.clock
-    )
+    send = functools.partial(send_to_three, directory=cluster.directory())
     outbox = Outbox(history, send, cluster.clock)
     cluster.kill(RelayName("relay-0"), RelayName("relay-1"))
 

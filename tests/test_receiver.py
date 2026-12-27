@@ -182,7 +182,11 @@ async def test_unreadable_envelope_is_not_acked_and_does_not_block(
     put(cluster, good, *primaries(INBOX, DEFAULT_RELAY_NAMES))
     put(cluster, bad, *primaries(INBOX, DEFAULT_RELAY_NAMES))
     receiver = Receiver(
-        history, cluster.directory(), cluster.clock, plain_accept(history, picky_open)
+        history,
+        cluster.directory(),
+        cluster.clock,
+        plain_accept(history, picky_open),
+        sign_ack=functools.partial(sign_ack, READER),
     )
 
     assert await receiver.receive_once(PEER) == 1
@@ -357,6 +361,7 @@ async def test_good_mail_behind_much_unreadable_mail_all_arrives(
         cluster.directory(),
         cluster.clock,
         accept_except(history, {r.envelope_id for r in junk}),
+        sign_ack=functools.partial(sign_ack, READER),
     )
 
     for _ in range(2650 // CHUNK_RECORDS + 2):
@@ -378,6 +383,7 @@ async def test_an_envelope_is_tried_again_only_after_the_skip_list_empties(
         cluster.directory(),
         cluster.clock,
         accept_except(history, unreadable, calls),
+        sign_ack=functools.partial(sign_ack, READER),
     )
 
     await receiver.receive_once(PEER)

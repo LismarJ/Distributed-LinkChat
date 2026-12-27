@@ -73,7 +73,7 @@ class ChatClient:
         self._hold_timeout_s = hold_timeout_s
         self._republish_s = republish_s
 
-        send = send or functools.partial(send_to_three, directory=directory, clock=clock)
+        send = send or functools.partial(send_to_three, directory=directory)
         self.events = EventBus()
         """What the UI subscribes to: a conversation changed, fetch it again."""
         self.outbox = Outbox(history, send, clock, on_change=self._state_changed)

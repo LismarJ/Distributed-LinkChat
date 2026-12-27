@@ -352,9 +352,7 @@ async def test_stop_cancels_every_task(tmp_path) -> None:
 async def test_exchange_with_two_relays_down(tmp_path) -> None:
     """With the real three-copy send: two relays down, still delivered and `sent`."""
     relays = Relays()
-    send = functools.partial(
-        send_to_three, directory=relays.cluster.directory(), clock=relays.cluster.clock
-    )
+    send = functools.partial(send_to_three, directory=relays.cluster.directory())
     alice = make_client(tmp_path / "alice.db", relays, send=send)
     bob = make_client(tmp_path / "bob.db", relays, send=send)
     alice.add_contact(bob.me)

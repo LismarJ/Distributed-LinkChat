@@ -244,7 +244,7 @@ async def test_a_message_is_sent_through_three_real_servers(clock: FakeClock) ->
         directory = connect_directory(
             roster, resolve=lambda name: [where[name]] if name in where else []
         )
-        result = await send_to_three(RECORD, directory, clock=clock)
+        result = await send_to_three(RECORD, directory)
     assert result.sent
     assert set(result.confirmed_relays) == set(names[:3])
 

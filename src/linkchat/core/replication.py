@@ -24,7 +24,7 @@ import asyncio
 from dataclasses import dataclass
 
 from .constants import WRITE_COPIES
-from .ports import Clock, Record, RelayDirectory, RelayError
+from .ports import Record, RelayDirectory, RelayError
 from .ring import preference_list
 from .types import RelayName
 
@@ -49,7 +49,6 @@ async def send_to_three(
     record: Record,
     directory: RelayDirectory,
     *,
-    clock: Clock,
     timeout_s: float = DEFAULT_SEND_TIMEOUT_S,
 ) -> SendResult:
     """Store `record` on three distinct relays, falling through stand-ins. R5.

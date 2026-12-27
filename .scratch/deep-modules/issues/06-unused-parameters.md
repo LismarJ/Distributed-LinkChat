@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately).
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] The three-copy send takes no clock
-- [ ] The receiver always signs its acknowledgements
+- [x] The three-copy send takes no clock
+- [x] The receiver always signs its acknowledgements
