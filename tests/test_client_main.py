@@ -6,6 +6,7 @@ import json
 import logging
 import os
 import signal
+import socket
 import sqlite3
 import subprocess
 import sys
@@ -18,6 +19,9 @@ from typing import Any
 import httpx
 import pytest
 import uvicorn
+from fastapi.testclient import TestClient
+from starlette.testclient import WebSocketDenialResponse
+from starlette.websockets import WebSocketDisconnect
 
 from linkchat.client_app.__main__ import main
 from linkchat.core.client.history import History
@@ -122,6 +126,64 @@ def test_only_this_machine_reaches_the_page_unless_told_otherwise(
     monkeypatch.setattr(signal, "signal", lambda *_: None)
     assert main({"LINKCHAT_DATA_DIR": str(tmp_path), **env}) == 0
     assert served["host"] == host
+
+
+@pytest.mark.usefixtures("in_this_process")
+@pytest.mark.parametrize(
+    "env, name, allowed",
+    [
+        ({}, "localhost:8100", True),
+        ({}, "127.0.0.1:8100", True),
+        ({}, "evil.example:8100", False),
+        ({}, "192.168.1.5:8100", False),
+        ({"LINKCHAT_HOST": "0.0.0.0"}, "localhost:8100", True),
+        ({"LINKCHAT_HOST": "0.0.0.0"}, "evil.example:8100", False),
+        ({"LINKCHAT_HOST": "192.168.1.5"}, "192.168.1.5:8100", True),
+        ({"LINKCHAT_HOST": "192.168.1.5"}, "evil.example:8100", False),
+    ],
+)
+def test_the_page_answers_only_to_its_own_names(
+    env: dict[str, str],
+    name: str,
+    allowed: bool,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A web site can point its own name at this machine. The browser then takes our
+    page for a part of that site, and the name in `Host` is all that tells them apart."""
+    answers: list[int] = []
+    listened: list[bool] = []
+
+    def browse(app: Any, **_: object) -> None:
+        browser = TestClient(app, base_url=f"http://{name}")
+        answers.extend(browser.get(path).status_code for path in ("/", "/api/me"))
+        try:
+            headers = {"host": name, "origin": f"http://{name}"}
+            with browser.websocket_connect("/api/ws", headers=headers):
+                listened.append(True)
+        except (WebSocketDenialResponse, WebSocketDisconnect):
+            listened.append(False)
+
+    monkeypatch.setattr(uvicorn, "run", browse)
+    monkeypatch.setattr(signal, "signal", lambda *_: None)
+    assert main({"LINKCHAT_DATA_DIR": str(tmp_path), **env}) == 0
+    assert answers == ([200, 200] if allowed else [400, 400])
+    assert listened == [allowed]
+
+
+def test_a_port_in_use_is_exit_3(tmp_path: Path) -> None:
+    with closing(socket.create_server(("127.0.0.1", 0))) as taken:
+        result = subprocess.run(
+            [sys.executable, "-m", "linkchat.client_app"],
+            env={
+                **os.environ,
+                "LINKCHAT_DATA_DIR": str(tmp_path),
+                "LINKCHAT_PORT": str(taken.getsockname()[1]),
+            },
+            capture_output=True,
+            timeout=30,
+        )
+    assert result.returncode == 3
 
 
 async def test_failures_are_logged_without_saying_who(

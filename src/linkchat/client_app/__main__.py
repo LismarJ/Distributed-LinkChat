@@ -17,6 +17,8 @@ import sys
 from collections.abc import Mapping
 
 import uvicorn
+from fastapi import FastAPI
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from linkchat.client_app.api import create_app
 from linkchat.core.client.client import ChatClient
@@ -25,6 +27,7 @@ from linkchat.core.clock import SystemClock
 from linkchat.native.directory import connect_directory
 from linkchat.native.logs import log_to_stdout
 from linkchat.native.settings import (
+    DEFAULT_CLIENT_HOST,
     ENV_DATA_DIR,
     BadSetting,
     ClientSettings,
@@ -49,7 +52,7 @@ def main(env: Mapping[str, str] = os.environ) -> int:
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     try:
         uvicorn.run(
-            create_app(client),
+            _only_under_its_own_names(create_app(client), settings.host),
             host=settings.host,
             port=settings.port,
             log_config=None,  # ours
@@ -59,6 +62,18 @@ def main(env: Mapping[str, str] = os.environ) -> int:
     finally:
         client.history.close()
     return 0
+
+
+def _only_under_its_own_names(app: FastAPI, host: str) -> FastAPI:
+    """Refuse a request that calls this machine by another name.
+
+    Any web site can point its own name at 127.0.0.1. The browser then takes our page
+    for a part of that site, and lets it read the chats and write in them.
+    """
+    app.add_middleware(
+        TrustedHostMiddleware, allowed_hosts=["localhost", DEFAULT_CLIENT_HOST, host]
+    )
+    return app
 
 
 def _open_client(settings: ClientSettings) -> ChatClient:

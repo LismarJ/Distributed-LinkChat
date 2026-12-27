@@ -129,8 +129,37 @@ async def test_a_relay_that_failed_is_left_alone_for_a_while(
         assert len(door.asked) == 1, "nobody went to look"
 
         clock.advance(0.1)
+        with pytest.raises(RelayUnreachable):
+            await directory.gateway(ME).store(RECORD)
+        await until(lambda: not directory._looks)
+        assert [op for op, *_ in relay.calls] == [Op.STATUS]
+
         await directory.gateway(ME).store(RECORD)
-        assert len(relay.calls) == 1
+        assert [op for op, *_ in relay.calls] == [Op.STATUS, Op.STORE]
+
+
+async def test_no_call_waits_for_a_relay_that_may_still_be_dead(
+    relay: Relay, clock: FakeClock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A dead machine does not refuse, it stays silent, and a call to it takes its whole
+    time limit. One question goes to look, and no message waits for the answer."""
+    monkeypatch.setattr(transport, "OPS", dict.fromkeys(Op, OpSpec(timeout_s=0.1)))
+    async with serving(relay) as address:
+        door = Door(address)
+        directory = client(door, clock)
+        relay.gate.clear()
+        with pytest.raises(RelayUnreachable):
+            await directory.gateway(ME).store(RECORD)
+
+        for _ in range(2):  # still silent after the first pause
+            door.asked.clear()
+            clock.advance(QUARANTINE_S)
+            calls = (directory.gateway(ME).store(RECORD) for _ in range(10))
+            async with asyncio.timeout(0.05):
+                results = await asyncio.gather(*calls, return_exceptions=True)
+            assert {type(result) for result in results} == {RelayUnreachable}
+            await until(lambda: not directory._looks)
+            assert door.asked == [ME], "only the question"
 
 
 async def test_only_the_relay_that_failed_is_skipped(

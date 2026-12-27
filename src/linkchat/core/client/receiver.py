@@ -123,7 +123,7 @@ class Receiver:
             try:
                 fresh = await self._accept(peer, eid, record.envelope, self._clock.now())
             except Exception as exc:  # unreadable: no ack, it stays until its TTL
-                self._note_unreadable(eid, repr(exc))
+                self._note_unreadable(eid, "it does not open", exc)
                 skipped.add(eid)
                 continue
             if fresh:
@@ -153,10 +153,13 @@ class Receiver:
             self._directory, lambda relay: relay.fetch(mailbox, skip)
         )
 
-    def _note_unreadable(self, eid: EnvelopeId, why: str) -> None:
+    def _note_unreadable(
+        self, eid: EnvelopeId, why: str, error: Exception | None = None
+    ) -> None:
         if eid not in self._unreadable:  # log once, not every round
             self._unreadable.add(eid)
-            log.warning("cannot read envelope %s: %s", eid[:LOGGED_ID_CHARS], why)
+            short = eid[:LOGGED_ID_CHARS]
+            log.warning("cannot read envelope %s: %s", short, why, exc_info=error)
 
     async def _ack(
         self,
