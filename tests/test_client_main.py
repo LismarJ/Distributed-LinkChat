@@ -140,6 +140,7 @@ def test_only_this_machine_reaches_the_page_unless_told_otherwise(
         ({"LINKCHAT_HOST": "0.0.0.0"}, "evil.example:8100", False),
         ({"LINKCHAT_HOST": "192.168.1.5"}, "192.168.1.5:8100", True),
         ({"LINKCHAT_HOST": "192.168.1.5"}, "evil.example:8100", False),
+        ({"LINKCHAT_HOST": "::1"}, "[::1]:8100", True),
     ],
 )
 def test_the_page_answers_only_to_its_own_names(

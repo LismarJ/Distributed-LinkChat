@@ -70,9 +70,9 @@ def _only_under_its_own_names(app: FastAPI, host: str) -> FastAPI:
     Any web site can point its own name at 127.0.0.1. The browser then takes our page
     for a part of that site, and lets it read the chats and write in them.
     """
-    app.add_middleware(
-        TrustedHostMiddleware, allowed_hosts=["localhost", DEFAULT_CLIENT_HOST, host]
-    )
+    in_an_address = f"[{host}]" if ":" in host else host  # as browsers write IPv6
+    names = ["localhost", DEFAULT_CLIENT_HOST, in_an_address]
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=names)
     return app
 
 
