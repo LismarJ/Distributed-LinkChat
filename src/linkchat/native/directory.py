@@ -123,10 +123,8 @@ class Gateway:
     async def fetch(
         self,
         mailbox_id: MailboxId,
-        credential: Credential,
         skip: Sequence[EnvelopeId] = (),
     ) -> Sequence[Record]:
-        """`credential` is not sent: reading needs no proof."""
         records: Sequence[Record] = await self._call(Op.FETCH, Fetch(mailbox_id, skip))
         return records
 

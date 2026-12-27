@@ -53,12 +53,12 @@ async def test_store_fetch_ack_roundtrip():
     record = make_record(mailbox=mailbox, body=b"hi")
 
     await gw.store(record)
-    held = await gw.fetch(mailbox, CRED)
+    held = await gw.fetch(mailbox)
     assert [r.envelope_id for r in held] == [record.envelope_id]
 
     eids = [record.envelope_id]
     await gw.ack(mailbox, ack_credential(reader, mailbox, eids), eids)
-    assert await gw.fetch(mailbox, CRED) == []
+    assert await gw.fetch(mailbox) == []
 
 
 async def test_an_unsigned_ack_is_refused_and_deletes_nothing():
@@ -72,7 +72,7 @@ async def test_an_unsigned_ack_is_refused_and_deletes_nothing():
     with pytest.raises(CredentialRejected):
         await gw.ack(mailbox, CRED, [record.envelope_id])
 
-    assert [r.envelope_id for r in await gw.fetch(mailbox, CRED)] == [record.envelope_id]
+    assert [r.envelope_id for r in await gw.fetch(mailbox)] == [record.envelope_id]
 
 
 async def test_killed_relay_is_unreachable():
@@ -101,7 +101,7 @@ async def test_restarted_relay_is_syncing_but_status_works():
     cluster.restart(name)
     # Client calls refuse while syncing...
     with pytest.raises(RelaySyncing):
-        await gw.fetch(MailboxId(mailbox), CRED)
+        await gw.fetch(MailboxId(mailbox))
     # ...but status is reachable and reports SYNCING and an empty store.
     status = await gw.status()
     assert status.state is RelayState.SYNCING
@@ -127,7 +127,7 @@ async def test_duplicate_fault_is_idempotent():
     gw = cluster.directory().gateway(name)
     record = make_record(mailbox=mailbox, body=b"once")
     await gw.store(record)
-    held = await gw.fetch(MailboxId(mailbox), CRED)
+    held = await gw.fetch(MailboxId(mailbox))
     assert len(held) == 1  # applied twice, stored once
 
 
@@ -170,7 +170,7 @@ async def test_a_fetch_gives_the_oldest_records_first_and_at_most_one_chunk():
     for record in newest_first:
         cluster.stores[name].store(record)
 
-    fetched = await cluster.directory().gateway(name).fetch(mailbox, CRED)
+    fetched = await cluster.directory().gateway(name).fetch(mailbox)
 
     assert list(fetched) == newest_first[:0:-1]
 
@@ -191,9 +191,9 @@ async def test_unreadable_envelopes_do_not_hide_the_mail_behind_them():
         cluster.stores[name].store(record)
     gateway = cluster.directory().gateway(name)
 
-    assert good not in await gateway.fetch(mailbox, CRED)
+    assert good not in await gateway.fetch(mailbox)
     skip = [record.envelope_id for record in junk]
-    assert list(await gateway.fetch(mailbox, CRED, skip)) == [good]
+    assert list(await gateway.fetch(mailbox, skip)) == [good]
 
 
 async def test_a_skip_list_over_the_limit_is_a_bad_request():
@@ -201,7 +201,7 @@ async def test_a_skip_list_over_the_limit_is_a_bad_request():
     gateway = cluster.directory().gateway(_primary("mb-long"))
     too_many = [EnvelopeId(f"{n:064x}") for n in range(MAX_LISTED_IDS + 1)]
     with pytest.raises(BadRequest):
-        await gateway.fetch(MailboxId("mb-long"), CRED, too_many)
+        await gateway.fetch(MailboxId("mb-long"), too_many)
 
 
 async def test_a_restarted_relay_has_a_new_epoch():
@@ -476,7 +476,7 @@ async def test_a_syncing_relay_takes_writes_but_serves_no_mail():
 
     assert await gateway.store(record) is StoreOutcome.STORED
     with pytest.raises(RelaySyncing):
-        await gateway.fetch(mailbox, CRED)
+        await gateway.fetch(mailbox)
     eids = [record.envelope_id]
     await gateway.ack(mailbox, ack_credential(reader, mailbox, eids), eids)
     assert len(cluster.stores[name]) == 0
@@ -503,7 +503,7 @@ async def test_the_cluster_runs_the_relay_that_ships(monkeypatch):
 
     await gateway.store(make_record(mailbox="mb"))
 
-    assert await gateway.fetch(MailboxId("mb"), CRED) == []
+    assert await gateway.fetch(MailboxId("mb")) == []
 
 
 async def test_a_relay_learns_of_a_cut_by_probing():

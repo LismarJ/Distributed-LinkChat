@@ -37,8 +37,8 @@ from linkchat.native.contracts import (
 FROZEN_SIGNATURES = {
     ports.RelayGateway: {
         "store": "(self, record: Record) -> StoreOutcome",
-        "fetch": "(self, mailbox_id: MailboxId, credential: Credential,"
-        " skip: Sequence[EnvelopeId] = ()) -> Sequence[Record]",
+        "fetch": "(self, mailbox_id: MailboxId, skip: Sequence[EnvelopeId] = ())"
+        " -> Sequence[Record]",
         "ack": "(self, mailbox_id: MailboxId, credential: Credential,"
         " envelope_ids: Sequence[EnvelopeId]) -> None",
         # Phase 1. Delete the line with the method, in S1.

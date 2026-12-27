@@ -34,7 +34,6 @@ from .fakes.clock import FakeClock
 from .test_native_server import ME, OTHER, ROSTER, Relay, serving, until
 from .test_native_wire import ENVELOPE, MAILBOX, RECORD, RESPONSES, STATUS
 
-NO_CREDENTIAL = Credential(b"")
 USER = UserId("c" * 64)
 
 
@@ -64,7 +63,7 @@ def client(door: Door, clock: FakeClock) -> Directory:
 CALLS: dict[Op, tuple[Callable[[RelayGateway], Awaitable[Any]], tuple[object, ...]]] = {
     Op.STORE: (lambda g: g.store(RECORD), (RECORD,)),
     Op.FETCH: (
-        lambda g: g.fetch(MAILBOX, NO_CREDENTIAL, [ENVELOPE]),
+        lambda g: g.fetch(MAILBOX, [ENVELOPE]),
         (MAILBOX, (ENVELOPE,)),
     ),
     Op.PUBLISH_PREKEYS: (
@@ -99,7 +98,7 @@ async def test_without_a_resolver_the_roster_says_where_they_are(relay: Relay) -
     async with serving(relay) as address:
         here = f"127.0.0.1:{address.port}"
         roster = Roster.parse(f"relay-0={here},relay-1={here},relay-2={here}")
-        assert await connect_directory(roster).gateway(ME).fetch(MAILBOX, NO_CREDENTIAL)
+        assert await connect_directory(roster).gateway(ME).fetch(MAILBOX)
 
 
 def test_it_knows_every_relay_and_no_other() -> None:
@@ -155,9 +154,9 @@ async def test_a_relay_that_answers_with_an_error_is_alive(
         directory = client(Door(address), clock)
         relay.failure = error("why")
         with pytest.raises(error):
-            await directory.gateway(ME).fetch(MAILBOX, NO_CREDENTIAL)
+            await directory.gateway(ME).fetch(MAILBOX)
         relay.failure = None
-        await directory.gateway(ME).fetch(MAILBOX, NO_CREDENTIAL)
+        await directory.gateway(ME).fetch(MAILBOX)
 
 
 @pytest.mark.parametrize("op", CALLS)
@@ -254,5 +253,5 @@ async def test_a_client_can_be_cut_from_a_relay(relay: Relay, tmp_path: Path) ->
             ROSTER, resolve=lambda _: [address], faults=FaultTable(path, "client-a")
         )
         with pytest.raises(RelayUnreachable):
-            await directory.gateway(ME).fetch(MAILBOX, NO_CREDENTIAL)
-        await directory.gateway(OTHER).fetch(MAILBOX, NO_CREDENTIAL)
+            await directory.gateway(ME).fetch(MAILBOX)
+        await directory.gateway(OTHER).fetch(MAILBOX)

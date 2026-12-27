@@ -31,7 +31,7 @@ much as the module itself. They found the same places, and most of them hid a de
 | 5 | Writing a message into the history | `queue_sealed` and `commit_opened`, always in one transaction with the ratchet |
 | 6 | Reading a setting and refusing a bad one | `native/settings.py`, with one function per program |
 | 7 | How long a call to a relay may take | The gateway, from `contracts.OPS`. No caller adds a limit of its own. `status` goes from 5 to 2 seconds. Asking every relay is one function, `core/ask.py` |
-| 8 | Reading a mailbox needs no credential | `fetch` loses the argument |
+| 8 | Reading a mailbox needs no credential | `RelayGateway.fetch` takes a mailbox and what to skip, as the wire always did |
 
 **The repair of step S5 follows the same rule.** Rules 9 to 13 of the freeze say how to count
 confirmations. One module will hide them, and its callers will see two operations: do one round

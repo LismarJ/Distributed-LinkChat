@@ -43,9 +43,6 @@ AcceptFn = Callable[[UserId, EnvelopeId, bytes, float], Awaitable[bool]]
 Raises if the envelope cannot be read; it is then not acknowledged.
 """
 
-NO_CREDENTIAL = Credential(b"")
-"""For `fetch`, which returns only ciphertext and needs no proof."""
-
 SignAck = Callable[[UserId, MailboxId, Sequence[EnvelopeId]], Credential]
 """(sender, mailbox, envelope ids) -> the signature relays require to ack (ADR-0007)."""
 
@@ -153,7 +150,7 @@ class Receiver:
         """Fetch from every relay at once. Those down or syncing are left out."""
         skip = tuple(itertools.islice(skipped, MAX_LISTED_IDS))
         return await ask_every_relay(
-            self._directory, lambda relay: relay.fetch(mailbox, NO_CREDENTIAL, skip)
+            self._directory, lambda relay: relay.fetch(mailbox, skip)
         )
 
     def _note_unreadable(self, eid: EnvelopeId, why: str) -> None:

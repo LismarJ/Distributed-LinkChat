@@ -265,7 +265,6 @@ class _FakeGateway(RelayGateway):
     async def fetch(
         self,
         mailbox_id: MailboxId,
-        credential: Credential,
         skip: Sequence[EnvelopeId] = (),
     ) -> Sequence[Record]:
         if len(skip) > MAX_LISTED_IDS:

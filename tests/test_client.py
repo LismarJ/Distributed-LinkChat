@@ -22,7 +22,7 @@ from linkchat.core.ports import CredentialRejected, Record
 from linkchat.core.replication import SendResult, send_to_three
 from linkchat.core.ring import primaries
 from linkchat.core.roster import DEFAULT_RELAY_NAMES
-from linkchat.core.types import Credential, RelayName
+from linkchat.core.types import RelayName
 
 from .fakes.transport import FakeCluster
 
@@ -325,10 +325,7 @@ async def test_mallory_knows_both_ids_but_cannot_delete_bobs_mail(tmp_path) -> N
     for name in primaries(
         mailbox, DEFAULT_RELAY_NAMES
     ):  # and Bob's own, signed ack did clear it
-        assert (
-            await relays.cluster.directory().gateway(name).fetch(mailbox, Credential(b""))
-            == []
-        )
+        assert await relays.cluster.directory().gateway(name).fetch(mailbox) == []
 
 
 # -- lifecycle ---------------------------------------------------------------

@@ -227,7 +227,7 @@ that is still refilling does.
 
 Notes:
 - `fetch` carries no credential. Whoever knows a mailbox id can read it, as in phase 1
-  (ADR-0018); only `ack` is signed. The port keeps the argument.
+  (ADR-0018); only `ack` is signed. The port does not ask for one either.
 - `fetch` is one call with one answer. The client keeps no place in the mailbox: what it
   acknowledged is gone, and what it could not open is in `skip`.
 - `digest` compares mailboxes in any order until `MAX_LISTED_IDS` is used up. It

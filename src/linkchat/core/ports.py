@@ -353,10 +353,11 @@ class RelayGateway(Protocol):
     async def fetch(
         self,
         mailbox_id: MailboxId,
-        credential: Credential,
         skip: Sequence[EnvelopeId] = (),
     ) -> Sequence[Record]:
         """The oldest records this relay holds for `mailbox_id`: at most `CHUNK_RECORDS`.
+
+        Whoever knows the mailbox id can read it (ADR-0018): it holds only ciphertext.
 
         Oldest means soonest to expire, and then the smaller id. `skip` names the
         envelopes the caller could not open and does not want yet, at most

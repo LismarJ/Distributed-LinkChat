@@ -4,7 +4,7 @@
 
 **Blocked by:** 06 (same class). Changes a frozen port: freeze §10, rule 2, needs Lianet's agreement.
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] The port, the fake, the client and the freeze agree that `fetch` takes a mailbox and what to skip
-- [ ] Nothing on the wire changes
+- [x] The port, the fake, the client and the freeze agree that `fetch` takes a mailbox and what to skip
+- [x] Nothing on the wire changes
