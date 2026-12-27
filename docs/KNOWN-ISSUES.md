@@ -21,15 +21,13 @@ in some conditions. **Low:** an annoyance.
 
 | # | Problem | Severity | Who fixes it, and when |
 |---|---|---|---|
-| K5 | The relay ignores one setting and misreads two | Low | Not assigned. The first half ends with S2b |
+| K5 | The relay ignores one setting | Low | Not assigned. It ends with S2b |
 | K8 | Some tests fail on Windows | Low | Not assigned |
 
-### K5. The relay ignores one setting and misreads two
+### K5. The relay ignores one setting
 
-- `LINKCHAT_CERTS_DIR` does nothing until TLS exists. Even if the folder is missing, the relay
-  starts without encryption and does not say so.
-- `LINKCHAT_MISSES_TO_UNREACHABLE` and `LINKCHAT_HITS_TO_REACHABLE` lose their decimals, so
-  `0.5` becomes `0`. Then one missed probe is enough to call a relay unreachable.
+`LINKCHAT_CERTS_DIR` does nothing until TLS exists. Even if the folder is missing, the relay
+starts without encryption and does not say so.
 
 ### K8. Some tests fail on Windows
 
@@ -84,10 +82,9 @@ These follow from the design. The document in the last column explains each one.
 | K20 | **High.** A hostile web page can read and send the user's chats, because the client's page accepts any `Host` | PR 26 is merged |
 | K21 | **Medium.** A client that starts before the relays publishes its keys again only after 60 seconds. Until then nobody can write it a first message | PR 26 is merged |
 | K22 | **Medium.** When the 3-second pause for a dead relay ends, every call goes to it again, so some messages wait up to 5 seconds | PR 26 is merged |
-| K23 | **Medium.** An empty `LINKCHAT_HOST` opens the client's page to the whole network | PR 26 is merged |
 | K24 | Both README files say that the client is not connected to the relays, and S4 connects it | PR 26 is merged |
 | K25 | No document records that the exit criteria of S4 were met | PR 26 is merged |
-| K26 | Eight smaller points of PR 26: error messages, log lines, scripts, tests and documents | Not decided. They do not block the merge |
+| K26 | Six smaller points of PR 26 (c to h): log lines, scripts, tests and documents | Not decided. They do not block the merge |
 
 K20 to K26 are for Lianet. The [review of PR 26](reports/PR26-review-2026-12-26.md) has the place
 and the fix of each one, and also the fix of the script tests of K8.
@@ -117,6 +114,9 @@ K2 as well. Remember it when phase 3 compares the two versions.
 | K6: a held message could appear late, because its timer ended a little early | `3f21fde`: the client looks again and waits the rest |
 | K27: after a restart, a client never announced a message that was held before | `3f21fde` |
 | K28: collecting 1 000 waiting messages took 38.8 s, because every message ordered the whole conversation again | `3f21fde`: 0.6 s |
+| K5, second half: `LINKCHAT_MISSES_TO_UNREACHABLE=0.5` became 0, so one lost probe made a relay unreachable | `native/settings.py`: a count must be a whole number |
+| K23: an empty `LINKCHAT_HOST` opened the client's page to the whole network | `native/settings.py`: no variable can be set and empty |
+| K26a and b: a wrong port or interval gave an error that did not name the variable, and a folder in use one that did not name the folder | `native/settings.py`, `client_app/__main__.py` |
 | K29: the random tests ran a copy of the relay, so a real relay that kept nothing passed them | `9c7da4b`: they run the real one ([ADR-0034](decisions/0034-one-home-for-each-rule.md)) |
 
 The defects found in the review of 25 November, before the submission, are in

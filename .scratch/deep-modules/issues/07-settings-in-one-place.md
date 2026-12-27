@@ -4,9 +4,9 @@
 
 **Blocked by:** None (can start immediately). In files that Lianet owns, and K23 is assigned to Lianet: agree before merging.
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Every wrong value gives exit code 2 and one line with the name of the variable
-- [ ] A count that is not a whole number is refused
-- [ ] An empty value is refused for every variable, as the roster already does
-- [ ] Both programs set up their log in one function
+- [x] Every wrong value gives exit code 2 and one line with the name of the variable
+- [x] A count that is not a whole number is refused
+- [x] An empty value is refused for every variable, as the roster already does
+- [x] Both programs set up their log in one function

@@ -29,7 +29,7 @@ from linkchat.native.directory import (
     Directory,
     connect_directory,
 )
-from linkchat.native.faults import BadFaults
+from linkchat.native.faults import FaultTable
 
 from .fakes.clock import FakeClock
 from .test_native_server import ME, OTHER, ROSTER, Relay, serving, until
@@ -249,18 +249,13 @@ async def test_a_message_is_sent_through_three_real_servers(clock: FakeClock) ->
     assert set(result.confirmed_relays) == set(names[:3])
 
 
-async def test_a_client_finds_its_rules_by_its_node_name(
-    relay: Relay, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+async def test_a_client_can_be_cut_from_a_relay(relay: Relay, tmp_path: Path) -> None:
     path = tmp_path / "faults.json"
     path.write_text(json.dumps([{"from": ["client-a"], "to": [ME], "drop": True}]))
-    monkeypatch.setenv("LINKCHAT_FAULTS", str(path))
-    with pytest.raises(BadFaults):
-        connect_directory(ROSTER)
-
-    monkeypatch.setenv("LINKCHAT_NODE_NAME", "client-a")
     async with serving(relay) as address:
-        directory = connect_directory(ROSTER, resolve=lambda _: [address])
+        directory = connect_directory(
+            ROSTER, resolve=lambda _: [address], faults=FaultTable(path, "client-a")
+        )
         with pytest.raises(RelayUnreachable):
             await directory.gateway(ME).fetch(MAILBOX, NO_CREDENTIAL)
         await directory.gateway(OTHER).fetch(MAILBOX, NO_CREDENTIAL)

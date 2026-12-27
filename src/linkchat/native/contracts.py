@@ -54,6 +54,8 @@ from linkchat.core.types import (
     UserId,
 )
 
+from .faults import FaultTable
+
 # ---------------------------------------------------------------------------
 # The wire
 # ---------------------------------------------------------------------------
@@ -301,7 +303,7 @@ class StartServer(Protocol):
 
 
 class ConnectPeers(Protocol):
-    """`peers.connect_peers`."""
+    """`peers.connect_peers`. `faults` are the ones injected into its calls."""
 
     def __call__(
         self,
@@ -310,13 +312,17 @@ class ConnectPeers(Protocol):
         *,
         resolve: Resolver | None = None,
         tls: ssl.SSLContext | None = None,
+        faults: FaultTable | None = None,
     ) -> RelayPeers:
         """The other relays, as seen from `name`. Opens nothing until called."""
         ...
 
 
 class ConnectDirectory(Protocol):
-    """`directory.connect_directory`. Used by the client, and by `inspect`."""
+    """`directory.connect_directory`. Used by the client, and by `inspect`.
+
+    `faults` are the ones injected into its calls.
+    """
 
     def __call__(
         self,
@@ -324,6 +330,7 @@ class ConnectDirectory(Protocol):
         *,
         resolve: Resolver | None = None,
         tls: ssl.SSLContext | None = None,
+        faults: FaultTable | None = None,
     ) -> RelayDirectory:
         """Every relay, as a client sees it. Opens nothing until called."""
         ...

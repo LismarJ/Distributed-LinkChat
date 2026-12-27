@@ -92,12 +92,13 @@ FROZEN_SIGNATURES = {
     },
     contracts.ConnectPeers: {
         "__call__": "(self, name: RelayName, roster: Roster, *,"
-        " resolve: Resolver | None = None, tls: ssl.SSLContext | None = None)"
-        " -> RelayPeers",
+        " resolve: Resolver | None = None, tls: ssl.SSLContext | None = None,"
+        " faults: FaultTable | None = None) -> RelayPeers",
     },
     contracts.ConnectDirectory: {
         "__call__": "(self, roster: Roster, *, resolve: Resolver | None = None,"
-        " tls: ssl.SSLContext | None = None) -> RelayDirectory",
+        " tls: ssl.SSLContext | None = None,"
+        " faults: FaultTable | None = None) -> RelayDirectory",
     },
 }
 

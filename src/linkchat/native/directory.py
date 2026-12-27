@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import os
 import ssl
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
@@ -37,9 +36,9 @@ from linkchat.core.types import (
     UserId,
 )
 
-from . import faults
 from .bodies import Ack, Fetch, GetPrekeys, PublishPrekeys
 from .contracts import ConnectDirectory, Op, Resolver
+from .faults import FaultTable
 from .transport import Transport
 
 log = logging.getLogger(__name__)
@@ -69,13 +68,13 @@ class Directory:
         clock: Clock,
         *,
         tls: ssl.SSLContext | None = None,
-        fault_table: faults.FaultTable | None = None,
+        faults: FaultTable | None = None,
     ) -> None:
         self._names = roster.names
         self._fingerprint = roster.fingerprint
         self._clock = clock
         self._transport = Transport(
-            caller=CLIENT_CALLER, resolve=resolve, tls=tls, faults=fault_table
+            caller=CLIENT_CALLER, resolve=resolve, tls=tls, faults=faults
         )
         self._skip_until: dict[RelayName, float] = {}
         self._reported: dict[RelayName, str] = {}
@@ -174,17 +173,11 @@ def connect_directory(
     *,
     resolve: Resolver | None = None,
     tls: ssl.SSLContext | None = None,
+    faults: FaultTable | None = None,
 ) -> RelayDirectory:
-    """Every relay, as a client sees it. Opens nothing until called.
-
-    Raises `BadFaults`, a `ValueError`, if a fault file is configured and wrong.
-    """
+    """Every relay, as a client sees it. Opens nothing until called."""
     return Directory(
-        roster,
-        resolve or roster.addresses,
-        SystemClock(),
-        tls=tls,
-        fault_table=faults.from_env(os.environ),
+        roster, resolve or roster.addresses, SystemClock(), tls=tls, faults=faults
     )
 
 

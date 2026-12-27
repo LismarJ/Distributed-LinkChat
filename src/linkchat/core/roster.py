@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import hashlib
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import NamedTuple
 
@@ -112,15 +112,6 @@ class Roster:
     @classmethod
     def default(cls) -> Roster:
         return cls.parse(",".join(DEFAULT_RELAY_NAMES))
-
-    @classmethod
-    def from_env(cls, env: Mapping[str, str]) -> Roster:
-        """The configured roster, or the default one if the variable is not set.
-
-        Set but empty is an error: it is what a broken script produces.
-        """
-        text = env.get(ENV_RELAYS)
-        return cls.default() if text is None else cls.parse(text)
 
 
 def _parse_entry(text: str) -> RosterEntry:

@@ -56,13 +56,16 @@ def in_this_process(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
         {"LINKCHAT_POLL_INTERVAL_S": "nan"},
         {"LINKCHAT_LOG_LEVEL": "LOUD"},
         {"LINKCHAT_DATA_DIR": str(Path(__file__) / "data")},
+        {"LINKCHAT_HOST": ""},
+        {"LINKCHAT_FAULTS": "no/such/file.json", "LINKCHAT_NODE_NAME": "client-a"},
     ],
 )
 def test_bad_configuration_is_one_line_and_exit_2(
     wrong: dict[str, str], tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     assert main({"LINKCHAT_DATA_DIR": str(tmp_path), **wrong}) == 2
-    assert len(capsys.readouterr().err.strip().splitlines()) == 1
+    [line] = capsys.readouterr().err.strip().splitlines()
+    assert line.startswith(f"linkchat client: {next(iter(wrong))}: ")
 
 
 @pytest.mark.usefixtures("in_this_process")
@@ -72,7 +75,9 @@ def test_two_programs_cannot_use_the_same_folder(
     """Both would encrypt with the same keys, and the other user could not read it."""
     first = History(tmp_path / "client.db")
     assert main({"LINKCHAT_DATA_DIR": str(tmp_path)}) == 2
-    assert "locked" in capsys.readouterr().err
+    said = capsys.readouterr().err
+    assert "locked" in said
+    assert str(tmp_path) in said
     first.close()
 
 

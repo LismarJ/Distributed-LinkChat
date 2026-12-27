@@ -16,7 +16,7 @@ from linkchat.core.ports import RelayUnreachable
 from linkchat.core.types import RelayName
 from linkchat.native import wire
 from linkchat.native.contracts import OPS, Op
-from linkchat.native.faults import UNHARMED, BadFaults, Fate, FaultTable, from_env
+from linkchat.native.faults import UNHARMED, BadFaults, Fate, FaultTable
 from linkchat.native.transport import Transport
 
 from .test_native_transport import PEER, listening
@@ -140,26 +140,6 @@ def test_a_process_does_not_start_with_a_bad_file(path: Path, rules: object) -> 
 def test_a_process_does_not_start_without_its_file(path: Path) -> None:
     with pytest.raises(BadFaults):
         FaultTable(path, ONE)
-
-
-# -- the environment ----------------------------------------------------------
-
-
-def test_faults_are_off_unless_configured() -> None:
-    assert from_env({}) is None
-    assert from_env({"LINKCHAT_NODE_NAME": ONE}) is None
-
-
-def test_a_node_must_know_its_name_to_find_its_rules(path: Path) -> None:
-    table(path, [{"from": [ONE], "to": "*", "drop": True}])
-    env = {"LINKCHAT_FAULTS": str(path)}
-    with pytest.raises(BadFaults):
-        from_env(env)
-
-    named = from_env({**env, "LINKCHAT_NODE_NAME": ONE})
-    given = from_env({**env, "LINKCHAT_NODE_NAME": TWO}, node=ONE)
-    assert named is not None and named.fate_of_call(TWO) == SILENCE
-    assert given is not None and given.fate_of_call(TWO) == SILENCE
 
 
 # -- through the real transport -----------------------------------------------
