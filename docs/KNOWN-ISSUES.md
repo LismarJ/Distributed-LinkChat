@@ -116,6 +116,16 @@ These follow from the design. The document in the last column explains each one.
 |---|---|---|
 | K18 | [`phase-plan.md`](planning/phase-plan.md) has not been compared with the phase 2 design as it is now | S8 |
 | K19 | Report 4 has Mermaid diagrams. GitHub draws them, but we have not tried to export the report to PDF | 1 January, if it is submitted as a PDF |
+| K20 | **High.** A hostile web page can read and send the user's chats, because the client's page accepts any `Host` | PR 26 is merged |
+| K21 | **Medium.** A client that starts before the relays publishes its keys again only after 60 seconds. Until then nobody can write it a first message | PR 26 is merged |
+| K22 | **Medium.** When the 3-second pause for a dead relay ends, every call goes to it again, so some messages wait up to 5 seconds | PR 26 is merged |
+| K23 | **Medium.** An empty `LINKCHAT_HOST` opens the client's page to the whole network | PR 26 is merged |
+| K24 | Both README files say that the client is not connected to the relays, and S4 connects it | PR 26 is merged |
+| K25 | No document records that the exit criteria of S4 were met | PR 26 is merged |
+| K26 | Eight smaller points of PR 26: error messages, log lines, scripts, tests and documents | Not decided. They do not block the merge |
+
+K20 to K26 are for Lianet. The [review of PR 26](reports/PR26-review-2026-12-26.md) has the place
+and the fix of each one, and also the fix of the script tests of K8.
 
 ## 6. Fixed
 
