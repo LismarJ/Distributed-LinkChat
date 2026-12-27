@@ -239,6 +239,49 @@ async def test_a_held_message_is_announced_again_when_released(tmp_path) -> None
     assert [(d.message.text, d.after_gap) for d in shown] == [("held", True)]
 
 
+async def test_a_message_held_when_the_client_stopped_is_announced_after_it_starts(
+    tmp_path,
+) -> None:
+    relays = Relays()
+    alice = make_client(tmp_path / "alice.db", relays, send=relays.hold_only)
+
+    def bobs_client() -> ChatClient:
+        client = ChatClient(
+            History(tmp_path / "bob.db"),
+            relays.cluster.directory(),
+            SystemClock(),
+            send=relays.naive_send,
+            hold_timeout_s=0.5,
+        )
+        client.add_contact(alice.me)
+        return client
+
+    bob = bobs_client()
+    alice.add_contact(bob.me)
+    await bob.publish()
+    await alice.send(bob.me, "lost")
+    await alice.send(bob.me, "held")
+    await alice.outbox.run_once()
+    held = relays.stored[1]
+    for name in primaries(held.mailbox_id, DEFAULT_RELAY_NAMES):
+        await relays.cluster.directory().gateway(name).store(held)
+    assert await bob.receiver.receive_once(alice.me) == 1
+    await bob.stop()
+    bob.history.close()
+
+    again = bobs_client()
+    events = again.events.subscribe()
+    assert again.ordered_messages(alice.me) == []
+    await again.start()
+
+    released = await asyncio.wait_for(events.get(), 2.0)
+    shown = [d.message.envelope_id for d in again.ordered_messages(alice.me)]
+    assert released.envelope_id == held.envelope_id
+    assert shown == [held.envelope_id]
+    await again.stop()
+    again.history.close()
+
+
 # -- someone else in the mailbox ---------------------------------------------------------
 
 
@@ -299,9 +342,11 @@ async def test_stop_cancels_every_task(tmp_path) -> None:
     alice.add_contact(carol.me)  # added while running: listened to at once
     tasks = list(alice._tasks.values())
     assert len(tasks) == 4  # outbox, republisher, two receivers
+    assert alice._held.watching
 
     await alice.stop()
     assert all(t.done() for t in tasks)
+    assert not alice._held.watching
 
 
 async def test_exchange_with_two_relays_down(tmp_path) -> None:

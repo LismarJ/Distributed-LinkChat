@@ -13,10 +13,10 @@ class Timeline(NamedTuple):
 
 **Blocked by:** None (can start immediately).
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] The same order as before for every existing ordering test and for random histories with gaps, conflicts and duplicates
-- [ ] 1 000 messages are ordered in under 50 ms
-- [ ] A message held when the client stopped is announced after it starts again
-- [ ] The announcement never comes before the message can be shown
-- [ ] One timer per conversation, not one per message
+- [x] The same order as before for every existing ordering test and for random histories with gaps, conflicts and duplicates
+- [x] 1 000 messages are ordered in under 50 ms
+- [x] A message held when the client stopped is announced after it starts again
+- [x] The announcement never comes before the message can be shown
+- [x] One timer per conversation, not one per message

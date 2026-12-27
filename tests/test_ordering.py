@@ -6,10 +6,13 @@ algorithm without SQLite, without relays, without encryption.
 
 from __future__ import annotations
 
+import random
+import time
+
 import pytest
 
 from linkchat.core.client.history import MessageState, StoredMessage
-from linkchat.core.client.ordering import DisplayMessage, order_messages
+from linkchat.core.client.ordering import DisplayMessage, Timeline, timeline
 from linkchat.core.payload import Clock2
 from linkchat.core.types import EnvelopeId, UserId
 
@@ -58,21 +61,13 @@ def msg(
     )
 
 
-def order(
-    messages,
-    *,
-    now=NOW,
-    timeout=TIMEOUT,
-) -> list[DisplayMessage]:
-    """Run causal ordering with the test participants."""
+def look(messages, *, now=NOW, timeout=TIMEOUT) -> Timeline:
+    """The conversation of the test participants."""
+    return timeline(messages, me=ME, peer=PEER, now=now, hold_timeout_s=timeout)
 
-    return order_messages(
-        messages,
-        me=ME,
-        peer=PEER,
-        now=now,
-        hold_timeout_s=timeout,
-    )
+
+def order(messages, *, now=NOW, timeout=TIMEOUT) -> list[DisplayMessage]:
+    return look(messages, now=now, timeout=timeout).shown
 
 
 def ids(shown: list[DisplayMessage]) -> list[str]:
@@ -451,7 +446,7 @@ def test_both_clients_show_the_same_order() -> None:
             )
             for eid, sender, low, high in arrival
         ]
-        return ids(order_messages(rows, me=me, peer=peer, now=NOW))
+        return ids(timeline(rows, me=me, peer=peer, now=NOW).shown)
 
     # Each wrote twice before seeing the other: two concurrent chains, then a reply.
     exchange = [
@@ -467,6 +462,89 @@ def test_both_clients_show_the_same_order() -> None:
 
     assert alice_view == bob_view
     assert alice_view[-1] == "z"
+
+
+# ---------------------------------------------------------------------------
+# Random conversations
+# ---------------------------------------------------------------------------
+
+
+def conversation(rng: random.Random) -> list[tuple[str, UserId, int, int, str | None]]:
+    """What two people wrote, in no order: (id, author, low, high, prev)."""
+    written = {ALICE: 0, BOB: 0}
+    seen = {ALICE: 0, BOB: 0}  # how many of the other's messages each has read
+    last: dict[UserId, str | None] = {ALICE: None, BOB: None}
+    messages = []
+    for _ in range(rng.randint(1, 20)):
+        author, other = rng.sample([ALICE, BOB], 2)
+        written[author] += 1
+        seen[author] = rng.randint(seen[author], written[other])
+        low, high = written[author], seen[author]
+        eid = f"{rng.getrandbits(64):016x}"
+        clock = (low, high) if author == ALICE else (high, low)
+        messages.append((eid, author, *clock, last[author]))
+        last[author] = eid
+    rng.shuffle(messages)
+    return messages
+
+
+def as_seen_by(me: UserId, messages, rng: random.Random) -> list[StoredMessage]:
+    return [
+        msg(
+            eid,
+            outgoing=author == me,
+            low=low,
+            high=high,
+            prev=prev,
+            received_at=None if author == me else rng.uniform(0, 60),
+        )
+        for eid, author, low, high, prev in messages
+    ]
+
+
+@pytest.mark.parametrize("seed", range(200))
+def test_both_users_see_the_whole_conversation_in_the_same_order(seed: int) -> None:
+    rng = random.Random(seed)
+    written = conversation(rng)
+    alices = timeline(as_seen_by(ALICE, written, rng), me=ALICE, peer=BOB, now=NOW)
+    bobs = timeline(as_seen_by(BOB, written, rng), me=BOB, peer=ALICE, now=NOW)
+
+    assert ids(alices.shown) == ids(bobs.shown)
+    assert len(alices.shown) == len(written)
+    assert not any(d.after_gap for d in alices.shown)
+    assert alices.next_release_at is bobs.next_release_at is None
+
+
+@pytest.mark.parametrize("seed", range(200))
+def test_with_messages_lost_the_next_release_is_when_more_is_shown(seed: int) -> None:
+    rng = random.Random(seed)
+    written = as_seen_by(ALICE, conversation(rng), rng)
+    # Alice counts only messages that she has, so those cannot be the lost ones.
+    counted = {m.clock.high for m in written if m.outgoing}
+    messages = [
+        m for m in written if m.outgoing or m.clock.high in counted or rng.random() < 0.6
+    ]
+    now = rng.uniform(20, 95)
+    found = look(messages, now=now)
+
+    if found.next_release_at is None:
+        assert len(found.shown) == len(messages)
+        return
+    assert found.next_release_at > now
+    assert look(messages, now=found.next_release_at - 1e-6).shown == found.shown
+    assert len(order(messages, now=found.next_release_at)) > len(found.shown)
+
+
+def test_a_long_conversation_is_ordered_in_one_pass() -> None:
+    """Ordering looked at every waiting message again for each one shown: 5 000 of
+    them took 5 s. Now it is about 15 ms, so this fails only if that comes back."""
+    messages = [
+        msg(str(n), outgoing=False, low=0, high=n, prev=str(n - 1) if n > 1 else None)
+        for n in range(1, 5_001)
+    ]
+    started = time.perf_counter()
+    assert len(order(messages)) == 5_000
+    assert time.perf_counter() - started < 1
 
 
 # ---------------------------------------------------------------------------
