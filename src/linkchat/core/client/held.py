@@ -28,16 +28,18 @@ log = logging.getLogger(__name__)
 class HeldMessages:
     def __init__(
         self,
-        look: Callable[[UserId], Timeline],
+        look: Callable[[UserId, float], Timeline],
         now: Callable[[], float],
         announce: Callable[[UserId, EnvelopeId], None],
     ) -> None:
-        """`look` gives a conversation as it is now, and `announce` is told the last
-        message that became visible in it."""
+        """`look` gives a conversation as it is at a time, and `announce` is told the
+        last message that became visible in it."""
         self._look = look
         self._now = now
         self._announce = announce
         self._changed: dict[UserId, asyncio.Event] = {}
+        self._changed_at: dict[UserId, float] = {}
+        """When something last arrived: what was visible then needs no announcing."""
         self._watches: dict[UserId, asyncio.Task[None]] = {}
 
     @property
@@ -50,6 +52,7 @@ class HeldMessages:
         Returns at once. Until nothing is held, one task per conversation waits.
         """
         self._changed.setdefault(peer, asyncio.Event()).set()
+        self._changed_at[peer] = self._now()
         if peer not in self._watches:
             self._watches[peer] = asyncio.create_task(self._watch(peer))
 
@@ -73,13 +76,15 @@ class HeldMessages:
         while True:
             await asyncio.sleep(SETTLE_S)
             changed.clear()
-            before = self._look(peer)
+            # As it was at the last arrival and not as it is now: a release that fell
+            # after it is one that nobody has announced.
+            before = self._look(peer, self._changed_at[peer])
             while before.next_release_at is not None and not changed.is_set():
                 wait_s = max(before.next_release_at - self._now(), 0)
                 with contextlib.suppress(TimeoutError):
                     await asyncio.wait_for(changed.wait(), wait_s)
                     break
-                after = self._look(peer)
+                after = self._look(peer, self._now())
                 # A timer can end a little early. Then nothing is new: wait the rest.
                 if len(after.shown) > len(before.shown):
                     self._announce(peer, after.shown[-1].message.envelope_id)

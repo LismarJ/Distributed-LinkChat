@@ -22,7 +22,7 @@ from linkchat.core.ports import CredentialRejected, Record
 from linkchat.core.replication import SendResult, send_to_three
 from linkchat.core.ring import primaries
 from linkchat.core.roster import DEFAULT_RELAY_NAMES
-from linkchat.core.types import RelayName
+from linkchat.core.types import EnvelopeId, UserId
 
 from .fakes.transport import FakeCluster
 
@@ -346,6 +346,25 @@ async def test_stop_cancels_every_task(tmp_path) -> None:
     assert not alice._held.watching
 
 
+async def test_a_message_that_lands_while_stopping_leaves_nothing_running(
+    tmp_path, monkeypatch
+) -> None:
+    relays = Relays()
+    alice, _bob = await two_friends(tmp_path, relays)
+
+    async def receive_until_cancelled(peer: UserId) -> None:
+        try:
+            await asyncio.Event().wait()
+        finally:
+            alice._received(peer, EnvelopeId("ab" * 32))
+
+    monkeypatch.setattr(alice.receiver, "run", receive_until_cancelled)
+    await alice.start()
+    await asyncio.sleep(0)
+    await alice.stop()
+    assert not alice._held.watching
+
+
 async def test_exchange_with_two_relays_down(tmp_path) -> None:
     """With the real three-copy send: two relays down, still delivered and `sent`."""
     relays = Relays()
@@ -355,7 +374,8 @@ async def test_exchange_with_two_relays_down(tmp_path) -> None:
     alice.add_contact(bob.me)
     bob.add_contact(alice.me)
     await bob.publish()
-    relays.cluster.kill(RelayName("relay-0"), RelayName("relay-3"))
+    holders = primaries(mailbox_for(alice.me, bob.me), DEFAULT_RELAY_NAMES)
+    relays.cluster.kill(*holders[:2])
 
     await alice.send(bob.me, "hola")
     await alice.outbox.run_once()

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 
-from linkchat.core.client.held import HeldMessages
+from linkchat.core.client.held import SETTLE_S, HeldMessages
 from linkchat.core.client.ordering import Timeline, timeline
 from linkchat.core.types import EnvelopeId, UserId
 
@@ -20,6 +20,8 @@ class Conversation:
         self.messages = [self.lost_its_past("b2", 2, received_at=0.0)]
         self.announced: list[tuple[EnvelopeId, bool]] = []
         self.asked = 0
+        self.clock_at: float | None = None
+        """Where a test has stopped the clock."""
         self._behind_s = behind_s
         self._started = asyncio.get_running_loop().time()
         self.held = HeldMessages(self.look, self.now, self.announce)
@@ -30,12 +32,14 @@ class Conversation:
 
     def now(self) -> float:
         """Real seconds since the start, but late for the first half second."""
+        if self.clock_at is not None:
+            return self.clock_at
         elapsed = asyncio.get_running_loop().time() - self._started
         return elapsed - self._behind_s if elapsed < 0.5 else elapsed
 
-    def look(self, peer: UserId) -> Timeline:
+    def look(self, peer: UserId, now: float) -> Timeline:
         self.asked += 1
-        return self.at(self.now())
+        return self.at(now)
 
     def at(self, now: float) -> Timeline:
         return timeline(self.messages, me=ME, peer=BOB, now=now, hold_timeout_s=HOLD_S)
@@ -75,6 +79,34 @@ async def test_a_message_that_moves_the_release_forward_is_noticed() -> None:
     chat.held.watch(BOB)
     await asyncio.sleep(HOLD_S)
     assert chat.announced == [("b6", True)]
+
+
+async def test_a_release_just_after_another_arrival_is_announced() -> None:
+    """#3 arrives, the browser asks and sees nothing, and only then is #2 due.
+
+    Looking at the conversation a moment later finds nothing held any more.
+    """
+    chat = Conversation()
+    chat.clock_at = 0.0
+    chat.held.watch(BOB)
+    await asyncio.sleep(2 * SETTLE_S)  # it is waiting for #2 by now
+
+    chat.clock_at = HOLD_S - 0.01
+    chat.messages.append(chat.lost_its_past("b3", 3, received_at=chat.clock_at))
+    assert chat.at(chat.clock_at).shown == []
+    chat.held.watch(BOB)
+    chat.clock_at = HOLD_S + 0.01
+    await asyncio.sleep(4 * SETTLE_S)
+    assert chat.announced == [("b3", True)]
+
+
+async def test_a_hold_shorter_than_the_first_look_is_announced() -> None:
+    chat = Conversation()
+    chat.clock_at = HOLD_S - 0.01
+    chat.held.watch(BOB)
+    chat.clock_at = HOLD_S + 0.01
+    await asyncio.sleep(4 * SETTLE_S)
+    assert chat.announced == [("b2", True)]
 
 
 async def test_a_backlog_is_ordered_once_and_not_once_per_message() -> None:
