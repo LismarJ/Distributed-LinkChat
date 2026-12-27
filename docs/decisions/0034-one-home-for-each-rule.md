@@ -1,6 +1,6 @@
 # ADR-0034: One home for each rule of the relay and the client
 
-**Status:** proposed 2026-12-26. Items 1 to 5 are built. Items 6 to 8 wait for the other developer · **Date:** 2026-12-26 · **Deciders:** both developers
+**Status:** proposed 2026-12-26. All eight items are built, in one pull request. The other developer accepts them by approving it · **Date:** 2026-12-26 · **Deciders:** both developers
 **Applies to:** phase 2 · **Refines:** [ADR-0013](0013-ray-free-core-for-phase-2.md) (the core and its ports), [ADR-0032](0032-freeze-the-phase-2-interfaces-as-code.md) (the freeze)
 **Changes no guarantee, and nothing on the wire.**
 **Tickets:** [`.scratch/deep-modules/`](../../.scratch/deep-modules/spec.md)
@@ -75,5 +75,5 @@ Measured on one Windows laptop, without a network.
 
 | # | Assumption or question | Owner | By |
 |---|---|---|---|
-| 1 | Items 7 and 8 change frozen text. Freeze §10 asks for agreement and a pull request of their own | Both | Before S7 |
-| 2 | Item 6 is in files of the client and infrastructure track | Dev B | Before S7 |
+| 1 | Items 7 and 8 change frozen text. Freeze §10 asks for a pull request with only that change. The team put the whole refactor in one, so the review has to agree to these two explicitly | Both | The review |
+| 2 | Item 6 is in files of the client and infrastructure track | Dev B | The review |

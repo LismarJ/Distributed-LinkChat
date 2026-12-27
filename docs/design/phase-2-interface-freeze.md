@@ -80,10 +80,11 @@ step before starting the next.
 |---|---|
 | `core/ports.py`, `types.py`, `constants.py`, `roster.py`, `digests.py`, `native/contracts.py` | Frozen. Section 10 to change them |
 | `core/ring.py`, `replication.py`, `repair.py`, `loops.py` | Dev A |
-| `core/client/receiver.py`, `client.py`, `overlay.py` | Dev A |
+| `core/ask.py`, `core/client/receiver.py`, `client.py`, `overlay.py`, `ordering.py`, `held.py` | Dev A |
 | `core/mailbox.py` | S1 Dev A → **S4 Dev B** (hash and size) → S5 Dev A |
 | `core/crypto/bundle.py` | S1 Dev A → **S4 Dev B** (signature check) |
 | `native/relay.py`, `reachability.py`, `logs.py` | Dev A |
+| `native/settings.py` | Both: whoever adds a setting |
 | `native/__main__.py` | S3 Dev A → S2b Dev B (passes the TLS contexts) |
 | `native/wire.py`, `transport.py`, `server.py`, `peers.py`, `directory.py`, `faults.py`, `tls.py` | Dev B |
 | `client_app/__main__.py` | S1 Dev A (the stub) → S4 Dev B |

@@ -131,7 +131,7 @@ There are three communication paths:
 2. **Client process to relays**, over our TCP protocol. A client talks to all seven relays directly, and always starts the conversation: it *pulls* its mail. No relay forwards for another.
 3. **Relay to relay**, over the same protocol, with a separate set of operations. Every relay probes every other one each second and exchanges missing data with them.
 
-Clients never talk to each other. No relay is special: there is no head, leader, coordinator or registry. Each runs with the same configuration, so nodes can start in any order and any of them can be killed.
+Clients never talk to each other. No relay is special: there is no head, leader, coordinator or registry. Each runs with the same configuration, so nodes can start in any order and any of them can be killed. A process reads its settings once, when it starts, and a wrong one stops it with a line that names the variable. A process that does not start is easier to notice than one that runs with a value nobody meant.
 
 **What Docker does here.** It isolates the nodes and carries packets between them. It does not restart our processes, choose or discover relays, or resolve their names. Relays have fixed addresses that our own configuration lists (section 3.6). Docker Compose is not used.
 
