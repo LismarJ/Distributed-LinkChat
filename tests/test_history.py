@@ -3,17 +3,22 @@
 from __future__ import annotations
 
 import multiprocessing
-import os
 import random
-import signal
 import sqlite3
 import time
+from collections.abc import Sequence
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from linkchat.core.client.history import History, MessageState, UnknownConversation
+from linkchat.core.client.history import (
+    History,
+    MessageState,
+    SessionRow,
+    UnknownConversation,
+)
 from linkchat.core.client.mailbox_ids import mailbox_for
 from linkchat.core.envelope import ENVELOPE_SIZE, pad_payload
 from linkchat.core.payload import Clock2, Payload, encode
@@ -26,8 +31,31 @@ INBOX = MailboxId("mb-in")
 
 
 def seal(payload: Payload) -> bytes:
-    """Stand-in for encryption until C6."""
+    """In place of encryption, which is `test_channel.py`'s."""
     return pad_payload(encode(payload)).ljust(ENVELOPE_SIZE, b"\x00")
+
+
+def queue(
+    history: History,
+    text: str,
+    *,
+    sent_at: float = 1.0,
+    expires_at: float = 99.0,
+    sessions: Sequence[SessionRow] = (),
+) -> EnvelopeId:
+    """Queue a message to PEER, as `SecureChannel.send` does."""
+    payload = history.next_payload(PEER, text, sent_at=sent_at)
+    return history.queue_sealed(
+        PEER,
+        payload,
+        envelope=seal(payload),
+        expires_at=expires_at,
+        sessions=sessions,
+    )
+
+
+def ratchet(step: object) -> SessionRow:
+    return SessionRow("session", ME, str(step), b"", None)
 
 
 @pytest.fixture
@@ -47,7 +75,7 @@ def incoming(n: int) -> tuple[EnvelopeId, Payload]:
 
 
 def test_queue_writes_message_and_outbox_together(history: History) -> None:
-    eid = history.queue_outgoing(PEER, "hola", sent_at=1.0, expires_at=99.0, seal=seal)
+    eid = queue(history, "hola")
 
     [msg] = history.messages(PEER)
     assert msg.envelope_id == eid and msg.state is MessageState.PENDING
@@ -55,29 +83,29 @@ def test_queue_writes_message_and_outbox_together(history: History) -> None:
 
 
 def test_clock_and_prev_advance_per_message(history: History) -> None:
-    first = history.queue_outgoing(PEER, "1", sent_at=1.0, expires_at=99.0, seal=seal)
-    history.queue_outgoing(PEER, "2", sent_at=2.0, expires_at=99.0, seal=seal)
+    first = queue(history, "1")
+    queue(history, "2", sent_at=2.0)
 
     a, b = history.messages(PEER)
     assert (a.clock, b.clock) == (Clock2(1, 0), Clock2(2, 0))  # ME is the "low" slot
     assert (a.prev, b.prev) == (None, first)
 
 
-def test_a_failing_seal_leaves_nothing_behind(history: History) -> None:
-    def broken(_: Payload) -> bytes:
-        raise RuntimeError("encryption failed")
+def test_a_transaction_that_fails_leaves_nothing_behind(history: History) -> None:
+    queue(history, "before", sessions=[ratchet(1)])
+    broken = replace(ratchet(2), ratchet=None)  # type: ignore[arg-type]
+    with pytest.raises(sqlite3.IntegrityError):
+        queue(history, "x", sessions=[broken])
 
-    with pytest.raises(RuntimeError):
-        history.queue_outgoing(PEER, "x", sent_at=1.0, expires_at=99.0, seal=broken)
-
-    assert history.messages(PEER) == []
-    assert history.due_outbox(now=1e9) == []
-    history.queue_outgoing(PEER, "y", sent_at=1.0, expires_at=99.0, seal=seal)
-    assert history.messages(PEER)[0].clock == Clock2(1, 0)  # the counter did not move
+    assert [m.text for m in history.messages(PEER)] == ["before"]
+    assert len(history.due_outbox(now=1e9)) == 1
+    assert history.load_sessions(PEER) == [ratchet(1)]
+    queue(history, "y")
+    assert history.messages(PEER)[-1].clock == Clock2(2, 0)  # the counter did not move
 
 
 def test_confirm_clears_outbox_and_is_idempotent(history: History) -> None:
-    eid = history.queue_outgoing(PEER, "hola", sent_at=1.0, expires_at=99.0, seal=seal)
+    eid = queue(history, "hola")
 
     history.confirm_sent(eid)
     history.confirm_sent(eid)
@@ -87,7 +115,7 @@ def test_confirm_clears_outbox_and_is_idempotent(history: History) -> None:
 
 
 def test_retry_resends_the_same_bytes(history: History) -> None:
-    eid = history.queue_outgoing(PEER, "hola", sent_at=1.0, expires_at=99.0, seal=seal)
+    eid = queue(history, "hola")
     [before] = history.due_outbox(now=1.0)
 
     history.mark_attempt(eid, next_attempt_at=5.0)
@@ -99,7 +127,7 @@ def test_retry_resends_the_same_bytes(history: History) -> None:
 
 def test_unknown_peer_is_refused(history: History) -> None:
     with pytest.raises(UnknownConversation):
-        history.queue_outgoing(UserId("zzzz"), "?", sent_at=1, expires_at=9, seal=seal)
+        history.next_payload(UserId("zzzz"), "?", sent_at=1)
 
 
 # -- receiving --------------------------------------------------------------
@@ -109,18 +137,23 @@ def test_duplicate_incoming_is_stored_once(history: History) -> None:
     eid, payload = incoming(1)
 
     assert not history.is_seen(eid)
-    assert history.commit_incoming(PEER, eid, payload, received_at=1.0)
+    assert history.commit_opened(
+        PEER, eid, payload, received_at=1.0, sessions=[ratchet(1)]
+    )
     assert history.is_seen(eid)
-    assert not history.commit_incoming(PEER, eid, payload, received_at=2.0)
+    assert not history.commit_opened(
+        PEER, eid, payload, received_at=2.0, sessions=[ratchet(2)]
+    )
 
     assert len(history.messages(PEER)) == 1
+    assert history.load_sessions(PEER) == [ratchet(1)]
 
 
 def test_incoming_advances_the_peer_slot_of_the_next_send(history: History) -> None:
     eid, payload = incoming(3)
-    history.commit_incoming(PEER, eid, payload, received_at=1.0)
+    history.commit_opened(PEER, eid, payload, received_at=1.0, sessions=[])
 
-    history.queue_outgoing(PEER, "reply", sent_at=2.0, expires_at=99.0, seal=seal)
+    queue(history, "reply", sent_at=2.0)
 
     assert history.messages(PEER)[-1].clock == Clock2(low=1, high=3)
 
@@ -129,7 +162,7 @@ def test_reopening_keeps_everything(tmp_path: Path) -> None:
     path = tmp_path / "client.db"
     h = History(path, ME)
     h.open_conversation(PEER, send_mailbox=MAILBOX, recv_mailbox=INBOX)
-    h.queue_outgoing(PEER, "hola", sent_at=1.0, expires_at=99.0, seal=seal)
+    queue(h, "hola")
     h.close()
 
     reopened = History(path, ME)
@@ -141,25 +174,28 @@ def test_reopening_keeps_everything(tmp_path: Path) -> None:
 
 
 def _worker(path: str, seed: int, done, ready) -> None:
-    """Writes forever. done[0] / done[1] count sends / receipts whose commit returned."""
+    """Writes forever. done[0] / done[1] count sends / receipts whose commit returned.
+
+    The ratchet it stores is the number of messages, so the two can be compared.
+    """
     rng = random.Random(seed)
     h = History(path, ME)
     h.open_conversation(PEER, send_mailbox=MAILBOX, recv_mailbox=INBOX)
     ready.set()
-    n = 0
     while True:
         roll = rng.random()
+        now, step = time.time(), [ratchet(done[0] + done[1] + 1)]
         if roll < 0.5:
-            h.queue_outgoing(PEER, "m", sent_at=time.time(), expires_at=1e12, seal=seal)
+            queue(h, "m", sent_at=now, expires_at=1e12, sessions=step)
             done[0] += 1
         elif roll < 0.7:
             for item in h.due_outbox(now=1e12)[:1]:
                 h.confirm_sent(item.envelope_id)
         else:
-            n += 1
-            eid, payload = incoming(n)
-            h.commit_incoming(PEER, eid, payload, received_at=time.time())
-            h.commit_incoming(PEER, eid, payload, received_at=time.time())  # replay
+            eid, payload = incoming(done[1] + 1)
+            h.commit_opened(PEER, eid, payload, received_at=now, sessions=step)
+            replayed = [ratchet("replayed")]
+            h.commit_opened(PEER, eid, payload, received_at=now, sessions=replayed)
             done[1] += 1
 
 
@@ -188,35 +224,31 @@ def _check_invariants(path: Path) -> None:
     assert q("SELECT COUNT(*) FROM seen") == q(
         "SELECT COUNT(*) FROM messages WHERE direction = 'in'"
     ), "seen-set out of step"
+    written = q("SELECT COUNT(*) FROM messages")
+    assert written == 0 or q("SELECT ratchet FROM sessions") == str(written), (
+        "the ratchet and the messages were not stored together"
+    )
     db.close()
 
 
-@pytest.mark.skipif(
-    "fork" not in multiprocessing.get_all_start_methods(),
-    reason=(
-        "needs os.fork and SIGKILL to kill a writer mid-transaction; Windows has "
-        "neither. The delivered system runs in Linux containers, and CI runs these."
-    ),
-)
-@pytest.mark.parametrize("seed", range(20))
+START = "fork" if "fork" in multiprocessing.get_all_start_methods() else "spawn"
+"""Windows cannot fork. Starting a new Python there takes a second, so fewer seeds."""
+
+
+@pytest.mark.parametrize("seed", range(20 if START == "fork" else 4))
 def test_killed_at_any_point_reopens_consistent(tmp_path: Path, seed: int) -> None:
     path = tmp_path / "client.db"
     # `Any`: typeshed types this as BaseContext, which declares neither Process
-    # nor Array, and the alternative is an ignore that is unused on Linux.
-    ctx: Any = multiprocessing.get_context("fork")
+    # nor Array.
+    ctx: Any = multiprocessing.get_context(START)
     done = ctx.Array("i", 2, lock=False)  # only the child writes
     ready = ctx.Event()
     child = ctx.Process(target=_worker, args=(str(path), seed, done, ready))
     child.start()
-    assert ready.wait(timeout=10), "worker never started"
+    assert ready.wait(timeout=30), "worker never started"
 
     time.sleep(random.Random(seed).uniform(0.05, 0.3))
-    assert child.pid is not None
-    # SIGKILL so the child gets no chance to finish a transaction or run an
-    # atexit hook: the point is to crash it exactly as a `docker kill` would.
-    # Looked up dynamically because it does not exist on Windows, where this
-    # test is skipped anyway.
-    os.kill(child.pid, getattr(signal, "SIGKILL", signal.SIGTERM))
+    child.kill()  # no chance to finish a transaction, as with `docker kill`
     child.join()
 
     _check_invariants(path)
@@ -242,7 +274,7 @@ def test_a_version_1_file_migrates_to_two_mailboxes(tmp_path: Path) -> None:
     db.close()
 
     h = History(path, ME)
-    h.queue_outgoing(PEER, "hola", sent_at=1.0, expires_at=99.0, seal=seal)
+    queue(h, "hola")
 
     assert h.peers() == [PEER]
     [item] = h.due_outbox(now=1.0)

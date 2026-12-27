@@ -15,18 +15,16 @@ import sys
 from collections.abc import Mapping, Sequence
 from contextlib import suppress
 
-from linkchat.core.repair import SYNC_DEADLINE_S
 from linkchat.core.roster import Roster
 from linkchat.core.types import RelayName
 
 from .inspection import inspect
-from .logs import JsonLines
+from .logs import log_to_stdout
 from .peers import connect_peers
-from .reachability import HITS_TO_REACHABLE, MISSES_TO_UNREACHABLE, PROBE_INTERVAL_S
 from .relay import RelayNode
 from .server import start_server
+from .settings import BadSetting, RelaySettings, for_inspect, for_relay
 
-DEFAULT_PORT = 7400
 USAGE = "usage: python -m linkchat.native relay | inspect [--json] [NAME ...]"
 
 log = logging.getLogger(__name__)
@@ -42,58 +40,42 @@ def main(
         print(USAGE, file=sys.stderr)
         return 2
     try:
-        node, roster, port = _configure(env)
-    except ValueError as error:
+        settings = for_relay(env)
+    except BadSetting as error:
         print(f"linkchat relay: {error}", file=sys.stderr)
         return 2
-    return asyncio.run(_serve(node, roster, port))
+    node = _relay(settings)
+    log_to_stdout(node.name, settings.log_level, node.epoch)
+    return asyncio.run(_serve(node, settings.roster, settings.port))
 
 
 def _inspect(arguments: Sequence[str], env: Mapping[str, str]) -> int:
     as_json = "--json" in arguments
     names = [RelayName(argument) for argument in arguments if argument != "--json"]
     try:
-        roster = Roster.from_env(env)
+        settings = for_inspect(env)
         for name in names:
-            if name not in roster.names:
-                raise ValueError(f"{name!r} is not in the roster")
-        return asyncio.run(inspect(roster, names or roster.names, as_json=as_json))
-    except ValueError as error:
+            if name not in settings.roster.names:
+                raise BadSetting(f"{name!r} is not in the roster")
+    except BadSetting as error:
         print(f"linkchat inspect: {error}", file=sys.stderr)
         return 2
-
-
-def _configure(env: Mapping[str, str]) -> tuple[RelayNode, Roster, int]:
-    """The relay `env` describes. Raises `ValueError` for what is wrong with it."""
-    name = RelayName(env.get("LINKCHAT_NODE_NAME", ""))
-    if not name:
-        raise ValueError("LINKCHAT_NODE_NAME is required")
-    roster = Roster.from_env(env)
-    port = int(env.get("LINKCHAT_RELAY_PORT", DEFAULT_PORT))
-    if not 0 < port < 65536:
-        raise ValueError(f"LINKCHAT_RELAY_PORT {port} is not a port")
-
-    def timing(parameter: str, default: float) -> float:
-        value = float(env.get(f"LINKCHAT_{parameter}", default))
-        if not 0 < value < float("inf"):
-            raise ValueError(f"LINKCHAT_{parameter} must be a positive number")
-        return value
-
-    node = RelayNode(
-        name,
-        roster,
-        connect_peers(name, roster),
-        probe_interval_s=timing("PROBE_INTERVAL_S", PROBE_INTERVAL_S),
-        sync_deadline_s=timing("SYNC_DEADLINE_S", SYNC_DEADLINE_S),
-        misses_to_unreachable=int(timing("MISSES_TO_UNREACHABLE", MISSES_TO_UNREACHABLE)),
-        hits_to_reachable=int(timing("HITS_TO_REACHABLE", HITS_TO_REACHABLE)),
+    names = names or list(settings.roster.names)
+    return asyncio.run(
+        inspect(settings.roster, names, as_json=as_json, faults=settings.faults)
     )
-    handler = logging.StreamHandler(sys.stdout)
-    handler.setFormatter(JsonLines(name, node.epoch))
-    logging.basicConfig(
-        level=env.get("LINKCHAT_LOG_LEVEL", "INFO"), handlers=[handler], force=True
+
+
+def _relay(settings: RelaySettings) -> RelayNode:
+    return RelayNode(
+        settings.name,
+        settings.roster,
+        connect_peers(settings.name, settings.roster, faults=settings.faults),
+        probe_interval_s=settings.probe_interval_s,
+        sync_deadline_s=settings.sync_deadline_s,
+        misses_to_unreachable=settings.misses_to_unreachable,
+        hits_to_reachable=settings.hits_to_reachable,
     )
-    return node, roster, port
 
 
 async def _serve(node: RelayNode, roster: Roster, port: int) -> int:

@@ -329,9 +329,10 @@ class PushBatch:
 class RelayGateway(Protocol):
     """What a client needs from **one** relay.
 
-    Every method may raise any of the errors above. A caller must give each
-    call its own timeout rather than waiting for the runtime to decide a relay
-    is dead, because that verdict can take tens of seconds.
+    Every method may raise any of the errors above. **Every call ends by itself**, with
+    an answer or with an error, within the limit of its operation (`contracts.OPS`). A
+    caller sets no limit of its own: one that ran out first would leave nobody to notice
+    that the relay is silent.
     """
 
     async def store(self, record: Record) -> StoreOutcome:
@@ -352,10 +353,11 @@ class RelayGateway(Protocol):
     async def fetch(
         self,
         mailbox_id: MailboxId,
-        credential: Credential,
         skip: Sequence[EnvelopeId] = (),
     ) -> Sequence[Record]:
         """The oldest records this relay holds for `mailbox_id`: at most `CHUNK_RECORDS`.
+
+        Whoever knows the mailbox id can read it (ADR-0018): it holds only ciphertext.
 
         Oldest means soonest to expire, and then the smaller id. `skip` names the
         envelopes the caller could not open and does not want yet, at most
@@ -458,7 +460,8 @@ class RelayDirectory(Protocol):
 class RelayPeers(Protocol):
     """What a relay needs from the **other** relays, to repair itself and them.
 
-    Every method makes one call to one peer and raises the errors above. None of
+    Every method makes one call to one peer, raises the errors above, and ends by itself
+    like those of `RelayGateway`. None of
     them retries, splits a batch or picks another peer: the caller decides that.
     A batch over its limit raises `ValueError` before anything is sent.
     """

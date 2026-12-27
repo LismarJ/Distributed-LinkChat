@@ -12,11 +12,11 @@ import logging
 import random
 from collections.abc import Awaitable, Callable
 
-from linkchat.core.client.history import History, OutboxItem, Seal
+from linkchat.core.client.history import History, OutboxItem
 from linkchat.core.client.receiver import LOGGED_ID_CHARS
 from linkchat.core.ports import Clock, Record
 from linkchat.core.replication import SendResult
-from linkchat.core.types import EnvelopeId, UserId
+from linkchat.core.types import EnvelopeId
 
 log = logging.getLogger(__name__)
 
@@ -47,17 +47,8 @@ class Outbox:
         self._on_change = on_change or (lambda eid: None)
         """Told when a message becomes `sent` or `not_delivered`."""
 
-    def submit(self, peer: UserId, text: str, *, ttl_s: float, seal: Seal) -> EnvelopeId:
-        """Queue durably, then nudge the loop. The message starts `pending`."""
-        now = self._clock.now()
-        eid = self._history.queue_outgoing(
-            peer, text, sent_at=now, expires_at=now + ttl_s, seal=seal
-        )
-        self._wake.set()
-        return eid
-
     def notify(self) -> None:
-        """A message was queued elsewhere: try it now rather than at the next due time."""
+        """A message was queued: try it now rather than at the next due time."""
         self._wake.set()
 
     async def run_once(self) -> None:

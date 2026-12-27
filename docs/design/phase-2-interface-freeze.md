@@ -32,6 +32,9 @@ rules that a signature cannot show.
 The files above contain definitions only. Of the graded mechanisms, `target_set` and the
 read path came with S1. The anti-entropy plan is S5's.
 
+Which module is the home of each rule is in
+[ADR-0034](../decisions/0034-one-home-for-each-rule.md).
+
 ## 2. Assumptions and open questions
 
 Nothing below is guessed. Each row is an assumption that can fail, or a decision
@@ -77,15 +80,17 @@ step before starting the next.
 |---|---|
 | `core/ports.py`, `types.py`, `constants.py`, `roster.py`, `digests.py`, `native/contracts.py` | Frozen. Section 10 to change them |
 | `core/ring.py`, `replication.py`, `repair.py`, `loops.py` | Dev A |
-| `core/client/receiver.py`, `client.py`, `overlay.py` | Dev A |
+| `core/ask.py`, `core/client/receiver.py`, `client.py`, `overlay.py`, `ordering.py`, `held.py` | Dev A |
 | `core/mailbox.py` | S1 Dev A → **S4 Dev B** (hash and size) → S5 Dev A |
 | `core/crypto/bundle.py` | S1 Dev A → **S4 Dev B** (signature check) |
 | `native/relay.py`, `reachability.py`, `logs.py` | Dev A |
+| `native/settings.py` | Both: whoever adds a setting |
 | `native/__main__.py` | S3 Dev A → S2b Dev B (passes the TLS contexts) |
 | `native/wire.py`, `transport.py`, `server.py`, `peers.py`, `directory.py`, `faults.py`, `tls.py` | Dev B |
 | `client_app/__main__.py` | S1 Dev A (the stub) → S4 Dev B |
 | `Dockerfile`, `docker/`, `scripts/native/` | Dev B |
-| `tests/fakes/transport.py` | S1 and S3 Dev A (the relay names; `pull` goes) → **S5f Dev B** → S5 Dev A (`handoff` goes) |
+| `tests/fakes/links.py` | **S5f Dev B** |
+| `tests/fakes/transport.py` | S1 and S3 Dev A (the relay names; `pull` goes) → **S5f Dev B** → Dev A (it runs real relays; S5: `handoff` goes) |
 
 **Phase 1 leftovers.** Some members of the ports stay only because phase 1 code calls
 them. None has a wire operation, so `peers.py` and `directory.py` raise
@@ -93,7 +98,7 @@ them. None has a wire operation, so `peers.py` and `directory.py` raise
 the freeze test, the fake and the file that raises. This is agreed here and needs no
 new agreement.
 
-| Leftover | Goes in | State, 25 Dec |
+| Leftover | Goes in | State, 26 Dec |
 |---|---|---|
 | `wait_for_mail`, `ids_digest`, `IdsDigest`; tombstones: `Tombstone`, `TOMBSTONED`, `RelayStatus.tombstones`, `TOMBSTONE_TTL_S`, the tombstone arguments of `absorb`, `handoff` and `PullResult`, and the count in `GET /api/relays`, the browser panel and the contract | S1, with Ray | Removed |
 | `History.trim_seen`, which nobody calls and rule 8 forbids | S1 | Removed |
@@ -106,8 +111,9 @@ new agreement.
 - Dev A tests `RelayNode` in S3 by calling its methods. Then seven of them run on
   localhost: call `start_server(..., port=0)`, read `.port`, and pass a `resolve`
   function that returns those ports.
-- The fake already answers `probe` and `pull_page`, so S3 can test the startup pull.
-  `digest`, `push` and `fetch_ids` arrive in S5f.
+- The fake answered `probe` and `pull_page` before the relay existed, so S3 could test the
+  startup pull. `digest`, `push` and `fetch_ids` came in S5f. Since 26 December the relays
+  behind the fake network are real (section 8).
 
 ## 4. Rules a signature cannot show
 
@@ -199,7 +205,11 @@ cancels the call.
 
 ### 5.3 Operations
 
-Timeouts and error codes are in `contracts.OPS`. "Syncing" is what a relay
+**Every call ends by itself.** The time limit of each operation, and its error codes, are in
+`contracts.OPS`, and the transport applies them. No caller adds a limit of its own: if that one
+ended first, the call would be cancelled, and the client's directory would never learn that the
+relay is silent. `status` has 2 seconds, because the relay panel must show soon that a relay is
+gone. "Syncing" is what a relay
 that is still refilling does.
 
 | Op | Request body | Response body | Syncing |
@@ -218,7 +228,7 @@ that is still refilling does.
 
 Notes:
 - `fetch` carries no credential. Whoever knows a mailbox id can read it, as in phase 1
-  (ADR-0018); only `ack` is signed. The port keeps the argument.
+  (ADR-0018); only `ack` is signed. The port does not ask for one either.
 - `fetch` is one call with one answer. The client keeps no place in the mailbox: what it
   acknowledged is gone, and what it could not open is in `skip`.
 - `digest` compares mailboxes in any order until `MAX_LISTED_IDS` is used up. It
@@ -253,9 +263,13 @@ Dev A builds the process. Dev B starts it, stops it and reads what it prints.
 
 ### 6.1 Environment
 
+One module reads all of it, `native/settings.py`, with one function per program. The rest of the
+code gets values: `connect_peers` and `connect_directory` take the faults as an optional
+parameter, `faults`, and no longer look in the environment.
+
 | Variable | Read by | Default | Meaning |
 |---|---|---|---|
-| `LINKCHAT_RELAYS` | Every process | The seven default names | The roster, in the format of `core/roster.py`. Set but empty is an error |
+| `LINKCHAT_RELAYS` | Every process | The seven default names | The roster, in the format of `core/roster.py` |
 | `LINKCHAT_NODE_NAME` | Relay; a client only if it has a fault file | **Required** for a relay | Its roster name, which is also its container's name. In a client it only selects the rules of the fault file, and is never sent |
 | `LINKCHAT_RELAY_PORT` | Relay | `7400` | The port to listen on, on every interface |
 | `LINKCHAT_CERTS_DIR` | Every process | Unset: plain TCP | S2b. **Not read yet**: setting it changes nothing |
@@ -266,7 +280,7 @@ Dev A builds the process. Dev B starts it, stops it and reads what it prints.
 | `LINKCHAT_PORT` | Client | `8000` | The port of its page |
 | `LINKCHAT_<PARAMETER>` | The process that uses it | In the table below | **Only timings that one process uses alone** |
 
-<!-- AUTO-GENERATED by /ecc:update-docs from native/__main__.py and the modules in the last column -->
+<!-- AUTO-GENERATED by /ecc:update-docs from native/settings.py and the modules in the last column -->
 
 | Timing | Read by | Default | Meaning | Defined in |
 |---|---|---|---|---|
@@ -278,7 +292,16 @@ Dev A builds the process. Dev B starts it, stops it and reads what it prints.
 
 <!-- END AUTO-GENERATED -->
 
-A timing that is not a positive number stops the process with exit code 2.
+**A wrong value stops the process** with exit code 2 and one line, which begins with the name of the
+variable: `linkchat relay: LINKCHAT_RELAY_PORT: 'x' is not a port, from 1 to 65535`.
+
+- A variable that is **set but empty** is wrong, whichever it is. A script passes that when one of
+  its own variables is missing.
+- A timing is a positive number. `LINKCHAT_MISSES_TO_UNREACHABLE` and
+  `LINKCHAT_HITS_TO_REACHABLE` are whole numbers, 1 or more.
+- A process with a fault file needs a `LINKCHAT_NODE_NAME`.
+- One wrong value is found only later: a `LINKCHAT_HOST` that is not an address of this machine.
+  The web server cannot listen, and the client ends with code 3, as when its port is taken.
 
 Nothing in `core/constants.py` or `native/contracts.py` can be set from the
 environment. Two processes with different limits would refuse each other's messages.
@@ -381,6 +404,15 @@ MailboxStore.mailboxes() -> list[MailboxId]
 MailboxStore.ids(mailbox_id) -> list[EnvelopeId]            # unexpired only
 MailboxStore.fetch(mailbox_id, skip=()) -> list[Record]     # as RelayGateway.fetch
 MailboxStore.absorb(records) -> list[StoreOutcome]          # one per record, in order
+MailboxStore.records(mailbox_id, envelope_ids) -> list[Record]   # those that are here
+
+MailboxStore.put_bundle(user_id, bundle) -> None            # as RelayGateway.publish_prekeys
+MailboxStore.bundle(user_id) -> bytes | None
+MailboxStore.absorb_bundles(bundles) -> None                # keeps the ones it has
+
+MailboxStore.share_for(relay, *, after=("", ""), limit=None) -> list[Record]
+MailboxStore.page_for(relay, cursor) -> PullPage            # as RelayPeers.pull_page
+MailboxStore.compare(query: DigestQuery) -> DigestAnswer    # as RelayPeers.digest
 ```
 
 - They take the **names**, not a `Roster` as blueprint S1 says: a client has only
@@ -389,14 +421,20 @@ MailboxStore.absorb(records) -> list[StoreOutcome]          # one per record, in
   client passes only relays.
 - `target_set` returns fewer than three names when fewer are reachable.
 - `store`, `ack`, `forget_record` and `counts` keep their phase 1 signatures.
-  `share_for` returns only records, and `expire` only their number.
+  `expire` returns only a number.
+- `share_for` gives its records in order of (mailbox, envelope id). `after` is the last pair
+  already sent.
+- `preference_list` remembers its answers, so calling it for every record is cheap.
 - `store` and `absorb` never raise for one bad record: its outcome is `INVALID`.
 - `store` applies the sender's limit and `absorb` does not (rule 3).
 
-## 8. The fake's partitions, landing in S5f
+## 8. The tests' cluster and its partitions
 
-Dev B writes it; Dev A's fuzz (S5) calls it. Relays go by name, and each client by any
-name the test gives it.
+In `tests/fakes/`. The partitions are Dev B's, and Dev A's fuzz (S5) calls them. Relays go by name,
+and each client by any name the test gives it.
+
+**The relays are real.** `FakeCluster` runs seven `RelayNode`s, and only the network between them is
+fake. So do not write a rule of the relay again here: test it where it is.
 
 ```python
 cluster.partition(*groups: Iterable[str]) -> None
@@ -409,6 +447,12 @@ cluster.heal() -> None
 cluster.directory(client: str = "client") -> RelayDirectory
 cluster.peers(name: RelayName) -> RelayPeers
 cluster.reachable_from(name: str) -> frozenset[RelayName]
+
+cluster.nodes: dict[RelayName, RelayNode]
+cluster.give_store(name, store: MailboxStore) -> None   # with other limits or another clock
+async cluster.sync(name) -> None                        # what a relay does when it starts
+cluster.set_ready(name) -> None                         # serve without refilling
+async cluster.probe_until_settled() -> None             # every view becomes the truth
 ```
 
 - Each call replaces the previous shape, except `cut`, which adds to it. `heal` removes
@@ -422,9 +466,11 @@ cluster.reachable_from(name: str) -> frozenset[RelayName]
   same connection, so calls the other way still work.
 - `reachable_from` is the truth, for checking invariants. It includes the relay itself
   and leaves out killed ones.
-- `restart(name)` gives an empty store and a new epoch (already done).
-- The fake's `store`, `ack` and `publish_prekeys` start accepting calls while syncing,
-  as section 5.3 says. Today they refuse.
+- `restart(name)` puts a new relay in its place: empty, `SYNCING`, with a new epoch.
+- The loops of the relays do not run by themselves. A test calls `sync` and
+  `probe_until_settled` when it wants them to happen.
+- `store`, `ack` and `publish_prekeys` accept calls while syncing, as section 5.3 says.
+- `digest`, `push` and `fetch_ids` work, with the limits of section 5.3.
 
 ## 9. Not frozen
 
@@ -435,6 +481,7 @@ Change these without asking:
 - The format of `LINKCHAT_FAULTS`, the scripts, subnets, published ports, the
   Dockerfile, and how certificates are stored: Dev B.
 - `RelayNode`'s constructor, the reachability class, the confirmation book: Dev A.
+- `ordering.timeline` and `HeldMessages`, which only `ChatClient` uses.
 - What a pull cursor contains: Dev A. Only the relay that made it reads it.
 
 ## 10. How to change something frozen

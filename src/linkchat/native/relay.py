@@ -8,21 +8,17 @@ Nothing here opens a socket: `server.py` calls this, and this calls `RelayPeers`
 from __future__ import annotations
 
 import asyncio
-import heapq
 import logging
 import secrets
-import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 
 from linkchat.core.clock import SystemClock
-from linkchat.core.constants import CHUNK_BUNDLES, CHUNK_RECORDS, MAX_BUNDLES
 from linkchat.core.crypto.acks import check_ack
-from linkchat.core.crypto.bundle import check_published_bundle
 from linkchat.core.loops import supervise
 from linkchat.core.mailbox import MailboxStore
 from linkchat.core.ports import (
     BadRequest,
-    BundleRejected,
+    Clock,
     DigestAnswer,
     DigestQuery,
     MailboxFull,
@@ -68,6 +64,7 @@ class RelayNode:
         roster: Roster,
         peers: RelayPeers,
         *,
+        clock: Clock | None = None,
         probe_interval_s: float = PROBE_INTERVAL_S,
         sync_deadline_s: float = SYNC_DEADLINE_S,
         misses_to_unreachable: int = MISSES_TO_UNREACHABLE,
@@ -79,9 +76,8 @@ class RelayNode:
         self._peers = peers
         self._probe_interval_s = probe_interval_s
         self._sync_deadline_s = sync_deadline_s
-        self._clock = SystemClock()
+        self._clock = clock or SystemClock()
         self._store = MailboxStore(name, roster.names, self._clock)
-        self._prekeys: dict[UserId, bytes] = {}
         self._state = RelayState.SYNCING
         self._loops_last_ok: dict[str, float] = {}
         self.view = Reachability(
@@ -119,19 +115,18 @@ class RelayNode:
 
     async def _sync(self) -> None:
         log.info("sync.start")
-        started = time.monotonic()
+        started = self._clock.monotonic()
         outcome = await resync(
             self.name,
             self._store,
             self._peers,
-            take_bundles=self._take_bundles,
             deadline_s=self._sync_deadline_s,
         )
         self._state = RelayState.READY
         fields = {
             "peers_answered": outcome.peers_answered,
             "records": outcome.records,
-            "seconds": round(time.monotonic() - started, 3),
+            "seconds": round(self._clock.monotonic() - started, 3),
         }
         log.info("sync.done", extra={"fields": fields})
 
@@ -149,17 +144,6 @@ class RelayNode:
     async def _sweep(self) -> None:
         if removed := self._store.expire():
             log.info("expire", extra={"fields": {"records": removed}})
-
-    def _take_bundles(self, bundles: Mapping[UserId, bytes]) -> None:
-        """Keep a peer's bundles that are genuine and that we do not have."""
-        for user_id, bundle in bundles.items():
-            if user_id in self._prekeys or len(self._prekeys) >= MAX_BUNDLES:
-                continue
-            try:
-                check_published_bundle(user_id, bundle)
-            except BundleRejected:
-                continue
-            self._prekeys[user_id] = bundle
 
     # -- clients --------------------------------------------------------------
 
@@ -192,13 +176,10 @@ class RelayNode:
         return removed
 
     async def publish_prekeys(self, user_id: UserId, bundle: bytes) -> None:
-        check_published_bundle(user_id, bundle)
-        if user_id not in self._prekeys and len(self._prekeys) >= MAX_BUNDLES:
-            raise MailboxFull(f"{self.name} keeps no more bundles")
-        self._prekeys[user_id] = bundle
+        self._store.put_bundle(user_id, bundle)
 
     async def get_prekeys(self, user_id: UserId) -> bytes | None:
-        bundle = self._prekeys.get(user_id)
+        bundle = self._store.bundle(user_id)
         if bundle is None and self._state is RelayState.SYNCING:
             raise RelaySyncing(f"{self.name} is still syncing")
         return bundle
@@ -223,48 +204,16 @@ class RelayNode:
     # -- other relays ---------------------------------------------------------
 
     async def pull_page(self, for_relay: RelayName, cursor: str | None) -> PullPage:
-        """The next records and bundles after `cursor`, in the order of their keys.
-
-        The cursor names the last key sent, not a position, so what is acknowledged
-        or expires between two pages hides nothing that comes after it.
-        """
-        parts = ["", "", ""] if cursor is None else cursor.split(".")
-        if len(parts) != 3:
-            raise BadRequest("not a cursor")
-        mailbox_id, envelope_id, user_id = parts
-        # shortcut: every page reads the whole store; index it by mailbox if a relay
-        # ever holds tens of thousands of records.
-        records = heapq.nsmallest(
-            CHUNK_RECORDS + 1,
-            (
-                record
-                for record in self._store.share_for(for_relay)
-                if (record.mailbox_id, record.envelope_id) > (mailbox_id, envelope_id)
-            ),
-            key=lambda record: (record.mailbox_id, record.envelope_id),
-        )
-        users = heapq.nsmallest(
-            CHUNK_BUNDLES + 1, (user for user in self._prekeys if user > user_id)
-        )
-        more = len(records) > CHUNK_RECORDS or len(users) > CHUNK_BUNDLES
-        records, users = records[:CHUNK_RECORDS], users[:CHUNK_BUNDLES]
-        if records:
-            mailbox_id, envelope_id = records[-1].mailbox_id, records[-1].envelope_id
-        if users:
-            user_id = users[-1]
-        return PullPage(
-            records=records,
-            bundles={user: self._prekeys[user] for user in users},
-            next_cursor=f"{mailbox_id}.{envelope_id}.{user_id}" if more else None,
-        )
+        return self._store.page_for(for_relay, cursor)
 
     async def digest(self, query: DigestQuery) -> DigestAnswer:
-        raise NotImplementedError("anti-entropy is blueprint step S5")
+        return self._store.compare(query)
 
     async def push(self, batch: PushBatch) -> Sequence[StoreOutcome]:
-        raise NotImplementedError("anti-entropy is blueprint step S5")
+        self._store.absorb_bundles(batch.bundles)
+        return self._store.absorb(batch.records)
 
     async def fetch_ids(
         self, mailbox_id: MailboxId, envelope_ids: Sequence[EnvelopeId]
     ) -> Sequence[Record]:
-        raise NotImplementedError("anti-entropy is blueprint step S5")
+        return self._store.records(mailbox_id, envelope_ids)

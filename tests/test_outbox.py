@@ -15,10 +15,13 @@ from linkchat.core.client.history import History, MessageState
 from linkchat.core.client.outbox import CAP_S, Outbox
 from linkchat.core.ports import Record
 from linkchat.core.replication import SendResult, send_to_three
+from linkchat.core.ring import primaries
+from linkchat.core.roster import DEFAULT_RELAY_NAMES
 from linkchat.core.types import EnvelopeId, MailboxId, RelayName
 
-from .fakes.transport import FakeCluster, ManualClock
-from .test_history import INBOX, MAILBOX, ME, PEER, seal
+from .fakes.clock import FakeClock
+from .fakes.transport import FakeCluster
+from .test_history import INBOX, MAILBOX, ME, PEER, queue
 
 TTL = 3600.0
 OK = SendResult(confirmed_relays=tuple(RelayName(f"relay-{i}") for i in range(3)))
@@ -52,8 +55,8 @@ def make_history(path: Path) -> History:
 
 
 @pytest.fixture
-def clock() -> ManualClock:
-    return ManualClock()
+def clock() -> FakeClock:
+    return FakeClock()
 
 
 @pytest.fixture
@@ -61,6 +64,14 @@ def history(tmp_path: Path):
     h = make_history(tmp_path / "client.db")
     yield h
     h.close()
+
+
+def submit(outbox: Outbox, text: str, *, ttl_s: float = TTL) -> EnvelopeId:
+    """Queue a message and tell the outbox, as `ChatClient.send` does."""
+    now = outbox._clock.now()
+    eid = queue(outbox._history, text, sent_at=now, expires_at=now + ttl_s)
+    outbox.notify()
+    return eid
 
 
 def state(history: History) -> MessageState:
@@ -71,7 +82,7 @@ async def test_confirmed_send_leaves_the_outbox(history, clock) -> None:
     send = FakeSend()
     outbox = Outbox(history, send, clock)
 
-    outbox.submit(PEER, "hola", ttl_s=TTL, seal=seal)
+    submit(outbox, "hola")
     assert state(history) is MessageState.PENDING
     await outbox.run_once()
 
@@ -83,7 +94,7 @@ async def test_confirmed_send_leaves_the_outbox(history, clock) -> None:
 async def test_retries_until_three_relays_confirm(history, clock) -> None:
     send = FakeSend(fail=2)
     outbox = Outbox(history, send, clock, rng=random.Random(0))
-    outbox.submit(PEER, "hola", ttl_s=TTL, seal=seal)
+    submit(outbox, "hola")
 
     for _ in range(3):
         await outbox.run_once()
@@ -98,7 +109,7 @@ async def test_retries_until_three_relays_confirm(history, clock) -> None:
 async def test_nothing_is_resent_before_its_backoff(history, clock) -> None:
     send = FakeSend(fail=1)
     outbox = Outbox(history, send, clock, rng=random.Random(1))
-    outbox.submit(PEER, "hola", ttl_s=TTL, seal=seal)
+    submit(outbox, "hola")
 
     await outbox.run_once()
     due = history.next_due()
@@ -111,7 +122,7 @@ async def test_nothing_is_resent_before_its_backoff(history, clock) -> None:
 async def test_an_exception_counts_as_a_failed_attempt(history, clock) -> None:
     send = FakeSend(fail=1, raises=True)
     outbox = Outbox(history, send, clock, rng=random.Random(0))
-    outbox.submit(PEER, "hola", ttl_s=TTL, seal=seal)
+    submit(outbox, "hola")
 
     await outbox.run_once()
     assert state(history) is MessageState.PENDING
@@ -124,7 +135,7 @@ async def test_an_exception_counts_as_a_failed_attempt(history, clock) -> None:
 async def test_expired_message_is_given_up(history, clock) -> None:
     send = FakeSend(fail=99)
     outbox = Outbox(history, send, clock)
-    outbox.submit(PEER, "hola", ttl_s=10.0, seal=seal)
+    submit(outbox, "hola", ttl_s=10.0)
     await outbox.run_once()
     calls = len(send.calls)
 
@@ -148,7 +159,7 @@ def test_backoff_grows_and_is_capped(clock) -> None:
 async def test_retry_sends_the_same_bytes(history, clock) -> None:
     send = FakeSend(fail=1)
     outbox = Outbox(history, send, clock, rng=random.Random(0))
-    outbox.submit(PEER, "hola", ttl_s=TTL, seal=seal)
+    submit(outbox, "hola")
 
     await outbox.run_once()
     clock.advance(CAP_S)
@@ -173,7 +184,7 @@ async def test_killed_mid_send_finishes_after_restart(tmp_path: Path, clock) -> 
 
     before = make_history(path)
     outbox = Outbox(before, store_then_die, clock)
-    outbox.submit(PEER, "hola", ttl_s=TTL, seal=seal)
+    submit(outbox, "hola")
     with pytest.raises(Killed):
         await outbox.run_once()
     before.close()
@@ -187,13 +198,13 @@ async def test_killed_mid_send_finishes_after_restart(tmp_path: Path, clock) -> 
     after.close()
 
 
-async def test_run_wakes_up_on_submit(history) -> None:
+async def test_run_wakes_up_when_told(history) -> None:
     send = FakeSend()
-    outbox = Outbox(history, send, ManualClock())
+    outbox = Outbox(history, send, FakeClock())
     task = asyncio.create_task(outbox.run())
     await asyncio.sleep(0)  # the loop is now waiting with an empty outbox
 
-    outbox.submit(PEER, "hola", ttl_s=TTL, seal=seal)
+    submit(outbox, "hola")
     for _ in range(10):
         await asyncio.sleep(0)
     task.cancel()
@@ -207,7 +218,7 @@ async def test_backoff_counts_from_the_end_of_a_slow_attempt(history, clock) -> 
         return SHORT
 
     outbox = Outbox(history, slow_failure, clock, rng=random.Random(0))
-    outbox.submit(PEER, "hola", ttl_s=TTL, seal=seal)
+    submit(outbox, "hola")
     await outbox.run_once()
 
     due = history.next_due()
@@ -218,8 +229,8 @@ async def test_one_item_failing_does_not_stop_the_others(
     history, clock, monkeypatch
 ) -> None:
     outbox = Outbox(history, FakeSend(), clock)
-    broken = outbox.submit(PEER, "a", ttl_s=TTL, seal=seal)
-    outbox.submit(PEER, "b", ttl_s=TTL, seal=seal)
+    broken = submit(outbox, "a")
+    submit(outbox, "b")
     real_confirm = history.confirm_sent
 
     def confirm(eid: EnvelopeId) -> None:
@@ -236,7 +247,7 @@ async def test_one_item_failing_does_not_stop_the_others(
 
 async def test_run_survives_a_database_error(history, monkeypatch) -> None:
     monkeypatch.setattr(outbox_module, "ERROR_PAUSE_S", 0.0)
-    outbox = Outbox(history, FakeSend(), ManualClock())
+    outbox = Outbox(history, FakeSend(), FakeClock())
     real_due = history.due_outbox
     failures = [sqlite3.OperationalError("database is locked")]
 
@@ -246,7 +257,7 @@ async def test_run_survives_a_database_error(history, monkeypatch) -> None:
         return real_due(now)
 
     monkeypatch.setattr(history, "due_outbox", due)
-    outbox.submit(PEER, "hola", ttl_s=TTL, seal=seal)
+    submit(outbox, "hola")
     task = asyncio.create_task(outbox.run())
     for _ in range(20):
         await asyncio.sleep(0)
@@ -258,13 +269,11 @@ async def test_run_survives_a_database_error(history, monkeypatch) -> None:
 
 async def test_with_real_three_copy_send(history) -> None:
     cluster = FakeCluster()
-    send = functools.partial(
-        send_to_three, directory=cluster.directory(), clock=cluster.clock
-    )
+    send = functools.partial(send_to_three, directory=cluster.directory())
     outbox = Outbox(history, send, cluster.clock)
-    cluster.kill(RelayName("relay-0"), RelayName("relay-1"))
+    cluster.kill(*primaries(MailboxId(MAILBOX), DEFAULT_RELAY_NAMES)[:2])
 
-    eid = outbox.submit(PEER, "hola", ttl_s=TTL, seal=seal)
+    eid = submit(outbox, "hola")
     await outbox.run_once()
 
     assert state(history) is MessageState.SENT

@@ -6,12 +6,17 @@ algorithm without SQLite, without relays, without encryption.
 
 from __future__ import annotations
 
+import random
+import time
+
 import pytest
 
-from linkchat.core.client.history import MessageState, StoredMessage
-from linkchat.core.client.ordering import DisplayMessage, order_messages
-from linkchat.core.payload import Clock2
+from linkchat.core.client.history import History, MessageState, StoredMessage
+from linkchat.core.client.ordering import DisplayMessage, Timeline, timeline
+from linkchat.core.payload import Clock2, Payload
 from linkchat.core.types import EnvelopeId, UserId
+
+from . import test_history
 
 ALICE = UserId("aaaa")  # low slot
 BOB = UserId("bbbb")  # high slot
@@ -58,21 +63,13 @@ def msg(
     )
 
 
-def order(
-    messages,
-    *,
-    now=NOW,
-    timeout=TIMEOUT,
-) -> list[DisplayMessage]:
-    """Run causal ordering with the test participants."""
+def look(messages, *, now=NOW, timeout=TIMEOUT) -> Timeline:
+    """The conversation of the test participants."""
+    return timeline(messages, me=ME, peer=PEER, now=now, hold_timeout_s=timeout)
 
-    return order_messages(
-        messages,
-        me=ME,
-        peer=PEER,
-        now=now,
-        hold_timeout_s=timeout,
-    )
+
+def order(messages, *, now=NOW, timeout=TIMEOUT) -> list[DisplayMessage]:
+    return look(messages, now=now, timeout=timeout).shown
 
 
 def ids(shown: list[DisplayMessage]) -> list[str]:
@@ -451,7 +448,7 @@ def test_both_clients_show_the_same_order() -> None:
             )
             for eid, sender, low, high in arrival
         ]
-        return ids(order_messages(rows, me=me, peer=peer, now=NOW))
+        return ids(timeline(rows, me=me, peer=peer, now=NOW).shown)
 
     # Each wrote twice before seeing the other: two concurrent chains, then a reply.
     exchange = [
@@ -470,70 +467,109 @@ def test_both_clients_show_the_same_order() -> None:
 
 
 # ---------------------------------------------------------------------------
+# Random conversations
+# ---------------------------------------------------------------------------
+
+
+def conversation(rng: random.Random) -> list[tuple[str, UserId, int, int, str | None]]:
+    """What two people wrote, in no order: (id, author, low, high, prev)."""
+    written = {ALICE: 0, BOB: 0}
+    seen = {ALICE: 0, BOB: 0}  # how many of the other's messages each has read
+    last: dict[UserId, str | None] = {ALICE: None, BOB: None}
+    messages = []
+    for _ in range(rng.randint(1, 20)):
+        author, other = rng.sample([ALICE, BOB], 2)
+        written[author] += 1
+        seen[author] = rng.randint(seen[author], written[other])
+        low, high = written[author], seen[author]
+        eid = f"{rng.getrandbits(64):016x}"
+        clock = (low, high) if author == ALICE else (high, low)
+        messages.append((eid, author, *clock, last[author]))
+        last[author] = eid
+    rng.shuffle(messages)
+    return messages
+
+
+def as_seen_by(me: UserId, messages, rng: random.Random) -> list[StoredMessage]:
+    return [
+        msg(
+            eid,
+            outgoing=author == me,
+            low=low,
+            high=high,
+            prev=prev,
+            received_at=None if author == me else rng.uniform(0, 60),
+        )
+        for eid, author, low, high, prev in messages
+    ]
+
+
+@pytest.mark.parametrize("seed", range(200))
+def test_both_users_see_the_whole_conversation_in_the_same_order(seed: int) -> None:
+    rng = random.Random(seed)
+    written = conversation(rng)
+    alices = timeline(as_seen_by(ALICE, written, rng), me=ALICE, peer=BOB, now=NOW)
+    bobs = timeline(as_seen_by(BOB, written, rng), me=BOB, peer=ALICE, now=NOW)
+
+    assert ids(alices.shown) == ids(bobs.shown)
+    assert len(alices.shown) == len(written)
+    assert not any(d.after_gap for d in alices.shown)
+    assert alices.next_release_at is bobs.next_release_at is None
+
+
+@pytest.mark.parametrize("seed", range(200))
+def test_with_messages_lost_the_next_release_is_when_more_is_shown(seed: int) -> None:
+    rng = random.Random(seed)
+    written = as_seen_by(ALICE, conversation(rng), rng)
+    # Alice counts only messages that she has, so those cannot be the lost ones.
+    counted = {m.clock.high for m in written if m.outgoing}
+    messages = [
+        m for m in written if m.outgoing or m.clock.high in counted or rng.random() < 0.6
+    ]
+    now = rng.uniform(20, 95)
+    found = look(messages, now=now)
+
+    if found.next_release_at is None:
+        assert len(found.shown) == len(messages)
+        return
+    assert found.next_release_at > now
+    assert look(messages, now=found.next_release_at - 1e-6).shown == found.shown
+    assert len(order(messages, now=found.next_release_at)) > len(found.shown)
+
+
+def test_a_long_conversation_is_ordered_in_one_pass() -> None:
+    """Ordering looked at every waiting message again for each one shown: 5 000 of
+    them took 5 s. Now it is about 15 ms, so this fails only if that comes back."""
+    messages = [
+        msg(str(n), outgoing=False, low=0, high=n, prev=str(n - 1) if n > 1 else None)
+        for n in range(1, 5_001)
+    ]
+    started = time.perf_counter()
+    assert len(order(messages)) == 5_000
+    assert time.perf_counter() - started < 1
+
+
+# ---------------------------------------------------------------------------
 # End-to-end with History
 # ---------------------------------------------------------------------------
 
 
 def test_order_matches_history_after_a_full_exchange(tmp_path) -> None:
-    """Ordering works over rows produced by History queue/commit."""
-
-    from linkchat.core.client.history import History
-    from linkchat.core.envelope import pad_payload
-    from linkchat.core.payload import Payload, encode
-    from linkchat.core.types import MailboxId
-
-    def seal(payload: Payload) -> bytes:
-        return pad_payload(encode(payload))
-
-    alice = History(
-        tmp_path / "alice.db",
-        ALICE,
-    )
-
+    """The rows that the history writes are in the form that ordering expects."""
+    alice = History(tmp_path / "alice.db", test_history.ME)
     alice.open_conversation(
-        PEER,
-        send_mailbox=MailboxId("mb"),
-        recv_mailbox=MailboxId("in"),
+        test_history.PEER,
+        send_mailbox=test_history.MAILBOX,
+        recv_mailbox=test_history.INBOX,
     )
+    reply = Payload(text="hey", clock=Clock2(low=1, high=1), prev=None, sent_at=2.0)
 
-    try:
-        alice.queue_outgoing(
-            PEER,
-            "hola",
-            sent_at=1.0,
-            expires_at=99.0,
-            seal=seal,
-        )
+    test_history.queue(alice, "hola", sent_at=1.0)
+    alice.commit_opened(
+        PEER, EnvelopeId("in-1"), reply, received_at=NOW - 1.0, sessions=()
+    )
+    test_history.queue(alice, "bien", sent_at=4.0)
+    shown = order(alice.messages(PEER))
+    alice.close()
 
-        payload = Payload(
-            text="hey",
-            clock=Clock2(low=1, high=1),
-            prev=None,
-            sent_at=2.0,
-        )
-
-        alice.commit_incoming(
-            PEER,
-            EnvelopeId("in-1"),
-            payload,
-            received_at=NOW - 1.0,
-        )
-
-        alice.queue_outgoing(
-            PEER,
-            "bien",
-            sent_at=4.0,
-            expires_at=99.0,
-            seal=seal,
-        )
-
-        shown = order(alice.messages(PEER))
-
-        assert [d.message.text for d in shown] == [
-            "hola",
-            "hey",
-            "bien",
-        ]
-
-    finally:
-        alice.close()
+    assert [d.message.text for d in shown] == ["hola", "hey", "bien"]

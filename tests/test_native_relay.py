@@ -316,7 +316,7 @@ async def test_a_restarted_relay_is_refilled_by_the_one_holder_left(
     bob = new_x3dh_state().bundle
     bob_id, nobody = user_id_of(bob.identity_key), UserId("c" * 64)
     await cluster.nodes[third].publish_prekeys(bob_id, encode_bundle(bob))
-    cluster.nodes[third]._prekeys[nobody] = b"junk"  # a peer that lies
+    cluster.nodes[third]._store._bundles[nobody] = b"junk"  # a peer that lies
 
     await cluster.stop(first)
     await cluster.stop(second)

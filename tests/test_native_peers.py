@@ -22,7 +22,7 @@ from linkchat.core.ports import (
 from linkchat.core.roster import Address, Roster
 from linkchat.core.types import EnvelopeId, MailboxDigest, MailboxId, RelayName, UserId
 from linkchat.native.contracts import Op
-from linkchat.native.faults import BadFaults
+from linkchat.native.faults import FaultTable
 from linkchat.native.peers import connect_peers
 
 from .test_native_server import ME, OTHER, ROSTER, Relay, serving
@@ -200,26 +200,22 @@ async def test_what_only_phase_1_used_is_not_here() -> None:
 
 
 async def test_a_cut_link_stops_only_the_calls_of_that_relay(
-    relay: Relay, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    relay: Relay, tmp_path: Path
 ) -> None:
-    """Several relays in one process: each goes by its own name, not the environment's."""
     path = tmp_path / "faults.json"
     path.write_text(json.dumps([{"from": [OTHER], "to": [ME], "drop": True}]))
-    monkeypatch.setenv("LINKCHAT_FAULTS", str(path))
-    monkeypatch.setenv("LINKCHAT_NODE_NAME", "someone-else")
     async with serving(relay) as address:
-        cut = from_other(address)
-        whole = connect_peers(THIRD, ROSTER, resolve=lambda _: [address])
+        cut, whole = (
+            connect_peers(
+                name,
+                ROSTER,
+                resolve=lambda _: [address],
+                faults=FaultTable(path, name),
+            )
+            for name in (OTHER, THIRD)
+        )
         with pytest.raises(RelayUnreachable):
             await cut.probe(ME)
         assert await whole.probe(ME) == EPOCH
         path.write_text("[]")
         assert await cut.probe(ME) == EPOCH
-
-
-def test_a_wrong_fault_file_stops_the_start(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setenv("LINKCHAT_FAULTS", str(tmp_path / "missing.json"))
-    with pytest.raises(BadFaults):
-        connect_peers(OTHER, ROSTER)

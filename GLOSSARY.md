@@ -103,3 +103,7 @@ _Avoid_: lost, failed
 **Received**:
 The message is in the recipient's own history.
 _Avoid_: delivered, read
+
+**Held**:
+Said of a **Message** in the recipient's history that is not shown yet, because an earlier one is missing. After 30 seconds it is shown anyway, with a gap marked before it.
+_Avoid_: pending, which is a state of the sender

@@ -37,8 +37,8 @@ from linkchat.native.contracts import (
 FROZEN_SIGNATURES = {
     ports.RelayGateway: {
         "store": "(self, record: Record) -> StoreOutcome",
-        "fetch": "(self, mailbox_id: MailboxId, credential: Credential,"
-        " skip: Sequence[EnvelopeId] = ()) -> Sequence[Record]",
+        "fetch": "(self, mailbox_id: MailboxId, skip: Sequence[EnvelopeId] = ())"
+        " -> Sequence[Record]",
         "ack": "(self, mailbox_id: MailboxId, credential: Credential,"
         " envelope_ids: Sequence[EnvelopeId]) -> None",
         # Phase 1. Delete the line with the method, in S1.
@@ -92,12 +92,13 @@ FROZEN_SIGNATURES = {
     },
     contracts.ConnectPeers: {
         "__call__": "(self, name: RelayName, roster: Roster, *,"
-        " resolve: Resolver | None = None, tls: ssl.SSLContext | None = None)"
-        " -> RelayPeers",
+        " resolve: Resolver | None = None, tls: ssl.SSLContext | None = None,"
+        " faults: FaultTable | None = None) -> RelayPeers",
     },
     contracts.ConnectDirectory: {
         "__call__": "(self, roster: Roster, *, resolve: Resolver | None = None,"
-        " tls: ssl.SSLContext | None = None) -> RelayDirectory",
+        " tls: ssl.SSLContext | None = None,"
+        " faults: FaultTable | None = None) -> RelayDirectory",
     },
 }
 
@@ -194,7 +195,7 @@ FROZEN_OPS = {
     "ack": (5.0, False, {"credential"}),
     "publish_prekeys": (5.0, False, {"bundle", "full"}),
     "get_prekeys": (5.0, False, {"syncing"}),
-    "status": (5.0, False, set()),
+    "status": (2.0, False, set()),
     "probe": (0.5, True, set()),
     "pull": (2.0, True, set()),
     "digest": (2.0, True, set()),

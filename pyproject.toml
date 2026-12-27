@@ -45,9 +45,9 @@ addopts = "-q --strict-markers"
 [tool.ruff]
 line-length = 90
 target-version = "py311"
-# docs and .claude: prose with code samples that are
+# docs, .claude and .scratch: prose with code samples that are
 # kept as written, not formatted as if they were our source.
-extend-exclude = ["docs", ".claude"]
+extend-exclude = ["docs", ".claude", ".scratch"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "UP", "B", "SIM", "RUF", "ASYNC", "TID"]
@@ -58,7 +58,7 @@ ban-relative-imports = "parents"
 [tool.mypy]
 python_version = "3.11"
 mypy_path = "src"
-files = ["src/linkchat", "tests"]
+files = ["src/linkchat", "tests", "scripts"]
 # Strict everywhere: the core is where a type error becomes a correctness bug.
 strict = true
 warn_unreachable = true

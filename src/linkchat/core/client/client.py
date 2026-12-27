@@ -16,12 +16,14 @@ import functools
 import logging
 
 from linkchat.core.client.events import Event, EventBus
+from linkchat.core.client.held import HeldMessages
 from linkchat.core.client.history import History
 from linkchat.core.client.mailbox_ids import mailbox_for
 from linkchat.core.client.ordering import (
     DEFAULT_HOLD_TIMEOUT_S,
     DisplayMessage,
-    order_messages,
+    Timeline,
+    timeline,
 )
 from linkchat.core.client.outbox import Outbox, SendFn
 from linkchat.core.client.overlay import RelayView, overlay
@@ -71,7 +73,7 @@ class ChatClient:
         self._hold_timeout_s = hold_timeout_s
         self._republish_s = republish_s
 
-        send = send or functools.partial(send_to_three, directory=directory, clock=clock)
+        send = send or functools.partial(send_to_three, directory=directory)
         self.events = EventBus()
         """What the UI subscribes to: a conversation changed, fetch it again."""
         self.outbox = Outbox(history, send, clock, on_change=self._state_changed)
@@ -84,6 +86,7 @@ class ChatClient:
             poll_interval_s=poll_interval_s,
             on_new=self._received,
         )
+        self._held = HeldMessages(self._timeline, clock.now, self._announce)
         self._tasks: dict[str, asyncio.Task[None]] = {}
         self._started = False
 
@@ -111,7 +114,7 @@ class ChatClient:
         eid = await self.channel.send(
             peer, text, sent_at=now, expires_at=now + self._ttl_s
         )
-        self.events.publish(Event("message", peer, eid))
+        self._announce(peer, eid)
         self.outbox.notify()
         return eid
 
@@ -130,17 +133,9 @@ class ChatClient:
         mailbox = self.history.send_mailbox(peer) if peer is not None else None
         return await overlay(self._directory, mailbox=mailbox)
 
-    def ordered_messages(
-        self, peer: UserId, *, now: float | None = None
-    ) -> list[DisplayMessage]:
-        """The conversation in display order. A pure function of the history."""
-        return order_messages(
-            self.history.messages(peer),
-            me=self.me,
-            peer=peer,
-            now=now if now is not None else self._clock.now(),
-            hold_timeout_s=self._hold_timeout_s,
-        )
+    def ordered_messages(self, peer: UserId) -> list[DisplayMessage]:
+        """The conversation as the user sees it now."""
+        return self._timeline(peer, self._clock.now()).shown
 
     async def start(self) -> None:
         self._started = True
@@ -148,6 +143,7 @@ class ChatClient:
         self._tasks.setdefault("republish", asyncio.create_task(self._republish()))
         for peer in self.history.peers():
             self._listen(peer)
+            self._held.watch(peer)  # one may have been waiting when we stopped
 
     async def stop(self) -> None:
         self._started = False
@@ -157,6 +153,7 @@ class ChatClient:
             task.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await asyncio.gather(*tasks, return_exceptions=True)
+        await self._held.stop()  # last: a message that still arrives starts a wait
 
     # -- internals ----------------------------------------------------------
 
@@ -165,23 +162,21 @@ class ChatClient:
     ) -> bool:
         return await self.channel.receive(peer, eid, envelope, received_at=received_at)
 
-    def _received(self, peer: UserId, eid: EnvelopeId) -> None:
-        self.events.publish(Event("message", peer, eid))
-        shown = {d.message.envelope_id for d in self.ordered_messages(peer)}
-        if eid not in shown:
-            # Held behind a missing message. It is released by time alone, with
-            # no new mail to say so: announce it again once the hold is over.
-            key = f"release:{eid}"
-            if key not in self._tasks:
-                announce = self._announce_later(key, peer, eid)
-                self._tasks[key] = asyncio.create_task(announce)
+    def _timeline(self, peer: UserId, now: float) -> Timeline:
+        return timeline(
+            self.history.messages(peer),
+            me=self.me,
+            peer=peer,
+            now=now,
+            hold_timeout_s=self._hold_timeout_s,
+        )
 
-    async def _announce_later(self, key: str, peer: UserId, eid: EnvelopeId) -> None:
-        try:
-            await self._clock.sleep(self._hold_timeout_s)
-            self.events.publish(Event("message", peer, eid))
-        finally:
-            self._tasks.pop(key, None)
+    def _received(self, peer: UserId, eid: EnvelopeId) -> None:
+        self._announce(peer, eid)
+        self._held.watch(peer)
+
+    def _announce(self, peer: UserId, eid: EnvelopeId) -> None:
+        self.events.publish(Event("message", peer, eid))
 
     def _state_changed(self, eid: EnvelopeId) -> None:
         peer = self.history.peer_of(eid)

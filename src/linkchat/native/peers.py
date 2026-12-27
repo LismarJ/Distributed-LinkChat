@@ -6,7 +6,6 @@ peer: whoever repairs knows what a failure means for the repair, and this does n
 
 from __future__ import annotations
 
-import os
 import ssl
 from collections.abc import Sequence
 from typing import TYPE_CHECKING
@@ -26,9 +25,9 @@ from linkchat.core.ports import (
 from linkchat.core.roster import InvalidRoster, Roster
 from linkchat.core.types import EnvelopeId, Epoch, MailboxId, RelayName
 
-from . import faults
 from .bodies import FetchIds, Pull
 from .contracts import ConnectPeers, Op, Resolver
+from .faults import FaultTable
 from .transport import Transport
 
 
@@ -96,11 +95,11 @@ def connect_peers(
     *,
     resolve: Resolver | None = None,
     tls: ssl.SSLContext | None = None,
+    faults: FaultTable | None = None,
 ) -> RelayPeers:
     """The other relays, as seen from `name`. Opens nothing until called.
 
-    Raises `InvalidRoster` if `name` is not in the roster, and `BadFaults` if a fault
-    file is configured and wrong. Both are a `ValueError`: do not start.
+    Raises `InvalidRoster` if `name` is not in the roster.
     """
     if name not in roster.names:
         raise InvalidRoster(f"{name!r} is not in its own roster")
@@ -109,7 +108,7 @@ def connect_peers(
         resolve=resolve or roster.addresses,
         roster=roster.fingerprint,
         tls=tls,
-        faults=faults.from_env(os.environ, node=name),
+        faults=faults,
     )
     return Peers([peer for peer in roster.names if peer != name], transport)
 

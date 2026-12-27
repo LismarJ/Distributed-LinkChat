@@ -8,9 +8,17 @@ from __future__ import annotations
 
 import json
 import logging
+import sys
 import traceback
 
 from linkchat.core.types import Epoch
+
+
+def log_to_stdout(node: str, level: str, epoch: Epoch | None = None) -> None:
+    """Every line of this process, of every library, in this form."""
+    handler = logging.StreamHandler(sys.stdout)
+    handler.setFormatter(JsonLines(node, epoch))
+    logging.basicConfig(level=level, handlers=[handler], force=True)
 
 
 class JsonLines(logging.Formatter):

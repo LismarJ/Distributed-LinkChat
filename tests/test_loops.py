@@ -9,7 +9,7 @@ import pytest
 
 from linkchat.core.loops import MAX_LOOP_FAILURES, supervise
 
-from .fakes.transport import ManualClock
+from .fakes.clock import FakeClock
 
 
 def rounds(*outcomes: bool) -> Callable[[], Awaitable[None]]:
@@ -26,7 +26,7 @@ def rounds(*outcomes: bool) -> Callable[[], Awaitable[None]]:
 
 
 async def run(last_ok: dict[str, float], *outcomes: bool) -> None:
-    await supervise("sweep", rounds(*outcomes), 0, clock=ManualClock(5), last_ok=last_ok)
+    await supervise("sweep", rounds(*outcomes), 0, clock=FakeClock(5), last_ok=last_ok)
 
 
 async def test_a_failed_round_does_not_stop_the_loop() -> None:
