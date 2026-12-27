@@ -18,8 +18,9 @@ The examiners have split the project into three graded phases (15% / 50% / 35%);
 branch `ray-prototype` and the tag `phase-1-submission`, so the phase 1 documents below name
 files that you will not find on `main`.
 
-**Phase 2 is being built.** Ray is removed, and seven relays run on our own runtime, but the
-client is not connected to them yet. The state of each step is in the
+**Phase 2 is being built.** Ray is removed, and seven relays and their clients run on our own
+runtime. `scripts/native/up.sh` starts them ([how to run it](../README.md#running-it)). The state
+of each step is in the
 [blueprint](planning/phase-2-blueprint.md), section 4. The report is due on 1 January, and
 the system is defended on 1 February 2027. The project is submitted through a GitHub issue,
 and the team confirmed on 21 December that it exists

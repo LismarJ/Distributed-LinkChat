@@ -686,7 +686,7 @@ This is the request of section 4. As Alice presses send, one command kills **r4'
 | Within 5 s | The calls to r4 and r1 fail or time out. The client moves down the list to r0 and r2, and both confirm. Three different relays have the message | **`sent`** |
 | About 3 s | The other relays have each missed three probes and mark r4 and r1 unreachable. The target set of the mailbox becomes r6, r0, r2 | The relay view shows two relays `unreachable` |
 | Moments later | r6 is the only holder of the older message. Since r0 and r2 have just entered the target set, r6 contacts them at once and copies it to them. It has three copies again | Nothing |
-| From here on | The system could lose two more relays without losing either message. New messages go to r6, r0 and r2 | Sending works. Some messages take up to 5 s, when the client tries r4 and r1 again |
+| From here on | The system could lose two more relays without losing either message. New messages go to r6, r0 and r2 | Sending works as before. Every few seconds the client asks r4 and r1 whether they are back, and no message waits for the answer |
 
 **Recovery of r1.** The operator starts r1 again. It comes up empty, with a new epoch, and collects its share from the others, including both messages. After two successful probes the others consider it reachable, and the target set becomes r1, r6, r0. Relay r2 no longer belongs to it and keeps its copies, so each message is now on four relays. When r4 returns, on five.
 

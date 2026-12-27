@@ -17,10 +17,9 @@ due **2027-01-01**. Phase 3 (35%) is the fault campaign, the Ray/native
 comparison and the individual oral defence. Every phase is in Python, with the
 examiners' permission ([ADR-0019](docs/decisions/0019-python-for-every-phase.md)).
 
-**Phase 2 is being built.** The Ray runtime has been removed. A relay now runs on
-our own runtime (`python -m linkchat.native relay`, configured as in the
-[interface freeze](docs/design/phase-2-interface-freeze.md), section 6), but the
-client is not wired to it yet. What is done and what is next is in
+**Phase 2 is being built.** The Ray runtime has been removed. The relays and the
+clients run on our own runtime, and users can chat over it from the browser: see
+[Running it](#running-it). What is done and what is next is in
 [`docs/planning/phase-2-blueprint.md`](docs/planning/phase-2-blueprint.md).
 
 To run phase 1 as submitted, use the `ray-prototype` branch or the
@@ -34,17 +33,42 @@ src/linkchat/core/         all application logic. No sockets, no Ray (ADR-0013)
                            RelayPeers, Clock, and the errors that cross it
   client/                  outbox, ordering, SQLite history, the overlay view
   crypto/                  X3DH and the Double Ratchet (ADR-0009, ADR-0015)
-src/linkchat/native/       our own runtime: wire format, transport, server, and
-                           the relay with its probes and logs
+src/linkchat/native/       our own runtime: wire format, transport, server, the
+                           relay with its probes and logs, and how a client
+                           reaches the relays
 src/linkchat/client_app/   FastAPI, the WebSocket, and the built browser UI
                            under static/ (committed: ADR-0017)
 frontend/                  React + TypeScript + Vite source for that UI.
                            `npm run build` writes into client_app/static/
 scripts/                   check.sh, the image build, and dev_ui.py
+  native/                  start, inspect, break and stop the system in Docker
 docs/                      research, design, decisions, planning, reports,
                            guides, experiments
 ai_use.yml                 the AI-assisted engineering disclosure
 ```
+
+## Running it
+
+You need Docker. On Windows, run the scripts from Git Bash.
+
+```bash
+scripts/build.sh              # the image. Again after every change in the code
+scripts/native/up.sh          # seven relays and two clients
+```
+
+`up.sh` ends when all of them are ready. The two users are on http://localhost:8100
+and http://localhost:8101. To start a chat, copy the invite that one page shows and add
+it in the other.
+
+```bash
+scripts/native/status.sh            # what each relay sees and holds
+scripts/native/kill-nodes.sh 1 3    # kill two relays at once, and keep chatting
+scripts/native/up.sh                # bring back what is missing
+scripts/native/down.sh              # stop everything. The clients keep their data
+```
+
+The settings of a relay and a client are in the
+[interface freeze](docs/design/phase-2-interface-freeze.md), section 6.1.
 
 ## Getting set up
 

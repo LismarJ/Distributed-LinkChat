@@ -652,6 +652,10 @@ native relays. `baseline`, `send-while-down`, `recipient-offline`,
 `two-nodes` and `two-processes` pass by hand. Redundancy is restored only
 after S5, but nothing confirmed is lost: read-all finds the surviving copy.
 
+**Result.** All met, on Linux with Docker. Two users exchanged messages through the
+browser. The five scenarios pass with `scripts/native/scenario.sh` of S6, which
+replaces the runs by hand and checks each message: none lost, none twice, all in order.
+
 **Rollback.** Revert; the client falls back to S1's stub.
 
 ---
