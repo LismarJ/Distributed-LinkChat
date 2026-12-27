@@ -1,6 +1,6 @@
 # The behavioural contract
 
-**Status:** frozen at the phase 1 exit gate, 2026-11-26 · **Amended:** 2026-11-28, 2026-12-21 and 2026-12-25 (§7)
+**Status:** frozen at the phase 1 exit gate, 2026-11-26 · **Amended:** 2026-11-28, 2026-12-21, 2026-12-25 and 2026-12-26 (§7)
 **Required by:** the examiners' methodology, *Required Phase 1 artifacts* item 3
 **Frozen at:** the phase 1 exit gate. Changes after that need an explicit justification, recorded here and in an ADR.
 
@@ -89,7 +89,7 @@ renders them, and a grader reads them.
 | `pending` | Accepted locally and durably queued | It will be retried across restarts until it is `sent` or it expires |
 | `sent` | **Three distinct relays have confirmed holding it** | It survives any two simultaneous failures of relays or their nodes |
 | `received` | The recipient's client has it in its own history | It is in the recipient's permanent copy and will be shown exactly once |
-| `not_delivered` | Its TTL passed before three relays confirmed it | It never reached the relay tier durably and will not be retried. The sender may send again |
+| `not_delivered` | Its TTL passed before three relays confirmed it | It will not be retried, and the sender may send again. The recipient may still have it, if one or two relays held it for a time |
 
 `pending → sent` is the transition the demonstration turns on, and `sent` is
 the only one that makes a distributed claim. It means three *distinct* relays
@@ -220,3 +220,12 @@ would need no change here, held.
 **2026-12-25.** `GET /api/relays` no longer returns `tombstones`: phase 2 relays
 keep none ([ADR-0033](../decisions/0033-simplify-the-phase-2-design.md)). The
 browser panel drops the same count.
+
+**2026-12-26 — `not_delivered` corrected again.** §3 said that such a message
+"never reached the relay tier durably". One or two relays may have held it, and
+the recipient may have collected it from them, for example during a partition that
+outlasts the TTL ([Report 4](../reports/Report4-Phase-2-Architecture-Report.md) §1.5).
+The state means only that three relays never confirmed it. The browser texts for
+`pending` and `not_delivered` had the same mistake. The behaviour and the guarantees
+do not change, and the Ray removal did not force this. The project's words are now
+in [`GLOSSARY.md`](../../GLOSSARY.md).

@@ -48,7 +48,7 @@ class RelayView:
 
     records: int
     hinted_records: int
-    """How many records this relay is holding for an unreachable primary (R7)."""
+    """How many records it holds for mailboxes it is not a primary of."""
 
     holds_mailbox: bool
     """Whether this relay is one of the three primaries of the asked-about mailbox."""

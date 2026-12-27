@@ -871,7 +871,7 @@ them first):
 8. **Cross-explanation rehearsal**, where phase 3's individual defence
    starts:
    - Dev B explains why a `sent` message survives (Report 4 §5.3), the read path
-     with its skip list, and incarnations.
+     with its skip list, and epochs.
    - Dev A explains the wire protocol, fault injection and the partition
      scripts.
    - Anything that cannot be explained is explained or removed.

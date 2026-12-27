@@ -164,7 +164,7 @@ class Record:
     """Phase 1 only, and never on the wire. Goes with `handoff` in S5.
 
     It named the primary a stand-in was covering for. In phase 2 a stand-in is a
-    relay that is not in its own target set, which it can compute (ADR-0024).
+    relay of the target set that is not a primary, which needs no note (ADR-0024).
     """
 
 

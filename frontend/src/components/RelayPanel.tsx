@@ -65,7 +65,7 @@ export function RelayPanel({ peer, peerName, onClose }: Props) {
       </div>
       <p className="muted small">
         {peer
-          ? `In preference order for your chat with ${peerName}. The primaries must each hold every message; when one is down, the next relay stands in.`
+          ? `In preference order for your chat with ${peerName}. Messages belong on the first relays of this list that can be reached: when a primary is down, the next relay stands in.`
           : "Open a chat to see which relays hold its messages."}
       </p>
       {relays && (
@@ -109,8 +109,8 @@ function RelayCard({ relay }: { relay: RelayStatus }) {
           <dt>Held</dt>
           <dd>{relay.records}</dd>
         </div>
-        <div title="Messages it keeps for a primary that was down when they were written">
-          <dt>Standing in</dt>
+        <div title="Messages it holds without being a primary for them: it stood in for one, or kept an extra copy">
+          <dt>As non-primary</dt>
           <dd>{relay.hinted_records}</dd>
         </div>
       </dl>
