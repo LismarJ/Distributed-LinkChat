@@ -2,7 +2,8 @@
 # Show every relay: its state, how many of the others it sees, how much it holds.
 #
 #   scripts/native/status.sh                    asked from any node that is running
-#   scripts/native/status.sh linkchat-relay-5   asked from that one
+#   scripts/native/status.sh 5                  asked from relay 5
+#   scripts/native/status.sh linkchat-client-0  asked from that container
 #   scripts/native/status.sh --json             for other scripts
 #
 # During a partition the answer depends on who asks: a node shows only its own side.
@@ -17,9 +18,10 @@ for argument in "$@"; do
   case "${argument}" in
     --json) options+=(--json) ;;
     -*)
-      echo "usage: $(basename "$0") [--json] [container name]" >&2
+      echo "usage: $(basename "$0") [--json] [relay number or container name]" >&2
       exit 64
       ;;
+    [0-9]) from="$(relay_name "${argument}")" ;;
     *) from="${argument}" ;;
   esac
 done
