@@ -161,17 +161,17 @@ What this changes:
 
 ### The December steps
 
-| Step | Owner | Person-days | Calendar | State, 25 Dec |
+| Step | Owner | Person-days | Calendar | State, 26 Dec |
 |---|---|---|---|---|
 | S0 | Both | 0.25 each | 22 Dec morning | Done, except the joint reading and X3 |
 | S1 | A | 1.75 | 22–23 Dec | **Merged** (pull request 24) |
 | S2a | B | 1.75 | 22–23 Dec | **Merged** (pull request 22) |
-| S3 | A | 3.0 | 24–26 Dec | **Merged** (pull request 25), except `inspect`, which waits for S4 |
-| S4 | B | 2.5 | 24–25 Dec, and the end-to-end on 27 Dec afternoon | Started: `feat/p2-s4-directory` has the directory and some of the scripts |
+| S3 | A | 3.0 | 24–26 Dec | **Merged** (pull request 25), except `inspect`, which came with S4 |
+| S4 | B | 2.5 | 24–25 Dec, and the end-to-end on 27 Dec afternoon | **Merged** (pull request 26) |
 | S2b (TLS) | B | 1.0 | 26 Dec | — |
-| S5f | B | 0.5 | 27 Dec morning | — |
+| S5f | B | 0.5 | 27 Dec morning | Written: `test/p2-s5f-fake-partitions`, not merged |
 | S5 | A | 3.0 | 27–29 Dec | — |
-| S6 | B | 2.0 | 28–29 Dec | — |
+| S6 | B | 2.0 | 28–29 Dec | Started: `feat/p2-s6-scenarios` |
 | S7 | A 1.5, B 1.0 | — | 30 Dec, and 31 Dec morning for Dev A | — |
 | S9 (Ray baseline) | B | 0.5 | 31 Dec morning | — |
 | S8 | Both | 1.0 each | 31 Dec afternoon, 1 Jan morning | — |

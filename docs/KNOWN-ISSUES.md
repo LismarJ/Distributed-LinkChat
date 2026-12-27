@@ -1,8 +1,9 @@
 # Known problems and limits
 
 What fails, what is missing and what the system will not do. Written on 25 December 2026 from
-the code of the branch `feat/p2-s3-relay-node`. "Tested" and "measured" mean that we ran it
-that day on one Windows laptop, unless a line says otherwise.
+the code of the branch `feat/p2-s3-relay-node`, and updated on 26 December. "Tested" and
+"measured" mean that we ran it on one of those days on one Windows laptop, unless a line says
+otherwise.
 
 **How to use this record**
 
@@ -20,29 +21,8 @@ in some conditions. **Low:** an annoyance.
 
 | # | Problem | Severity | Who fixes it, and when |
 |---|---|---|---|
-| K3 | A full relay does not refill in 5 seconds | Medium | Not assigned |
 | K5 | The relay ignores one setting and misreads two | Low | Not assigned. The first half ends with S2b |
-| K6 | A held message can appear late | Low | Not assigned |
-| K7 | `status` is slow with many mailboxes | Low | Not assigned |
 | K8 | Some tests fail on Windows | Low | Not assigned |
-
-### K3. A full relay does not refill in 5 seconds
-
-A relay that restarts asks the others for its messages, and starts to serve after at most
-5 seconds. Measured with one other relay that holds 50 000 messages, without a network:
-
-| Mailboxes | Messages to send | Time needed | Sent after 5 s |
-|---|---|---|---|
-| 100 | 17 000 | 5.4 s | 15 872 |
-| 10 000 | 16 760 | 13.6 s | 5 632 |
-
-**Why:** each page reads the whole store again and calculates where every mailbox belongs.
-
-**Effect:** the relay serves with part of its mail. Readers ask every relay, so they still get
-the rest from the other copies. But those messages have one copy less until repair (K11)
-exists. A demonstration holds far fewer messages, so it does not reach this.
-
-**Fix:** keep the store sorted by mailbox, and calculate each placement once.
 
 ### K5. The relay ignores one setting and misreads two
 
@@ -50,21 +30,6 @@ exists. A demonstration holds far fewer messages, so it does not reach this.
   starts without encryption and does not say so.
 - `LINKCHAT_MISSES_TO_UNREACHABLE` and `LINKCHAT_HITS_TO_REACHABLE` lose their decimals, so
   `0.5` becomes `0`. Then one missed probe is enough to call a relay unreachable.
-
-### K6. A held message can appear late
-
-A message that waits for an earlier one is hidden for 30 seconds, and then the client tells
-the browser to refresh. Sometimes the timer ends a few milliseconds early. The browser finds
-nothing new, and shows the message only when something else happens in that conversation.
-
-This is why `test_a_held_message_is_announced_again_when_released` fails now and then. The
-bug is from phase 1 ([guide](guides/2026-12-22-simplification-guide.md) §7).
-
-### K7. `status` is slow with many mailboxes
-
-It took 79 ms in a relay with 10 000 mailboxes, and 1 ms with 100. During that time the relay
-answers nobody else, and every open relay panel asks every 2 seconds. The cause is the same
-as in K3: it calculates where every mailbox belongs.
 
 ### K8. Some tests fail on Windows
 
@@ -77,8 +42,8 @@ as in K3: it calculates where every mailbox belongs.
 
 | # | Missing | What it means today | Step |
 |---|---|---|---|
-| K11 | Repair between running relays | A relay that misses a copy while it is running gets it back only if it restarts | S5 |
-| K12 | TLS | A program that says it is a relay is believed. Tested: a stranger downloaded envelopes that way. Their content is encrypted, but the mailbox ids are visible. When S5 adds `push`, a stranger will be able to store that way too | S2b, the first step to be cut if time runs out |
+| K11 | Repair between running relays | A relay that misses a copy while it is running gets it back only if it restarts. The relays already answer `digest`, `push` and `fetch_ids`, but none asks | S5 |
+| K12 | TLS | A program that says it is a relay is believed. Tested: a stranger downloaded envelopes that way. Their content is encrypted, but the mailbox ids are visible. Relays answer `push` since 26 December, so a stranger can also store that way, without the limits for clients: up to 8 000 records per mailbox instead of 1 000, and with any expiry, even after seven days | S2b, the first step to be cut if time runs out |
 | K14 | Telling the user when a relay has another list of relays | Report 4 §3.6 says that the client warns the user. It only writes `roster.mismatch` in its log, while the relay panel is open | None (question F6 of the freeze) |
 | K15 | Deleting junk that nobody can open | A mailbox full of junk accepts nothing new until the junk expires | Not decided (candidate X3) |
 
@@ -147,6 +112,12 @@ K2 as well. Remember it when phase 3 compares the two versions.
 | K10: the Docker image still started Ray | S4: one image without Ray, with the roles `relay` and `client` |
 | K13: `python -m linkchat.native inspect` did not exist | S4: `native/inspection.py`, and `scripts/native/status.sh` |
 | K16: the S4 branch used code that S1 removed | `b6297e7` |
+| K3: a full relay did not refill in 5 seconds (13.6 s for 10 000 mailboxes) | `7628b5b`: 0.09 s. Each mailbox is placed once and pages go in order |
+| K7: `status` took 79 ms with 10 000 mailboxes | `7628b5b`: 3.6 ms, and 70 ms the first time |
+| K6: a held message could appear late, because its timer ended a little early | `3f21fde`: the client looks again and waits the rest |
+| K27: after a restart, a client never announced a message that was held before | `3f21fde` |
+| K28: collecting 1 000 waiting messages took 38.8 s, because every message ordered the whole conversation again | `3f21fde`: 0.6 s |
+| K29: the random tests ran a copy of the relay, so a real relay that kept nothing passed them | `9c7da4b`: they run the real one ([ADR-0034](decisions/0034-one-home-for-each-rule.md)) |
 
 The defects found in the review of 25 November, before the submission, are in
 [their own guide](guides/2026-11-25-review-and-durability-fixes.md).

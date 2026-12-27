@@ -35,9 +35,10 @@ and the team confirmed on 21 December that it exists
 4. [`CONTRIBUTING.md`](CONTRIBUTING.md), how to set up, test and submit a change.
 5. [`KNOWN-ISSUES.md`](KNOWN-ISSUES.md), what fails, what is missing and what the system will not do.
 
-ADRs 0020 to 0033 record the decisions. The last one,
-[ADR-0033](decisions/0033-simplify-the-phase-2-design.md), simplified the design on
-22 December and says what each cut costs. Report 3 is history.
+ADRs 0020 to 0034 record the decisions. [ADR-0033](decisions/0033-simplify-the-phase-2-design.md)
+simplified the design on 22 December and says what each cut costs.
+[ADR-0034](decisions/0034-one-home-for-each-rule.md) says which module is the home of each rule.
+Report 3 is history.
 
 **For phase 1:** [`design/ray-architecture.md`](design/ray-architecture.md) has the design, [`design/fault-tolerance.md`](design/fault-tolerance.md) the failures, edge cases and tradeoffs, and [`experiments/2026-11-26-phase-1-initial-experiments.md`](experiments/2026-11-26-phase-1-initial-experiments.md) the measured numbers. Two documents serve every phase: [`planning/phase-plan.md`](planning/phase-plan.md), how the three relate, and [`design/behavioral-contract.md`](design/behavioral-contract.md), the frozen contract both implementations are measured against.
 
@@ -152,6 +153,7 @@ ADRs live in [`decisions/`](decisions/), numbered, in the form *context → opti
 | [0031](decisions/0031-retire-the-ray-runtime.md) | Measure the Ray system, tag it, then remove it from `main` | Accepted 2026-12-21 |
 | [0032](decisions/0032-freeze-the-phase-2-interfaces-as-code.md) | Freeze the phase 2 interfaces as code, with thirteen corrections to the design | Accepted 2026-12-22 |
 | [0033](decisions/0033-simplify-the-phase-2-design.md) | Simplify the phase 2 design: relays never delete extra copies, no tombstones, clients ask once a second, one limit on calls, one fault file, one report | Accepted 2026-12-22 |
+| [0034](decisions/0034-one-home-for-each-rule.md) | One home for each rule of the relay and the client: the tests run real relays, the store pages what it gives, one function orders a conversation | Proposed 2026-12-26 |
 
 
 
