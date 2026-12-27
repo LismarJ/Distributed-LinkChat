@@ -1,31 +1,47 @@
-"""Sync on restart (R6) and hinted handoff (R7). Repair over the RelayPeers port.
+"""Repair: every record back on the relays it belongs to, after any failure or split.
 
-They bring a message back to three copies after a failure, so that the next two
-failures cannot lose it either. `tests/test_repair.py` pins the behaviour.
+Two ways, both over `RelayPeers` and a `MailboxStore`, so they run the same in the
+tests' cluster and over the real network:
 
-Both work through `RelayPeers` and a `MailboxStore`, so they run the same over
-the fake transport of the tests and over the real network.
+- **`resync`, when a relay starts.** It is empty, so it asks every other relay at once
+  for the records of every mailbox it is a primary of. Since every `sent` record is on
+  three relays and at most two are down, at least one holder answers. It never waits
+  past `SYNC_DEADLINE_S`.
+- **`Repair`, while it runs.** Relays compare what they hold two by two, and copy what
+  is missing. One rule covers a relay that dies, one that returns and a partition that
+  heals: a record belongs on the first three relays of its preference list that can be
+  reached.
 
-- **R6, sync on restart.** A relay that starts empty asks every other relay, at
-  once, for the records of every mailbox it is a primary of
-  (`RelayPeers.pull_page`), and `absorb`s each page as it arrives. Since every
-  acknowledged record is on three relays and at most two are down, at least one
-  holder answers. It never waits past `SYNC_DEADLINE_S`.
-- **R7, hinted handoff.** A stand-in holding a record for an unreachable primary
-  (`record.hint == primary`) tries to deliver it (`RelayPeers.handoff`). When the
-  primary confirms, the stand-in drops its copy (`store.forget_record`).
+Neither ever deletes a copy (ADR-0033). What to compare, what to copy and what counts
+as confirmed is decided in `repair_plan.py`.
 """
 
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Set as AbstractSet
 from contextlib import suppress
-from dataclasses import replace
-from typing import NamedTuple
+from dataclasses import dataclass
+from itertools import zip_longest
+from typing import NamedTuple, TypeVar
 
+from .constants import CHUNK_BUNDLES, CHUNK_RECORDS, DIGEST_BATCH, WRITE_COPIES
+from .digests import mailbox_digest
 from .mailbox import MailboxStore
-from .ports import Clock, RelayError, RelayPeers, StoreOutcome
-from .types import RelayName
+from .ports import (
+    DigestAnswer,
+    DigestQuery,
+    PeerReply,
+    PushBatch,
+    Record,
+    RelayError,
+    RelayPeers,
+    StoreOutcome,
+)
+from .repair_plan import ConfirmationBook, difference, to_compare
+from .ring import target_set
+from .types import EnvelopeId, Epoch, MailboxId, RelayName, UserId
 
 SYNC_DEADLINE_S = 5.0
 """A relay that is alone must not wait: what it misses, anti-entropy brings later."""
@@ -86,54 +102,169 @@ async def resync(
     return SyncOutcome(peers_answered=len(answered), records=stored)
 
 
-async def handoff_round(
-    this_relay: RelayName,
-    store: MailboxStore,
-    peers: RelayPeers,
-    *,
-    clock: Clock,
-) -> int:
-    """Return hinted records to their primaries; drop our copy on success. R7.
+@dataclass(slots=True)
+class RoundReport:
+    """What one round did. A peer that goes silent half way leaves the rest at zero."""
 
-    For each primary this relay is covering for (`store.hinted_primaries()`),
-    hand the hinted records to that primary (`peers.handoff`) and, only if that
-    succeeds, `store.forget_record` each one locally. Returns how many records
-    were handed off and dropped. A primary still unreachable is left for the next
-    round; the stand-in keeps serving the record meanwhile.
+    compared: int = 0
+    """Mailboxes the peer compared with ours."""
 
-    Two details the fault-tolerance argument rests on. The hint is cleared before
-    handing a record over (`replace(..., hint=None)`): the record is the primary's
-    own now, so leaving the hint set would make the primary think it is standing
-    in for itself and hand the record straight back. And the local copy is dropped
-    with `forget_record`: the record has *moved*, not been acknowledged. Confirm
-    the primary has it *then* drop ours, so that a failure between the two leaves
-    a harmless duplicate, never a gap.
+    differing: int = 0
+    given: int = 0
+    """Records the peer took."""
+
+    taken: int = 0
+    """Records we did not have and now do."""
+
+    bundles: int = 0
+    """Key bundles sent to it."""
+
+
+class Repair:
+    """Comparing with one peer at a time, and copying what is missing.
+
+    It knows how to read an answer (freeze, section 4, rules 9 to 13), so its caller
+    only says which peer, and which relays can be reached.
     """
-    handed = 0
-    for primary in store.hinted_primaries():
-        if primary == this_relay:
-            # Never hand a record to ourselves. `forget_record` is only safe
-            # once a *different* relay has confirmed it holds the record; a
-            # self-handoff confirms nothing, because the absorb and the forget
-            # hit the same store under the same `envelope_id`, so the forget
-            # deletes exactly what the absorb stored. If the stand-in we
-            # absorbed from was the last other holder, the record is gone. A
-            # hint naming us is a record we are a primary of and should simply
-            # keep, so clear the hint rather than act on it.
-            for record in store.hinted_for(primary):
-                store.clear_hint(record.mailbox_id, record.envelope_id)
-            continue
-        records = store.hinted_for(primary)
-        if not records:
-            continue
-        payload = [replace(record, hint=None) for record in records]
-        try:
-            await peers.handoff(primary, payload)
-        except RelayError:
-            # Primary still unreachable, or it refused at least one record: keep
-            # our copies and serve them; the next round tries again.
-            continue
-        for record in records:
-            if store.forget_record(record.mailbox_id, record.envelope_id):
-                handed += 1
-    return handed
+
+    def __init__(
+        self,
+        this_relay: RelayName,
+        names: Sequence[RelayName],
+        store: MailboxStore,
+        peers: RelayPeers,
+    ) -> None:
+        self._this = this_relay
+        self._names = tuple(names)
+        self._store = store
+        self._peers = peers
+        self._book = ConfirmationBook(this_relay, names)
+
+    async def round(
+        self, peer: RelayName, reachable: AbstractSet[RelayName]
+    ) -> RoundReport:
+        """Compare everything that belongs on `peer`, and copy both ways.
+
+        `reachable` are the peers this relay can reach. A `peer` that fails or goes
+        silent ends the round normally: the next one starts again, and every step can
+        be repeated.
+        """
+        report = RoundReport()
+        held = self._store.held()
+        self._book.keep_only(held)
+        with suppress(RelayError):
+            await self._round(peer, reachable | {self._this}, held, report)
+        return report
+
+    def under_replicated(
+        self, reachable: AbstractSet[RelayName], epochs: Mapping[RelayName, Epoch]
+    ) -> int:
+        """`RelayStatus.under_replicated`: how many of our records are not known to be
+        on three targets. `epochs` is the run each peer is in, as last seen."""
+        held = self._store.held()
+        everywhere = reachable | {self._this}
+        if len(everywhere) < WRITE_COPIES:
+            return sum(len(ids) for ids in held.values())
+        return self._book.under_replicated(held, everywhere, epochs)
+
+    # -- one round ----------------------------------------------------------
+
+    async def _round(
+        self,
+        peer: RelayName,
+        reachable: AbstractSet[RelayName],
+        held: Mapping[MailboxId, Sequence[EnvelopeId]],
+        report: RoundReport,
+    ) -> None:
+        mailboxes = to_compare(peer, held, self._names, reachable)
+        users = self._store.users()
+        while mailboxes or users:
+            asked = mailboxes[:DIGEST_BATCH]
+            reply = await self._peers.digest(
+                peer,
+                DigestQuery(
+                    {mailbox: mailbox_digest(held[mailbox]) for mailbox in asked},
+                    users[:DIGEST_BATCH],
+                ),
+            )
+            answer = reply.value
+            # An absent mailbox was not compared, because the answer was full (rule 11).
+            absent = [
+                m for m in asked if m not in answer.equal and m not in answer.differing
+            ]
+            if asked and len(absent) == len(asked):
+                return  # It compares at least one, so this peer does not answer us.
+            report.compared += len(asked) - len(absent)
+            mailboxes = absent + mailboxes[DIGEST_BATCH:]
+            users = users[DIGEST_BATCH:]
+            for mailbox in asked:
+                if mailbox in answer.equal:
+                    # Only what the digest covered, not what arrived since (rule 10).
+                    self._book.confirm(peer, reply.epoch, mailbox, held[mailbox])
+            await self._settle(peer, reply, asked, reachable, report)
+
+    async def _settle(
+        self,
+        peer: RelayName,
+        reply: PeerReply[DigestAnswer],
+        asked: Sequence[MailboxId],
+        reachable: AbstractSet[RelayName],
+        report: RoundReport,
+    ) -> None:
+        """Copy what one answer says is missing. First give, then take."""
+        give: list[Record] = []
+        ask: list[tuple[MailboxId, list[EnvelopeId]]] = []
+        for mailbox in asked:
+            theirs = reply.value.differing.get(mailbox)
+            if theirs is None:
+                continue
+            report.differing += 1
+            self._book.confirm(peer, reply.epoch, mailbox, theirs)  # rule 12
+            targets = target_set(mailbox, self._names, reachable)
+            missing = difference(
+                self._store.ids(mailbox), theirs, we_belong=self._this in targets
+            )
+            give += self._store.records(mailbox, missing.give)
+            ask.append((mailbox, missing.ask))
+
+        bundles = self._store.bundles(reply.value.missing_users)
+        await self._give(peer, give, bundles, report)
+        for mailbox, ids in ask:
+            for chunk in _chunks(ids, CHUNK_RECORDS):
+                found = await self._peers.fetch_ids(peer, mailbox, chunk)
+                outcomes = self._store.absorb(found.value)
+                report.taken += outcomes.count(StoreOutcome.STORED)
+
+    async def _give(
+        self,
+        peer: RelayName,
+        records: Sequence[Record],
+        bundles: Mapping[UserId, bytes],
+        report: RoundReport,
+    ) -> None:
+        for some, users in zip_longest(
+            _chunks(records, CHUNK_RECORDS),
+            _chunks(list(bundles), CHUNK_BUNDLES),
+            fillvalue=(),
+        ):
+            batch = PushBatch(
+                # Not what was acknowledged while the chunks before it were on their way.
+                [r for r in some if self._store.has(r.mailbox_id, r.envelope_id)],
+                {user: bundles[user] for user in users},
+            )
+            reply = await self._peers.push(peer, batch)
+            report.bundles += len(batch.bundles)
+            for record, outcome in zip(batch.records, reply.value, strict=True):
+                if outcome.accepted:  # one that is full is offered again next time
+                    report.given += 1
+                    self._book.confirm(
+                        peer, reply.epoch, record.mailbox_id, [record.envelope_id]
+                    )
+
+
+Item = TypeVar("Item")
+
+
+def _chunks(items: Sequence[Item], size: int) -> Iterator[Sequence[Item]]:
+    for start in range(0, len(items), size):
+        yield items[start : start + size]

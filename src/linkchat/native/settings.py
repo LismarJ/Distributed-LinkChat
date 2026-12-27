@@ -25,6 +25,7 @@ from linkchat.core.types import RelayName
 
 from .faults import FaultTable
 from .reachability import HITS_TO_REACHABLE, MISSES_TO_UNREACHABLE, PROBE_INTERVAL_S
+from .relay import REPAIR_INTERVAL_S
 
 ENV_NODE_NAME = "LINKCHAT_NODE_NAME"
 ENV_DATA_DIR = "LINKCHAT_DATA_DIR"
@@ -58,6 +59,7 @@ class RelaySettings:
     misses_to_unreachable: int
     hits_to_reachable: int
     sync_deadline_s: float
+    repair_interval_s: float
     log_level: str
 
 
@@ -97,6 +99,9 @@ def for_relay(env: Mapping[str, str]) -> RelaySettings:
             env, "LINKCHAT_HITS_TO_REACHABLE", _count, HITS_TO_REACHABLE
         ),
         sync_deadline_s=_read(env, "LINKCHAT_SYNC_DEADLINE_S", _seconds, SYNC_DEADLINE_S),
+        repair_interval_s=_read(
+            env, "LINKCHAT_REPAIR_INTERVAL_S", _seconds, REPAIR_INTERVAL_S
+        ),
         log_level=_log_level(env),
     )
 
