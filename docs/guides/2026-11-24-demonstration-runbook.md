@@ -27,7 +27,7 @@ Two people present. One drives the terminal, the other drives the browsers and d
 
 The 20 skipped tests are the client crash-consistency cases. They need `fork` and `SIGKILL`, so they are skipped on a Windows host and run on Linux. If the defense machine is Linux, expect 527 passed and no skips. Say this if asked rather than letting a grader find a skip and wonder.
 
-**Record the resource measurements during rehearsal.** The target setup has ten containers: one head, seven relay nodes and two clients. `--shm-size 1g` per container is already set in `scripts/env.sh` for the Ray object store. Record Docker Desktop peak memory use; do not use estimates as rehearsal results. The **image size is measured: 498,384,886 bytes (475 MiB)**.
+**Record the resource measurements during rehearsal.** The target setup has ten containers: one head, seven relay nodes and two clients. `--shm-size 1g` per container is already set in `scripts/env.sh` (of the branch `ray-prototype`) for the Ray object store. Record Docker Desktop peak memory use; do not use estimates as rehearsal results. The **image size is measured: 498,384,886 bytes (475 MiB)**.
 
 **Timing.** A cold `--build` is the slow part. Build the night before and never during the defense. Bring-up from a built image takes about 40 seconds.
 

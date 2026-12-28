@@ -19,14 +19,13 @@ the fake transport of the tests and over the real network.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable, Mapping
 from contextlib import suppress
 from dataclasses import replace
 from typing import NamedTuple
 
 from .mailbox import MailboxStore
 from .ports import Clock, RelayError, RelayPeers, StoreOutcome
-from .types import RelayName, UserId
+from .types import RelayName
 
 SYNC_DEADLINE_S = 5.0
 """A relay that is alone must not wait: what it misses, anti-entropy brings later."""
@@ -47,10 +46,10 @@ async def resync(
     store: MailboxStore,
     peers: RelayPeers,
     *,
-    take_bundles: Callable[[Mapping[UserId, bytes]], None] = lambda _: None,
     deadline_s: float = SYNC_DEADLINE_S,
 ) -> SyncOutcome:
-    """Refill `store` from the peers, for every mailbox `this_relay` owns. R6.
+    """Refill `store` from the peers: every mailbox `this_relay` owns, and the key
+    bundles. R6.
 
     Every peer is asked at once, so one that hangs costs no time to the others.
     Each page is absorbed as it arrives: what came before a failure or the deadline
@@ -75,7 +74,7 @@ async def resync(
                 return  # Another holder of each record answers.
             outcomes = store.absorb(page.records)
             stored += sum(outcome is StoreOutcome.STORED for outcome in outcomes)
-            take_bundles(page.bundles)
+            store.absorb_bundles(page.bundles)
             cursor = page.next_cursor
             if cursor is None:
                 answered.append(peer)

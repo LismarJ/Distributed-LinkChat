@@ -1,8 +1,9 @@
 """Every relay, as a client sees it: `RelayDirectory` over the transport.
 
 A client runs no detector. What it knows about the relays is how its own last calls
-went: one that did not answer is skipped for `QUARANTINE_S`, and then tried again, so
-that a burst of messages does not wait for the same dead relay each time.
+went: one that did not answer is skipped for `QUARANTINE_S`. The next call after that
+sends a question to see whether it is back, and does not wait for the answer. So only
+the messages sent when a relay dies wait for it.
 
 That only saves time. A relay skipped by mistake is one more relay that did not
 answer, which every caller already handles.
@@ -11,8 +12,8 @@ answer, which every caller already handles.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
-import os
 import ssl
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
@@ -37,23 +38,15 @@ from linkchat.core.types import (
     UserId,
 )
 
-from . import faults
 from .bodies import Ack, Fetch, GetPrekeys, PublishPrekeys
 from .contracts import ConnectDirectory, Op, Resolver
+from .faults import FaultTable
 from .transport import Transport
 
 log = logging.getLogger(__name__)
 
 QUARANTINE_S = 3.0
 """How long a relay that did not answer is skipped."""
-
-SILENT_S = 1.0
-"""A call abandoned by its caller counts as a failure if it had waited this long.
-
-Several callers have a limit of their own, as long as the transport's or shorter. When
-theirs ends first, the call is cancelled and nobody says that the relay was silent. A
-call abandoned sooner says nothing: its caller may have the answer from another relay.
-"""
 
 _LOGGED_ROSTER_CHARS = 32
 
@@ -68,16 +61,17 @@ class Directory:
         clock: Clock,
         *,
         tls: ssl.SSLContext | None = None,
-        fault_table: faults.FaultTable | None = None,
+        faults: FaultTable | None = None,
     ) -> None:
         self._names = roster.names
         self._fingerprint = roster.fingerprint
         self._clock = clock
         self._transport = Transport(
-            caller=CLIENT_CALLER, resolve=resolve, tls=tls, faults=fault_table
+            caller=CLIENT_CALLER, resolve=resolve, tls=tls, faults=faults
         )
         self._skip_until: dict[RelayName, float] = {}
         self._reported: dict[RelayName, str] = {}
+        self._looks: set[asyncio.Task[None]] = set()
 
     @property
     def relay_names(self) -> Sequence[RelayName]:
@@ -89,18 +83,31 @@ class Directory:
         return Gateway(name, self)
 
     async def call(self, name: RelayName, op: Op, body: Any) -> Any:
-        """One call, unless `name` failed a moment ago. What it returned, or raises."""
-        started = self._clock.monotonic()
-        if started < self._skip_until.get(name, started):
+        """One call, unless `name` failed a moment ago. What it returned, or raises.
+
+        After the pause the relay may still be dead, and a dead machine does not refuse:
+        it stays silent. So a question of our own goes to look, and this call fails at
+        once instead of making a message wait.
+        """
+        if name in self._skip_until:
+            if self._clock.monotonic() >= self._skip_until[name]:
+                self._skip(name)  # nobody else goes to look meanwhile
+                look = asyncio.create_task(self._look(name))
+                self._looks.add(look)  # asyncio alone would let it be collected
+                look.add_done_callback(self._looks.discard)
             raise RelayUnreachable(f"{name} did not answer a moment ago")
+        return await self._ask(name, op, body)
+
+    async def _look(self, name: RelayName) -> None:
+        with contextlib.suppress(RelayError):
+            await self._ask(name, Op.STATUS, None)
+
+    async def _ask(self, name: RelayName, op: Op, body: Any) -> Any:
+        """One call, and what it says about the relay."""
         try:
             response = await self._transport.call(name, op, body)
         except RelayUnreachable:
             self._skip(name)
-            raise
-        except asyncio.CancelledError:
-            if self._clock.monotonic() - started >= SILENT_S:
-                self._skip(name)
             raise
         except RelayError:
             self._skip_until.pop(name, None)  # it refused, so it is alive
@@ -137,10 +144,8 @@ class Gateway:
     async def fetch(
         self,
         mailbox_id: MailboxId,
-        credential: Credential,
         skip: Sequence[EnvelopeId] = (),
     ) -> Sequence[Record]:
-        """`credential` is not sent: reading needs no proof."""
         records: Sequence[Record] = await self._call(Op.FETCH, Fetch(mailbox_id, skip))
         return records
 
@@ -173,17 +178,11 @@ def connect_directory(
     *,
     resolve: Resolver | None = None,
     tls: ssl.SSLContext | None = None,
+    faults: FaultTable | None = None,
 ) -> RelayDirectory:
-    """Every relay, as a client sees it. Opens nothing until called.
-
-    Raises `BadFaults`, a `ValueError`, if a fault file is configured and wrong.
-    """
+    """Every relay, as a client sees it. Opens nothing until called."""
     return Directory(
-        roster,
-        resolve or roster.addresses,
-        SystemClock(),
-        tls=tls,
-        fault_table=faults.from_env(os.environ),
+        roster, resolve or roster.addresses, SystemClock(), tls=tls, faults=faults
     )
 
 

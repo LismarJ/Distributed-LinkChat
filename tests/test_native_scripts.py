@@ -17,15 +17,19 @@ from linkchat.core.roster import (
 )
 from linkchat.native.faults import FaultTable
 
+BASH = shutil.which("bash")
+"""The one on the PATH. On Windows, plain `bash` would be the one of WSL."""
+
 SCRIPTS = Path(__file__).resolve().parent.parent / "scripts" / "native"
 ENV = SCRIPTS / "env.sh"
 
-pytestmark = pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
+pytestmark = pytest.mark.skipif(BASH is None, reason="needs bash")
 
 
 def run(command: str, **env: str) -> str:
+    assert BASH
     result = subprocess.run(
-        ["bash", "-euc", f'source "$1"; {command}', "bash", str(ENV)],
+        [BASH, "-euc", f'source "$1"; {command}', "bash", str(ENV)],
         env={"PATH": "/usr/bin:/bin", **env},
         capture_output=True,
         text=True,
@@ -72,8 +76,9 @@ CLIENTS = ("linkchat-client-0", "linkchat-client-1")
 
 
 def partition(folder: Path, *nodes: str) -> subprocess.CompletedProcess[str]:
+    assert BASH
     return subprocess.run(
-        ["bash", str(SCRIPTS / "partition.sh"), *nodes],
+        [BASH, str(SCRIPTS / "partition.sh"), *nodes],
         env={"PATH": "/usr/bin:/bin", "LINKCHAT_FAULTS_DIR": str(folder)},
         capture_output=True,
         text=True,

@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from enum import StrEnum
@@ -156,10 +156,6 @@ class SessionRow:
     x3dh_header: bytes | None
 
 
-Seal = Callable[[Payload], bytes]
-"""Turns a payload into the finished envelope: encode, pad, encrypt."""
-
-
 class History:
     def __init__(self, path: str | Path, me: UserId | None = None) -> None:
         self._me: UserId | None = me
@@ -170,6 +166,9 @@ class History:
         self._conn = sqlite3.connect(
             str(path), isolation_level=None, check_same_thread=False
         )
+        # One program at a time. Two would encrypt with the same keys, and the other
+        # user could read only one of them. Before WAL, which takes the lock.
+        self._conn.execute("PRAGMA locking_mode=EXCLUSIVE")
         self._conn.execute("PRAGMA journal_mode=WAL")
         self._conn.execute("PRAGMA synchronous=FULL")
         self._conn.execute("PRAGMA foreign_keys=ON")
@@ -328,24 +327,6 @@ class History:
 
     # -- sending ------------------------------------------------------------
 
-    def queue_outgoing(
-        self,
-        peer: UserId,
-        text: str,
-        *,
-        sent_at: float,
-        expires_at: float,
-        seal: Seal,
-    ) -> EnvelopeId:
-        """Record a message and its outbox entry, sealing it synchronously.
-
-        For a `seal` that needs no stored state. Encrypted messages go through
-        `next_payload` and `queue_sealed`, which also store the ratchet.
-        """
-        with self._tx() as db:
-            payload = self._payload(db, peer, text, sent_at)
-            return self._insert_outgoing(db, peer, payload, seal(payload), expires_at)
-
     def next_payload(self, peer: UserId, text: str, *, sent_at: float) -> Payload:
         """The payload of the next message to `peer`. Stores nothing.
 
@@ -482,17 +463,6 @@ class History:
         ).fetchone()
         return row is not None
 
-    def commit_incoming(
-        self, peer: UserId, eid: EnvelopeId, payload: Payload, received_at: float
-    ) -> bool:
-        """Store a received message. False, storing nothing, if already seen.
-
-        Acknowledge to relays only after this returns. Encrypted messages use
-        `commit_opened`, which also stores the ratchet.
-        """
-        with self._tx() as db:
-            return self._insert_incoming(db, peer, eid, payload, received_at)
-
     def commit_opened(
         self,
         peer: UserId,
@@ -504,7 +474,8 @@ class History:
     ) -> bool:
         """Store a received message and the peer's sessions together.
 
-        False, storing nothing at all, if `eid` was already seen.
+        False, storing nothing at all, if `eid` was already seen. Acknowledge to
+        relays only after this returns.
         """
         with self._tx() as db:
             if not self._insert_incoming(db, peer, eid, payload, received_at):
@@ -575,7 +546,7 @@ class History:
     # -- reading ------------------------------------------------------------
 
     def messages(self, peer: UserId) -> list[StoredMessage]:
-        """In storage order. Display order is `ordering.order_messages`."""
+        """In storage order. Display order is `ordering.timeline`."""
         rows = self._conn.execute(
             "SELECT envelope_id, peer, direction, text, clock_low, clock_high, prev,"
             " sent_at, state, received_at FROM messages WHERE peer = ? ORDER BY rowid",

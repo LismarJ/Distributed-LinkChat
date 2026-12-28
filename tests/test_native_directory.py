@@ -21,20 +21,19 @@ from linkchat.core.ports import (
 from linkchat.core.replication import send_to_three
 from linkchat.core.roster import Address, Roster
 from linkchat.core.types import Credential, RelayName, UserId
-from linkchat.native.contracts import Op
+from linkchat.native import transport
+from linkchat.native.contracts import Op, OpSpec
 from linkchat.native.directory import (
     QUARANTINE_S,
-    SILENT_S,
     Directory,
     connect_directory,
 )
-from linkchat.native.faults import BadFaults
+from linkchat.native.faults import FaultTable
 
-from .conftest import FakeClock
+from .fakes.clock import FakeClock
 from .test_native_server import ME, OTHER, ROSTER, Relay, serving, until
 from .test_native_wire import ENVELOPE, MAILBOX, RECORD, RESPONSES, STATUS
 
-NO_CREDENTIAL = Credential(b"")
 USER = UserId("c" * 64)
 
 
@@ -64,7 +63,7 @@ def client(door: Door, clock: FakeClock) -> Directory:
 CALLS: dict[Op, tuple[Callable[[RelayGateway], Awaitable[Any]], tuple[object, ...]]] = {
     Op.STORE: (lambda g: g.store(RECORD), (RECORD,)),
     Op.FETCH: (
-        lambda g: g.fetch(MAILBOX, NO_CREDENTIAL, [ENVELOPE]),
+        lambda g: g.fetch(MAILBOX, [ENVELOPE]),
         (MAILBOX, (ENVELOPE,)),
     ),
     Op.PUBLISH_PREKEYS: (
@@ -99,7 +98,7 @@ async def test_without_a_resolver_the_roster_says_where_they_are(relay: Relay) -
     async with serving(relay) as address:
         here = f"127.0.0.1:{address.port}"
         roster = Roster.parse(f"relay-0={here},relay-1={here},relay-2={here}")
-        assert await connect_directory(roster).gateway(ME).fetch(MAILBOX, NO_CREDENTIAL)
+        assert await connect_directory(roster).gateway(ME).fetch(MAILBOX)
 
 
 def test_it_knows_every_relay_and_no_other() -> None:
@@ -130,8 +129,37 @@ async def test_a_relay_that_failed_is_left_alone_for_a_while(
         assert len(door.asked) == 1, "nobody went to look"
 
         clock.advance(0.1)
+        with pytest.raises(RelayUnreachable):
+            await directory.gateway(ME).store(RECORD)
+        await until(lambda: not directory._looks)
+        assert [op for op, *_ in relay.calls] == [Op.STATUS]
+
         await directory.gateway(ME).store(RECORD)
-        assert len(relay.calls) == 1
+        assert [op for op, *_ in relay.calls] == [Op.STATUS, Op.STORE]
+
+
+async def test_no_call_waits_for_a_relay_that_may_still_be_dead(
+    relay: Relay, clock: FakeClock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A dead machine does not refuse, it stays silent, and a call to it takes its whole
+    time limit. One question goes to look, and no message waits for the answer."""
+    monkeypatch.setattr(transport, "OPS", dict.fromkeys(Op, OpSpec(timeout_s=0.1)))
+    async with serving(relay) as address:
+        door = Door(address)
+        directory = client(door, clock)
+        relay.gate.clear()
+        with pytest.raises(RelayUnreachable):
+            await directory.gateway(ME).store(RECORD)
+
+        for _ in range(2):  # still silent after the first pause
+            door.asked.clear()
+            clock.advance(QUARANTINE_S)
+            calls = (directory.gateway(ME).store(RECORD) for _ in range(10))
+            async with asyncio.timeout(0.05):
+                results = await asyncio.gather(*calls, return_exceptions=True)
+            assert {type(result) for result in results} == {RelayUnreachable}
+            await until(lambda: not directory._looks)
+            assert door.asked == [ME], "only the question"
 
 
 async def test_only_the_relay_that_failed_is_skipped(
@@ -155,40 +183,42 @@ async def test_a_relay_that_answers_with_an_error_is_alive(
         directory = client(Door(address), clock)
         relay.failure = error("why")
         with pytest.raises(error):
-            await directory.gateway(ME).fetch(MAILBOX, NO_CREDENTIAL)
+            await directory.gateway(ME).fetch(MAILBOX)
         relay.failure = None
-        await directory.gateway(ME).fetch(MAILBOX, NO_CREDENTIAL)
+        await directory.gateway(ME).fetch(MAILBOX)
 
 
-async def abandon_a_call(
-    relay: Relay, directory: Directory, clock: FakeClock, after: float
+@pytest.mark.parametrize("op", CALLS)
+async def test_a_relay_that_stays_silent_has_failed_whatever_it_was_asked(
+    relay: Relay, clock: FakeClock, op: Op, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A caller with a shorter limit of its own, or one that got its answer elsewhere."""
-    relay.gate.clear()
-    call = asyncio.ensure_future(directory.gateway(ME).store(RECORD))
-    await until(lambda: relay.waiting == 1)
-    clock.advance(after)
-    call.cancel()
-    with pytest.raises(asyncio.CancelledError):
-        await call
-    relay.gate.set()
-
-
-async def test_a_relay_abandoned_after_a_long_silence_has_failed(
-    relay: Relay, clock: FakeClock
-) -> None:
+    monkeypatch.setattr(transport, "OPS", dict.fromkeys(Op, OpSpec(timeout_s=0.05)))
+    call, _ = CALLS[op]
     async with serving(relay) as address:
-        directory = client(Door(address), clock)
-        await abandon_a_call(relay, directory, clock, after=SILENT_S)
+        door = Door(address)
+        directory = client(door, clock)
+        relay.gate.clear()
+        with pytest.raises(RelayUnreachable):
+            await call(directory.gateway(ME))
+        relay.gate.set()
         with pytest.raises(RelayUnreachable):
             await directory.gateway(ME).store(RECORD)
+        assert len(door.asked) == 1, "the second call went to look"
 
 
-async def test_a_relay_abandoned_at_once_has_not(relay: Relay, clock: FakeClock) -> None:
+async def test_a_call_nobody_waits_for_any_more_says_nothing(
+    relay: Relay, clock: FakeClock
+) -> None:
     """Reading a bundle asks every relay and drops the rest after the first answer."""
     async with serving(relay) as address:
         directory = client(Door(address), clock)
-        await abandon_a_call(relay, directory, clock, after=SILENT_S / 2)
+        relay.gate.clear()
+        call = asyncio.ensure_future(directory.gateway(ME).store(RECORD))
+        await until(lambda: relay.waiting == 1)
+        call.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await call
+        relay.gate.set()
         await directory.gateway(ME).store(RECORD)
 
 
@@ -239,23 +269,18 @@ async def test_a_message_is_sent_through_three_real_servers(clock: FakeClock) ->
         directory = connect_directory(
             roster, resolve=lambda name: [where[name]] if name in where else []
         )
-        result = await send_to_three(RECORD, directory, clock=clock)
+        result = await send_to_three(RECORD, directory)
     assert result.sent
     assert set(result.confirmed_relays) == set(names[:3])
 
 
-async def test_a_client_finds_its_rules_by_its_node_name(
-    relay: Relay, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+async def test_a_client_can_be_cut_from_a_relay(relay: Relay, tmp_path: Path) -> None:
     path = tmp_path / "faults.json"
     path.write_text(json.dumps([{"from": ["client-a"], "to": [ME], "drop": True}]))
-    monkeypatch.setenv("LINKCHAT_FAULTS", str(path))
-    with pytest.raises(BadFaults):
-        connect_directory(ROSTER)
-
-    monkeypatch.setenv("LINKCHAT_NODE_NAME", "client-a")
     async with serving(relay) as address:
-        directory = connect_directory(ROSTER, resolve=lambda _: [address])
+        directory = connect_directory(
+            ROSTER, resolve=lambda _: [address], faults=FaultTable(path, "client-a")
+        )
         with pytest.raises(RelayUnreachable):
-            await directory.gateway(ME).fetch(MAILBOX, NO_CREDENTIAL)
-        await directory.gateway(OTHER).fetch(MAILBOX, NO_CREDENTIAL)
+            await directory.gateway(ME).fetch(MAILBOX)
+        await directory.gateway(OTHER).fetch(MAILBOX)

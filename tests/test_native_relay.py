@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import re
 import signal
@@ -267,12 +268,11 @@ async def test_a_relay_whose_work_fails_exits_1_and_says_where(
 
     assert await _serve(alone(), ROSTER, 0) == 1
 
-    (fields,) = [
-        r.__dict__["fields"] for r in caplog.records if r.message == "loop.failed"
-    ]
-    assert fields["error"] == "KeyError"
-    assert "test_native_relay.py:" in fields["where"]
-    assert MAILBOX not in str(fields)
+    [entry] = [r for r in caplog.records if r.message == "loop.failed"]
+    line = JsonLines("linkchat-relay-0").format(entry)
+    assert json.loads(line)["error"] == "KeyError"
+    assert "test_native_relay.py:" in json.loads(line)["where"]
+    assert MAILBOX not in line
 
 
 # -- seven relays -----------------------------------------------------------
@@ -316,7 +316,7 @@ async def test_a_restarted_relay_is_refilled_by_the_one_holder_left(
     bob = new_x3dh_state().bundle
     bob_id, nobody = user_id_of(bob.identity_key), UserId("c" * 64)
     await cluster.nodes[third].publish_prekeys(bob_id, encode_bundle(bob))
-    cluster.nodes[third]._prekeys[nobody] = b"junk"  # a peer that lies
+    cluster.nodes[third]._store._bundles[nobody] = b"junk"  # a peer that lies
 
     await cluster.stop(first)
     await cluster.stop(second)

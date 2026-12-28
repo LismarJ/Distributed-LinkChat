@@ -40,7 +40,6 @@ for index in "${indices[@]}"; do
     --name "${name}" \
     --hostname "${name}" \
     --label "${LABEL}" \
-    --label linkchat.role=relay \
     --network "${NETWORK}" \
     --ip "$(relay_ip "${index}" 1)" \
     "${FAULT_OPTIONS[@]}" \

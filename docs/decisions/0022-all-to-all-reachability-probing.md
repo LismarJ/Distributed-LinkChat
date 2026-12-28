@@ -28,7 +28,8 @@ because a death rumour can cross the split.
 - The view is **local and never gossiped.** Dead peers keep being probed, so a
   heal is noticed within about 2 s with no extra mechanism.
 - Clients run no prober. They learn from their own calls and quarantine a
-  failing relay for 3 s (speed only).
+  failing relay for 3 s (speed only). The next call after that sends one `status`
+  to see whether it is back, and goes on without waiting for the answer.
 - **No safety decision rests on a verdict.** Writes count confirmations, reads
   ask every reachable relay, and drops need three epoch-tagged confirmations
   ([ADR-0024](0024-repair-converges-to-the-target-set.md)). A wrong verdict

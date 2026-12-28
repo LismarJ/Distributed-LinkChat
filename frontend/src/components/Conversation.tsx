@@ -8,7 +8,7 @@ const STATE: Record<MessageState, { icon: string; label: string; explain: string
   pending: {
     icon: "◷",
     label: "Pending",
-    explain: "Not on the relays yet. It keeps retrying by itself.",
+    explain: "Not confirmed by enough relays yet. It keeps retrying by itself.",
   },
   sent: {
     icon: "✓",
@@ -18,7 +18,7 @@ const STATE: Record<MessageState, { icon: string; label: string; explain: string
   not_delivered: {
     icon: "!",
     label: "Not delivered",
-    explain: "It expired before the relays could store it.",
+    explain: "It expired before enough relays confirmed it. Your contact may still have received it.",
   },
   received: { icon: "↓", label: "Received", explain: "Received from your contact." },
 };

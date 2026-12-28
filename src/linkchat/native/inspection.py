@@ -16,6 +16,7 @@ from linkchat.core.types import RelayName
 
 from .contracts import EXCEPTIONS
 from .directory import connect_directory
+from .faults import FaultTable
 
 UNREACHABLE = "unreachable"
 
@@ -26,10 +27,14 @@ _HEADINGS = ("RELAY", "STATE", "SEES", "MESSAGES", "EPOCH", "NOTES")
 
 
 async def inspect(
-    roster: Roster, names: Sequence[RelayName], *, as_json: bool = False
+    roster: Roster,
+    names: Sequence[RelayName],
+    *,
+    as_json: bool = False,
+    faults: FaultTable | None = None,
 ) -> int:
     """Ask `names` at once and print the answers. The exit code of the command."""
-    directory = connect_directory(roster)
+    directory = connect_directory(roster, faults=faults)
     answers = await asyncio.gather(*(_ask(directory, name) for name in names))
     if not as_json:
         print(_ROW.format(*_HEADINGS))

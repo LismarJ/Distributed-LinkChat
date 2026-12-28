@@ -18,8 +18,9 @@ The examiners have split the project into three graded phases (15% / 50% / 35%);
 branch `ray-prototype` and the tag `phase-1-submission`, so the phase 1 documents below name
 files that you will not find on `main`.
 
-**Phase 2 is being built.** Ray is removed, and seven relays run on our own runtime, but the
-client is not connected to them yet. The state of each step is in the
+**Phase 2 is being built.** Ray is removed, and seven relays and their clients run on our own
+runtime. `scripts/native/up.sh` starts them ([how to run it](../README.md#running-it)). The state
+of each step is in the
 [blueprint](planning/phase-2-blueprint.md), section 4. The report is due on 1 January, and
 the system is defended on 1 February 2027. The project is submitted through a GitHub issue,
 and the team confirmed on 21 December that it exists
@@ -35,9 +36,10 @@ and the team confirmed on 21 December that it exists
 4. [`CONTRIBUTING.md`](CONTRIBUTING.md), how to set up, test and submit a change.
 5. [`KNOWN-ISSUES.md`](KNOWN-ISSUES.md), what fails, what is missing and what the system will not do.
 
-ADRs 0020 to 0033 record the decisions. The last one,
-[ADR-0033](decisions/0033-simplify-the-phase-2-design.md), simplified the design on
-22 December and says what each cut costs. Report 3 is history.
+ADRs 0020 to 0034 record the decisions. [ADR-0033](decisions/0033-simplify-the-phase-2-design.md)
+simplified the design on 22 December and says what each cut costs.
+[ADR-0034](decisions/0034-one-home-for-each-rule.md) says which module is the home of each rule.
+Report 3 is history, except the six sections that its first lines name.
 
 **For phase 1:** [`design/ray-architecture.md`](design/ray-architecture.md) has the design, [`design/fault-tolerance.md`](design/fault-tolerance.md) the failures, edge cases and tradeoffs, and [`experiments/2026-11-26-phase-1-initial-experiments.md`](experiments/2026-11-26-phase-1-initial-experiments.md) the measured numbers. Two documents serve every phase: [`planning/phase-plan.md`](planning/phase-plan.md), how the three relate, and [`design/behavioral-contract.md`](design/behavioral-contract.md), the frozen contract both implementations are measured against.
 
@@ -49,7 +51,8 @@ ADRs 0020 to 0033 record the decisions. The last one,
 | [`reports/Report2-Architecture-and-Design.md`](reports/Report2-Architecture-and-Design.md) | Five candidate architectures compared and option C chosen (sections 1 to 8); the two phases, the phase 1 design on Ray, the two-failure analysis, edge cases and tradeoffs, phase 2 in outline, the stack (sections 9 to 15) |
 | [`reports/Report4-Phase-2-Architecture-Report.md`](reports/Report4-Phase-2-Architecture-Report.md) | **The phase 2 design, and the submission**, in the methodology's five sections: service and guarantees; the architecture without Ray; every component; one message traced from sender to an offline recipient; every pair of failures, with a pair traced through recovery. Then the seventeen required decisions, the trust table and the decision table |
 | [`reports/Report4-review-against-methodology-2026-12-21.md`](reports/Report4-review-against-methodology-2026-12-21.md) | Report 4 checked against the full methodology text: compliant in shape, with six findings. The two that change the plan: 1 January requires the *report*, with the native system defended at the oral exam; and Docker DNS and the restart policy fall under "ask first; silence means no" |
-| [`reports/Report3-Native-Software-Design-Document.md`](reports/Report3-Native-Software-Design-Document.md) | **History.** The first design of phase 2, before [ADR-0033](decisions/0033-simplify-the-phase-2-design.md) simplified it. Report 4 replaces it |
+| [`reports/PR26-review-2026-12-26.md`](reports/PR26-review-2026-12-26.md) | What to fix in pull request 26 (S4): four faults before the merge, three quick points and eight smaller ones, with the place and the fix of each |
+| [`reports/Report3-Native-Software-Design-Document.md`](reports/Report3-Native-Software-Design-Document.md) | **History.** The first design of phase 2, before [ADR-0033](decisions/0033-simplify-the-phase-2-design.md) simplified it. Report 4 replaces it. Six sections describe the code as it is: components, parameters, ports, data, tests and the code map |
 
 The notes below are the sources the reports are built from; they keep the full detail and citations.
 
@@ -81,6 +84,7 @@ The notes below are the sources the reports are built from; they keep the full d
 
 | Doc | What it covers |
 |---|---|
+| [`../GLOSSARY.md`](../GLOSSARY.md) | **The project's words**, one meaning each, and the words to avoid. Use it when you write a document, a UI text or new code |
 | [`design/behavioral-contract.md`](design/behavioral-contract.md) | **The frozen contract.** Every externally visible operation and outcome, the four delivery states, the seven guarantees and the seven things deliberately not promised. Names no Ray concept, so it should survive the redesign unchanged |
 | [`design/phase-2-interface-freeze.md`](design/phase-2-interface-freeze.md) | **The contract between the two phase 2 developers** (gate S0). Where each interface is defined and tested, who owns which file, thirteen rules a signature cannot show, every message field by field, environment, commands, status and logs, the core functions both developers use, the fake's partitions, what is not frozen, and how to change what is |
 | [`design/middleware-dependency-map.md`](design/middleware-dependency-map.md) | **What Ray does for us, and what we already do.** 13 requirements Ray provides and the question each poses for the native redesign, 14 that are already ours, and the five failure semantics we measured rather than assumed |
@@ -110,6 +114,14 @@ Step-by-step walkthroughs for contributors, including commit series explanations
 | [`guides/2026-12-06-project-learning-roadmap.md`](guides/2026-12-06-project-learning-roadmap.md) | A staged path through the whole project, from the brief to the cryptography and the cluster, with a checkpoint question at each stage and the defence readiness test |
 | [`guides/2026-11-25-review-and-durability-fixes.md`](guides/2026-11-25-review-and-durability-fixes.md) | The code review that found three defects in the graded mechanisms, and the fixes |
 | [`guides/2026-11-24-demonstration-runbook.md`](guides/2026-11-24-demonstration-runbook.md) | **Phase 1 only.** Pre-flight checklist, the seven scenarios, what to say if a grader asks about a skip, resource targets |
+
+## For coding agents
+
+| Doc | What it covers |
+|---|---|
+| [`agents/domain.md`](agents/domain.md) | What to read before working here, and which words to use |
+| [`agents/issue-tracker.md`](agents/issue-tracker.md) | Where tickets and specs are: `.scratch/` |
+| [`agents/triage-labels.md`](agents/triage-labels.md) | The five states of a ticket |
 
 ## Decisions
 
@@ -150,6 +162,7 @@ ADRs live in [`decisions/`](decisions/), numbered, in the form *context → opti
 | [0031](decisions/0031-retire-the-ray-runtime.md) | Measure the Ray system, tag it, then remove it from `main` | Accepted 2026-12-21 |
 | [0032](decisions/0032-freeze-the-phase-2-interfaces-as-code.md) | Freeze the phase 2 interfaces as code, with thirteen corrections to the design | Accepted 2026-12-22 |
 | [0033](decisions/0033-simplify-the-phase-2-design.md) | Simplify the phase 2 design: relays never delete extra copies, no tombstones, clients ask once a second, one limit on calls, one fault file, one report | Accepted 2026-12-22 |
+| [0034](decisions/0034-one-home-for-each-rule.md) | One home for each rule of the relay and the client: the tests run real relays, the store pages what it gives, one function orders a conversation | Proposed 2026-12-26 |
 
 
 

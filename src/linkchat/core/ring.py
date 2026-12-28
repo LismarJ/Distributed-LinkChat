@@ -32,10 +32,10 @@ balance is as good as the hash function, with no parameter to tune. Measured on
 14.7% against an ideal 14.3%, and primary for 42.5% to 43.4% against an ideal
 42.9% (`tests/test_ring.py` keeps measuring it).
 
-It is also less code, needs no ring built at import, and costs one hash per
-relay per lookup, which is seven hashes. And it keeps consistent hashing's one
-real advantage: when the relay set changes, only the mailboxes a
-departing relay actually won have to move.
+It is also less code, needs no ring built at import, and costs seven hashes, one per
+relay, the first time a mailbox is looked up. And it keeps consistent hashing's one
+real advantage: when the relay set changes, only the mailboxes a departing relay
+actually won have to move.
 """
 
 from __future__ import annotations
@@ -43,6 +43,7 @@ from __future__ import annotations
 import hashlib
 from collections.abc import Sequence
 from collections.abc import Set as AbstractSet
+from functools import lru_cache
 
 from .constants import PRIMARY_COUNT, WRITE_COPIES
 from .types import MailboxId, RelayName
@@ -50,6 +51,14 @@ from .types import MailboxId, RelayName
 SCORE_BYTES = 8
 """Width of a score, 64 bits. Ties are vanishingly unlikely and broken by name
 anyway, so a tie would only reorder one mailbox's preference list."""
+
+REMEMBERED_MAILBOXES = 65_536
+"""How many preference lists are kept, so that each is worked out once.
+
+A little over the most records a relay holds, and so over its most mailboxes. A
+relay asks for the place of every mailbox it holds whenever it reports, gives a page
+or repairs, and the roster never changes while it runs.
+"""
 
 
 def _score(mailbox_id: str, relay: str) -> int:
@@ -72,23 +81,34 @@ def preference_list(
     Sorted by score descending, with the name as a tie-break, so the result does
     not depend on the order the roster happens to be written in.
     """
+    return _preference_list(mailbox_id, tuple(names))
+
+
+@lru_cache(maxsize=REMEMBERED_MAILBOXES)
+def _preference_list(
+    mailbox_id: MailboxId, names: tuple[RelayName, ...]
+) -> tuple[RelayName, ...]:
     return tuple(sorted(names, key=lambda relay: (-_score(mailbox_id, relay), relay)))
 
 
 def primaries(mailbox_id: MailboxId, names: Sequence[RelayName]) -> tuple[RelayName, ...]:
-    """The relays that are supposed to hold this mailbox's records."""
+    """The first three relays of the preference list, reachable or not.
+
+    A sender tries them first, and a relay that starts collects the mailboxes it
+    is a primary of. Where a record belongs right now is `target_set`.
+    """
     return preference_list(mailbox_id, names)[:PRIMARY_COUNT]
 
 
 def stand_ins(mailbox_id: MailboxId, names: Sequence[RelayName]) -> tuple[RelayName, ...]:
-    """The relays that cover for an unreachable primary, in fallback order."""
+    """The relays after the primaries, in the order they stand in for one."""
     return preference_list(mailbox_id, names)[PRIMARY_COUNT:]
 
 
 def is_primary(
     relay: RelayName, mailbox_id: MailboxId, names: Sequence[RelayName]
 ) -> bool:
-    """Whether `relay` should hold this mailbox as one of its own."""
+    """Whether `relay` is one of this mailbox's primaries."""
     return relay in primaries(mailbox_id, names)
 
 

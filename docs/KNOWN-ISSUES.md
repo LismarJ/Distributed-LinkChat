@@ -1,8 +1,9 @@
 # Known problems and limits
 
 What fails, what is missing and what the system will not do. Written on 25 December 2026 from
-the code of the branch `feat/p2-s3-relay-node`. "Tested" and "measured" mean that we ran it
-that day on one Windows laptop, unless a line says otherwise.
+the code of the branch `feat/p2-s3-relay-node`, and updated on 26 December. "Tested" and
+"measured" mean that we ran it on one of those days on one Windows laptop, unless a line says
+otherwise.
 
 **How to use this record**
 
@@ -20,73 +21,35 @@ in some conditions. **Low:** an annoyance.
 
 | # | Problem | Severity | Who fixes it, and when |
 |---|---|---|---|
-| K3 | A full relay does not refill in 5 seconds | Medium | Not assigned |
-| K5 | The relay ignores one setting and misreads two | Low | Not assigned. The first half ends with S2b |
-| K6 | A held message can appear late | Low | Not assigned |
-| K7 | `status` is slow with many mailboxes | Low | Not assigned |
-| K8 | Some tests fail on Windows | Low | Not assigned |
+| K5 | The relay ignores one setting | Low | Not assigned. It ends with S2b |
+| K8 | One test fails on Windows | Low | Not assigned |
 
-### K3. A full relay does not refill in 5 seconds
+### K5. The relay ignores one setting
 
-A relay that restarts asks the others for its messages, and starts to serve after at most
-5 seconds. Measured with one other relay that holds 50 000 messages, without a network:
+`LINKCHAT_CERTS_DIR` does nothing until TLS exists. Even if the folder is missing, the relay
+starts without encryption and does not say so.
 
-| Mailboxes | Messages to send | Time needed | Sent after 5 s |
-|---|---|---|---|
-| 100 | 17 000 | 5.4 s | 15 872 |
-| 10 000 | 16 760 | 13.6 s | 5 632 |
+### K8. One test fails on Windows
 
-**Why:** each page reads the whole store again and calculates where every mailbox belongs.
-
-**Effect:** the relay serves with part of its mail. Readers ask every relay, so they still get
-the rest from the other copies. But those messages have one copy less until repair (K11)
-exists. A demonstration holds far fewer messages, so it does not reach this.
-
-**Fix:** keep the store sorted by mailbox, and calculate each placement once.
-
-### K5. The relay ignores one setting and misreads two
-
-- `LINKCHAT_CERTS_DIR` does nothing until TLS exists. Even if the folder is missing, the relay
-  starts without encryption and does not say so.
-- `LINKCHAT_MISSES_TO_UNREACHABLE` and `LINKCHAT_HITS_TO_REACHABLE` lose their decimals, so
-  `0.5` becomes `0`. Then one missed probe is enough to call a relay unreachable.
-
-### K6. A held message can appear late
-
-A message that waits for an earlier one is hidden for 30 seconds, and then the client tells
-the browser to refresh. Sometimes the timer ends a few milliseconds early. The browser finds
-nothing new, and shows the message only when something else happens in that conversation.
-
-This is why `test_a_held_message_is_announced_again_when_released` fails now and then. The
-bug is from phase 1 ([guide](guides/2026-12-22-simplification-guide.md) §7).
-
-### K7. `status` is slow with many mailboxes
-
-It took 79 ms in a relay with 10 000 mailboxes, and 1 ms with 100. During that time the relay
-answers nobody else, and every open relay panel asks every 2 seconds. The cause is the same
-as in K3: it calculates where every mailbox belongs.
-
-### K8. Some tests fail on Windows
-
-- `test_an_answer_nobody_takes_does_not_keep_its_place` always fails there and passes in CI,
-  which runs Linux. We have not looked for the cause.
-- Three script tests of the S4 branch fail on Jocdan's laptop, because Python starts the
-  `bash` of WSL and not Git Bash.
+`test_an_answer_nobody_takes_does_not_keep_its_place` always fails there and passes in CI, which
+runs Linux. We have not looked for the cause.
 
 ## 2. Not built yet
 
 | # | Missing | What it means today | Step |
 |---|---|---|---|
-| K11 | Repair between running relays | A relay that misses a copy while it is running gets it back only if it restarts | S5 |
-| K12 | TLS | A program that says it is a relay is believed. Tested: a stranger downloaded envelopes that way. Their content is encrypted, but the mailbox ids are visible. When S5 adds `push`, a stranger will be able to store that way too | S2b, the first step to be cut if time runs out |
-| K14 | The client's warning when a relay has another list of relays | Report 4 §3.6 says that the client warns. No step builds it | None (question F6 of the freeze) |
+| K11 | Repair between running relays | A relay that misses a copy while it is running gets it back only if it restarts. The relays already answer `digest`, `push` and `fetch_ids`, but none asks | S5 |
+| K12 | TLS | A program that says it is a relay is believed. Tested: a stranger downloaded envelopes that way. Their content is encrypted, but the mailbox ids are visible. Relays answer `push` since 26 December, so a stranger can also store that way, without the limits for clients: up to 8 000 records per mailbox instead of 1 000, and with any expiry, even after seven days | S2b, the first step to be cut if time runs out |
+| K14 | Telling the user when a relay has another list of relays | Report 4 §3.6 says that the client warns the user. It only writes `roster.mismatch` in its log, while the relay panel is open | None (question F6 of the freeze) |
 | K15 | Deleting junk that nobody can open | A mailbox full of junk accepts nothing new until the junk expires | Not decided (candidate X3) |
 
 ## 3. Not tested since Ray was removed
 
 - **Docker:** a real network split was tried on Linux only, not on Docker Desktop (S6).
-- **The browser UI:** its types and its build pass, but nobody has used it by hand.
-- **Linux:** only through CI.
+- **The browser UI:** used by hand only to exchange messages, on Linux.
+- **A hostile web page** (K20): the client refuses a false `Host`, but we sent it with a program
+  and not from a real browser.
+- **The script tests on Windows** (K8): corrected on Linux, and not run on Windows since.
 
 ## 4. Limits we accept
 
@@ -104,6 +67,7 @@ These follow from the design. The document in the last column explains each one.
 | A relay that lies can confirm a message and discard it | Report 4 §5.7 |
 | Anyone who knows the two user ids can download the encrypted messages of a mailbox | [ADR-0018](decisions/0018-signed-acknowledgements.md) |
 | The first message of a conversation is protected less than the rest if a key is stolen | [ADR-0015](decisions/0015-how-the-cryptography-is-used.md) |
+| A container on the same Docker network can open a client's page, which asks for no password, and read its messages. From outside the machine nobody can | [Interface freeze](design/phase-2-interface-freeze.md) §6.1 |
 | Losing a client's data loses that user, who has only one device | [ADR-0015](decisions/0015-how-the-cryptography-is-used.md) |
 | Relays cannot be added or removed while messages wait | [ADR-0021](decisions/0021-static-relay-roster.md) |
 | A very busy computer can make a healthy relay look unreachable | [ADR-0022](decisions/0022-all-to-all-reachability-probing.md) |
@@ -129,13 +93,32 @@ K2 as well. Remember it when phase 3 compares the two versions.
 | Comments in the graded files described Ray, five relays or unwritten code | `8e828a1` |
 | Seven important lines could break without any test failing | `9e9a31a` |
 | A relay told to stop could wait for the probe timer | `9e9a31a` |
-| K4: client logs held full user ids | `d9c00d0`: no user id is logged, and envelope ids are cut |
-| K1: a relay did not check the size or the id of an envelope | S4: `core/mailbox.py` refuses it from clients and from relays |
-| K2: a relay accepted a key bundle with a false key | S4: `core/crypto/bundle.py` checks the signature |
+| K4: client logs held full user ids | `d9c00d0`, and S4 for the text of `CannotOpen` and the `DEBUG` lines of the web server: no user id is logged, and envelope ids are cut |
+| K1: a relay did not check the size or the id of an envelope | `f16a619`: `core/mailbox.py` refuses it from clients and from relays |
+| K2: a relay accepted a key bundle with a false key | `f4f827a`: `core/crypto/bundle.py` checks the signature |
 | K9: the client had no connection to the relays | `179726d` |
-| K10: the Docker image still started Ray | S4: one image without Ray, with the roles `relay` and `client` |
-| K13: `python -m linkchat.native inspect` did not exist | S4: `native/inspection.py`, and `scripts/native/status.sh` |
+| K10: the Docker image still started Ray | `5d7ebce`: one image without Ray, with the roles `relay` and `client` |
+| K13: `python -m linkchat.native inspect` did not exist | `39eabb3`: `native/inspection.py`, and `scripts/native/status.sh` |
 | K16: the S4 branch used code that S1 removed | `b6297e7` |
+| K3: a full relay did not refill in 5 seconds (13.6 s for 10 000 mailboxes) | `7628b5b`: 0.09 s. Each mailbox is placed once and pages go in order |
+| K7: `status` took 79 ms with 10 000 mailboxes | `7628b5b`: 3.6 ms, and 70 ms the first time |
+| K6: a held message could appear late, because its timer ended a little early | `3f21fde`: the client looks again and waits the rest |
+| K27: after a restart, a client never announced a message that was held before | `3f21fde` |
+| K28: collecting 1 000 waiting messages took 38.8 s, because every message ordered the whole conversation again | `3f21fde`: 0.6 s |
+| K5, second half: `LINKCHAT_MISSES_TO_UNREACHABLE=0.5` became 0, so one lost probe made a relay unreachable | `4c1f225`: a count must be a whole number |
+| K23: an empty `LINKCHAT_HOST` opened the client's page to the whole network | `4c1f225`: no variable can be set and empty |
+| K26a and b: a wrong port or interval gave an error that did not name the variable, and a folder in use one that did not name the folder | `4c1f225`: `native/settings.py` reads every setting |
+| K31: with a damaged history, the client printed what it had read, which could include private keys | `b26c72e`: one line with the kind of error, and exit code 2 |
+| K29: the random tests ran a copy of the relay, so a real relay that kept nothing passed them | `9c7da4b`: they run the real one ([ADR-0034](decisions/0034-one-home-for-each-rule.md)) |
+| K20: a hostile web page could read and send the user's chats, because the client's page accepted any `Host` | `e1e9455`: it answers only to `localhost`, `127.0.0.1` and `LINKCHAT_HOST`. Any other name gets 400 |
+| K21: a client that started before the relays published its keys again only after 60 seconds | `e1e9455`: it tries every second until three relays have them |
+| K22: when the 3-second pause for a dead relay ended, every call went to it again | `e1e9455`: a question of its own goes to look, and no message waits for it. With two dead relays, 56 of 100 messages took more than 1 second, and now none does |
+| K8, second half: three script tests failed on Windows, because Python started the `bash` of WSL | `57da2a7`: they run the `bash` of the `PATH` |
+| K24 and K25: both README files said that the client was not connected, and nothing recorded that S4 met its exit criteria | The READMEs say how to start the system, and the [blueprint](planning/phase-2-blueprint.md) has the result under S4 |
+| K26c: some log lines held the text of an error, which a relay can choose | `e1e9455`: only the type of the error |
+| K26d, f and g: `status.sh 5` found no relay, `xeddsa` was not declared, and two behaviours had no test | `57da2a7`, and `e1e9455` for the test of a port in use |
+| K26e: three variables of `scripts/native/env.sh` had no user | They stay. The scenarios of S6 set them, to run a second system next to yours |
+| K26h: documents named scripts that no longer exist, or lacked some | `CONTRIBUTING.md`, `methodology-compliance.md` and this record |
 
 The defects found in the review of 25 November, before the submission, are in
 [their own guide](guides/2026-11-25-review-and-durability-fixes.md).

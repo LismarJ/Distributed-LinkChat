@@ -233,9 +233,9 @@ class Sessions:
         try:
             bundle = await self.fetch(peer)
         except NoRelayAnswered as exc:
-            raise RelaysUnavailable(f"no relay answered for {peer}") from exc
+            raise RelaysUnavailable("no relay answered") from exc
         if bundle is None:
-            raise NoBundle(f"no bundle for {peer}")
+            raise NoBundle("no relay has the bundle")
 
         (
             shared_secret,
@@ -266,14 +266,15 @@ class Sessions:
 
         Raises:
             CannotOpen: for any envelope this client cannot read. No session
-                is created or changed when it does.
+                is created or changed when it does. Its text is logged, so it
+                never says who `peer` is.
         """
         try:
             return await self._open(peer, envelope)
         except CannotOpen:
             raise
         except Exception as exc:
-            raise CannotOpen(f"cannot open envelope from {peer}: {exc}") from exc
+            raise CannotOpen(f"cannot open: {exc}") from exc
 
     async def _open(self, peer: UserId, envelope: bytes) -> Payload:
         try:
@@ -292,12 +293,12 @@ class Sessions:
             DuplicateMessageException,
             DoSProtectionException,
         ) as exc:
-            raise CannotOpen(f"cannot decrypt from {peer}: {exc}") from exc
+            raise CannotOpen(f"cannot decrypt: {exc}") from exc
 
         try:
             return decode(unpad_payload(plaintext))
         except (MalformedEnvelope, MalformedPayload) as exc:
-            raise CannotOpen(f"bad payload from {peer}: {exc}") from exc
+            raise CannotOpen(f"bad payload: {exc}") from exc
 
     async def _decrypt(self, peer: UserId, unpacked: wire.Unpacked) -> bytes:
         header = unpacked.x3dh_header
@@ -351,7 +352,7 @@ class Sessions:
     ) -> bytes:
         held = self.sessions_with(peer)
         if not held:
-            raise CannotOpen(f"no session with {peer} and no header to start one")
+            raise CannotOpen("no session, and no header to start one")
 
         sending = self.sending_session(peer)
         assert sending is not None  # `held` is not empty
@@ -375,9 +376,7 @@ class Sessions:
             ) as exc:
                 last_error = exc
                 continue
-        raise CannotOpen(
-            f"envelope from {peer} opens in none of {len(held)} session(s)"
-        ) from last_error
+        raise CannotOpen(f"opens in none of {len(held)} session(s)") from last_error
 
 
 def _clear_header_after_reply(record: SessionRecord) -> None:

@@ -2,7 +2,7 @@
 
 **Status:** plan, decisions accepted 2026-12-21 · **Written:** 2026-12-21 · **Revised:** 2026-12-21, after an adversarial review (§8), and again with the team's answers: two people, every day, due at the end of 1 January · **Due:** the report at the end of 2027-01-01, the system at the first oral defence on **2027-02-01** (§4)
 **For:** the team (two developers, A1), working with Claude Code
-**Executes:** [Report 4](../reports/Report4-Phase-2-Architecture-Report.md), the [interface freeze](../design/phase-2-interface-freeze.md) and [ADR-0020](../decisions/0020-ap-sloppy-quorum-under-partitions.md) to [ADR-0033](../decisions/0033-simplify-the-phase-2-design.md)
+**Executes:** [Report 4](../reports/Report4-Phase-2-Architecture-Report.md), the [interface freeze](../design/phase-2-interface-freeze.md) and [ADR-0020](../decisions/0020-ap-sloppy-quorum-under-partitions.md) to [ADR-0034](../decisions/0034-one-home-for-each-rule.md)
 **Supersedes:** the day windows of [`phase-plan.md`](phase-plan.md) §5, all of whose early dates have passed
 
 Each step below is one pull request, written so that either developer, or a
@@ -25,6 +25,20 @@ that, each step stands alone.
 > below are already corrected. The days in §4 were **not** estimated again: S3, S4 and S5
 > now have less work than their days. References to the SDD (Report 3) are background
 > only. Where it disagrees with Report 4 or the freeze, it is wrong.
+
+> **Refactored, 2026-12-26.** [ADR-0034](../decisions/0034-one-home-for-each-rule.md) gave each rule
+> of the relay and the client one module. It is a pull request of its own, outside the steps, with
+> its [tickets](../../.scratch/deep-modules/spec.md). It changes no guarantee and no message format.
+> What it changes for the steps:
+>
+> | Step | What is different now |
+> |---|---|
+> | S1, S3 | The store holds the key bundles and makes the pages of a refill. Placement is remembered |
+> | S2a, S4 | `native/settings.py` reads the environment. Only the gateway limits the time of a call. `fetch` has no credential |
+> | S5f | The relays behind the fake network are the real ones. Write no rule of the relay in the fake |
+> | S5 | Rules 9 to 13 of the freeze belong inside the repair module, not in the relay's loop |
+> | S6 | A script that passes an empty variable now stops the process. `up-relay.sh` and `up-client.sh` pass none |
+> | S7 | Measure `status` on a full relay again: the store was the slow part |
 
 ## 1. Assumptions and open questions for this plan
 
@@ -161,17 +175,18 @@ What this changes:
 
 ### The December steps
 
-| Step | Owner | Person-days | Calendar | State, 25 Dec |
+| Step | Owner | Person-days | Calendar | State, 26 Dec |
 |---|---|---|---|---|
 | S0 | Both | 0.25 each | 22 Dec morning | Done, except the joint reading and X3 |
 | S1 | A | 1.75 | 22–23 Dec | **Merged** (pull request 24) |
 | S2a | B | 1.75 | 22–23 Dec | **Merged** (pull request 22) |
-| S3 | A | 3.0 | 24–26 Dec | **Merged** (pull request 25), except `inspect`, which waits for S4 |
-| S4 | B | 2.5 | 24–25 Dec, and the end-to-end on 27 Dec afternoon | Started: `feat/p2-s4-directory` has the directory and some of the scripts |
+| S3 | A | 3.0 | 24–26 Dec | **Merged** (pull request 25), except `inspect`, which came with S4 |
+| S4 | B | 2.5 | 24–25 Dec, and the end-to-end on 27 Dec afternoon | **Merged** (pull request 26) |
 | S2b (TLS) | B | 1.0 | 26 Dec | — |
-| S5f | B | 0.5 | 27 Dec morning | — |
+| S5f | B | 0.5 | 27 Dec morning | Written: `test/p2-s5f-fake-partitions`, not merged. The refactor contains it |
+| Refactor ([ADR-0034](../decisions/0034-one-home-for-each-rule.md)) | A | Not planned | 26 Dec | Written: `refactor/p2-deep-modules`, not merged |
 | S5 | A | 3.0 | 27–29 Dec | — |
-| S6 | B | 2.0 | 28–29 Dec | — |
+| S6 | B | 2.0 | 28–29 Dec | Started: `feat/p2-s6-scenarios` |
 | S7 | A 1.5, B 1.0 | — | 30 Dec, and 31 Dec morning for Dev A | — |
 | S9 (Ray baseline) | B | 0.5 | 31 Dec morning | — |
 | S8 | Both | 1.0 each | 31 Dec afternoon, 1 Jan morning | — |
@@ -637,6 +652,10 @@ native relays. `baseline`, `send-while-down`, `recipient-offline`,
 `two-nodes` and `two-processes` pass by hand. Redundancy is restored only
 after S5, but nothing confirmed is lost: read-all finds the surviving copy.
 
+**Result.** All met, on Linux with Docker. Two users exchanged messages through the
+browser. The five scenarios pass with `scripts/native/scenario.sh` of S6, which
+replaces the runs by hand and checks each message: none lost, none twice, all in order.
+
 **Rollback.** Revert; the client falls back to S1's stub.
 
 ---
@@ -875,7 +894,7 @@ them first):
 8. **Cross-explanation rehearsal**, where phase 3's individual defence
    starts:
    - Dev B explains why a `sent` message survives (Report 4 §5.3), the read path
-     with its skip list, and incarnations.
+     with its skip list, and epochs.
    - Dev A explains the wire protocol, fault injection and the partition
      scripts.
    - Anything that cannot be explained is explained or removed.

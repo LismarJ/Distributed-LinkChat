@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import re
 import time
 from collections.abc import AsyncIterator
@@ -11,6 +12,7 @@ from pathlib import Path
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
 
 from linkchat.client_app.api import create_app
 from linkchat.core.client.client import ChatClient
@@ -191,6 +193,30 @@ def test_the_server_starts_and_stops_the_client(tmp_path) -> None:
         assert running()
     assert not running()
     assert alice._tasks == {}
+
+
+@pytest.mark.parametrize(
+    "origin, accepted",
+    [
+        ("http://testserver", True),
+        (None, True),  # not a browser
+        ("http://another.example", False),
+        ("null", False),
+    ],
+)
+def test_another_web_page_cannot_listen(
+    tmp_path, origin: str | None, accepted: bool
+) -> None:
+    """A browser lets any page open a WebSocket here, and says which page it is."""
+    alice = make_client(tmp_path / "alice.db", Relays())
+    headers = {"origin": origin} if origin else {}
+    refused = contextlib.nullcontext() if accepted else pytest.raises(WebSocketDisconnect)
+    with (
+        TestClient(create_app(alice)) as http,
+        refused,
+        http.websocket_connect("/api/ws", headers=headers),
+    ):
+        pass
 
 
 def test_the_websocket_announces_a_new_message(tmp_path) -> None:

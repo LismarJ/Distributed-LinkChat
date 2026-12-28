@@ -8,12 +8,21 @@ from __future__ import annotations
 
 import json
 import logging
+import sys
+import traceback
 
 from linkchat.core.types import Epoch
 
 
+def log_to_stdout(node: str, level: str, epoch: Epoch | None = None) -> None:
+    """Every line of this process, of every library, in this form."""
+    handler = logging.StreamHandler(sys.stdout)
+    handler.setFormatter(JsonLines(node, epoch))
+    logging.basicConfig(level=level, handlers=[handler], force=True)
+
+
 class JsonLines(logging.Formatter):
-    """Tracebacks are left out: an exception's text may hold a mailbox id."""
+    """Of an exception, only its type and its line: its text may hold a mailbox id."""
 
     def __init__(self, node: str, epoch: Epoch | None = None) -> None:
         super().__init__()
@@ -27,13 +36,16 @@ class JsonLines(logging.Formatter):
             **self._who,
             "level": record.levelname.lower(),
             "event": record.getMessage(),
-            **_error_type(record),
+            **_failure(record),
             **getattr(record, "fields", {}),
         }
         return json.dumps(line, default=str)
 
 
-def _error_type(record: logging.LogRecord) -> dict[str, str]:
-    """Which exception was logged, without its text."""
-    kind = record.exc_info[0] if record.exc_info else None
-    return {} if kind is None else {"error": kind.__name__}
+def _failure(record: logging.LogRecord) -> dict[str, str]:
+    """Which exception was logged and the line that raised it, without its text."""
+    kind, _, trace = record.exc_info or (None, None, None)
+    if kind is None:
+        return {}
+    where = [f"{f.filename}:{f.lineno}" for f in traceback.extract_tb(trace)[-1:]]
+    return {"error": kind.__name__, **({"where": where[0]} if where else {})}

@@ -43,12 +43,13 @@ import pytest
 from linkchat.core.client.client import ChatClient
 from linkchat.core.client.history import History, MessageState, StoredMessage
 from linkchat.core.crypto.sessions import NoBundle
-from linkchat.core.repair import handoff_round, resync
+from linkchat.core.repair import handoff_round
 from linkchat.core.replication import send_to_three
 from linkchat.core.roster import DEFAULT_RELAY_NAMES
 from linkchat.core.types import RelayName
 
-from .fakes.transport import FakeCluster, ManualClock
+from .fakes.clock import FakeClock
+from .fakes.transport import FakeCluster
 
 MAX_DOWN = 2
 """The fault model: any two elements at once, never three."""
@@ -72,7 +73,7 @@ class _Chaos:
     tracks their state but not whether this test still owes them a `resync`.
     """
 
-    def __init__(self, cluster: FakeCluster, clock: ManualClock, rng: random.Random):
+    def __init__(self, cluster: FakeCluster, clock: FakeClock, rng: random.Random):
         self.cluster = cluster
         self.clock = clock
         self.rng = rng
@@ -141,13 +142,7 @@ class _Chaos:
         self.cluster.faults.drop_next.pop(name, None)
         self.cluster.faults.latency.pop(name, None)
         if name in self.syncing:
-            # R6, exactly as `RelayActor._resync` runs it in production.
-            await resync(
-                name,
-                self.cluster.stores[name],
-                self.cluster.peers(name),
-            )
-            self.cluster.set_ready(name)
+            await self.cluster.sync(name)
             self.syncing.discard(name)
 
     async def heal_everything(self) -> None:
@@ -171,7 +166,7 @@ class _Chaos:
 def _pair(tmp_path, cluster: FakeCluster) -> tuple[ChatClient, ChatClient]:
     """Two clients over the fake cluster, using the real three-copy send."""
     directory = cluster.directory()
-    send = functools.partial(send_to_three, directory=directory, clock=cluster.clock)
+    send = functools.partial(send_to_three, directory=directory)
     alice = ChatClient(
         History(tmp_path / "alice.db"), directory, cluster.clock, send=send
     )
@@ -227,7 +222,7 @@ async def test_confirmed_messages_survive_random_two_failures(
     tmp_path, seed: int
 ) -> None:
     rng = random.Random(seed)
-    clock = ManualClock()
+    clock = FakeClock()
     cluster = FakeCluster(clock)
     chaos = _Chaos(cluster, clock, rng)
     alice, bob = _pair(tmp_path, cluster)
@@ -306,7 +301,7 @@ async def test_a_relay_wipe_costs_nothing_the_clients_already_have(tmp_path) -> 
     Delivery item 6. The relays are memory only and hold padded ciphertext under
     opaque ids; the conversation lives in the clients' SQLite files.
     """
-    clock = ManualClock()
+    clock = FakeClock()
     cluster = FakeCluster(clock)
     alice, bob = _pair(tmp_path, cluster)
     await alice.publish()

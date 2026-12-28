@@ -1,15 +1,21 @@
 # Report 3: Software Design Document for the native LinkChat (phase 2)
 
-> **History since 2026-12-22. Do not build from this document.** It is the design as it
-> was before [ADR-0033](../decisions/0033-simplify-the-phase-2-design.md) simplified it.
+> **Two parts, since 2026-12-26.**
+>
+> **Current, and describing the code as it is:** §5.4 (components), §7.15 (parameters), §8.1
+> (ports), §9 (data), §12.1 (tests) and §13 (code map). They were rewritten after the refactor of
+> [ADR-0034](../decisions/0034-one-home-for-each-rule.md).
+>
+> **History, not to build from:** everything else. It is the design as it was before
+> [ADR-0033](../decisions/0033-simplify-the-phase-2-design.md) simplified it on 22 December.
 > It still describes parts that no longer exist: the drop rule and its proof (§7.8,
 > §10.1), tombstones, parked `wait` calls and one limit per kind of call.
 > What is current: [Report 4](Report4-Phase-2-Architecture-Report.md) for the design, the
 > [interface freeze](../design/phase-2-interface-freeze.md) for the messages, and the
 > [blueprint](../planning/phase-2-blueprint.md) for the work. Its analysis of edge cases
-> and its table of timings (§7.15) are still useful as background.
+> is still useful as background.
 
-**Status:** history, replaced by Report 4 · **Date:** 2026-12-21
+**Status:** history, replaced by Report 4, except the six sections above · **Date:** 2026-12-21 · **Updated:** 2026-12-26
 **Phase:** 2, the Ray-free system, due 2027-01-01 · **Weight:** 50% of the mark
 **Audience:** the two developers who build it, and the examiners who grade it.
 **Decisions:** [ADR-0020](../decisions/0020-ap-sloppy-quorum-under-partitions.md) to [ADR-0031](../decisions/0031-retire-the-ray-runtime.md), all accepted 2026-12-21
@@ -308,34 +314,55 @@ name that does not resolve yet is just an unreachable relay.
 
 ### 5.4 Component view
 
-```
- linkchat.core   (no Ray, no sockets; unchanged except where marked ✱)
-   ring.py ✱        preference_list(mailbox, roster), target_set(...)
-   roster.py ✱ new  Roster: names, fingerprint
-   mailbox.py ✱     MailboxStore(relay, roster, clock): store/ack/absorb/expire/digest
-   repair.py ✱      startup pull; anti-entropy plan; drop rule (pure functions)
-   replication.py ✱ send_to_three (no client-set hint)
-   ports.py ✱       RelayDirectory.relay_names as roster; RelayPeers.digest/push/fetch_ids
-   loops.py ✱ new   supervised background loops (moved out of ray_runtime)
-   client/ …        outbox, ordering, history, receiver ✱ (read all), overlay ✱
-   crypto/ …        unchanged except bundle.py ✱ (zip over a snapshot)
+**As built, 2026-12-26.** The rule behind it is
+[ADR-0034](../decisions/0034-one-home-for-each-rule.md): each rule has one module that knows it,
+and its callers do not repeat it.
 
- linkchat.native  (new; the only package that opens sockets)
-   wire.py          frame codec: length prefix + msgpack, validation, limits
-   transport.py     call(name, op, body, timeout): resolve, TLS, one request, one reply;
-                    the single chokepoint where fault injection lives
-   tls.py           SSL contexts (mutual for peers, server-auth for clients)
-   faults.py        the link-filter table (ADR-0029), off unless enabled
-   server.py        start_server, dispatch by op, bulkheads, error mapping
-   reachability.py  all-to-all prober, hysteresis, epochs, roster fingerprints
-   relay.py         RelayNode: store + loops + lifecycle (SYNCING → READY)
-   peers.py         RelayPeers over transport
-   directory.py     RelayDirectory/RelayGateway over transport, for clients
-   __main__.py      `python -m linkchat.native relay|inspect`
-
- linkchat.client_app   unchanged except __main__.py ✱, which builds the ChatClient with native.directory
- linkchat.ray_runtime  removed after measurement and tagging (ADR-0031)
 ```
+ linkchat.core          no sockets; reaches the network only through ports.py
+   roster.py            the fixed list of relays, their addresses and its fingerprint
+   ring.py              where a mailbox belongs: preference list, primaries, target set.
+                        Remembers its answers
+   mailbox.py           MailboxStore: everything a relay holds, key bundles included.
+                        What it accepts, serves, deletes, compares, and the pages another
+                        relay gets
+   repair.py            resync, the refill of a relay that starts
+   digests.py           the summary two relays compare, byte for byte
+   replication.py       send_to_three
+   ask.py               ask every relay the same thing at once, and keep the answers
+   loops.py             background loops that end the process if they keep failing
+   ports.py             RelayDirectory and RelayGateway for clients, RelayPeers for relays,
+                        and Clock
+   client/ordering.py   timeline: what the user sees, and when time alone will change it
+   client/held.py       tells the browser when a message that was waiting becomes visible
+   client/history.py    SQLite. A message is written in one transaction with the ratchet
+   client/outbox.py     sends again until three relays confirm, or the message expires
+   client/receiver.py   reads every relay, opens, commits, and only then acknowledges
+   client/overlay.py    what the relay panel shows
+   client/client.py     ChatClient: joins the modules above
+   crypto/ …            identity, bundles, sessions, sealing, signed acknowledgements
+
+ linkchat.native        the only package that opens sockets
+   contracts.py         operations, limits, times and errors, as tables. Frozen
+   wire.py, bodies.py, checks.py   frames, the body of each operation, and each field
+   transport.py         one call: connect, send, receive, close. Faults are injected here
+   server.py            listens, checks each request, asks the relay
+   relay.py             RelayNode: the store, the state and the loops
+   reachability.py      the prober: who can be reached, and in which run (epoch)
+   peers.py             RelayPeers over the transport, for relays
+   directory.py         RelayDirectory over the transport, for clients
+   faults.py            the fault file. Off unless a path is given
+   settings.py          reads the environment, one function per program
+   inspection.py        what `inspect` prints
+   logs.py              one JSON object per line
+   __main__.py          `python -m linkchat.native relay|inspect`
+
+ linkchat.client_app    the HTTP and WebSocket interface, and the client's entry point
+```
+
+Three things that this view said on 21 December and that are no longer true: the key bundles are
+in `MailboxStore` and not in a store of their own, there is no `tls.py` yet (step S2b), and
+`linkchat.ray_runtime` is deleted. Repair between running relays is step S5.
 
 ### 5.5 What replaces each job Ray did
 
@@ -560,7 +587,8 @@ Each relay runs a probe loop ([ADR-0022](../decisions/0022-all-to-all-reachabili
 
 Clients run no probe loop. A client's view is the outcome of its own calls,
 as in phase 1: a relay that failed or timed out is skipped for
-`QUARANTINE_S` (3 s) and then tried again. That only makes failover faster;
+`QUARANTINE_S` (3 s). The next call after that sends one `status` to see whether
+it is back, and does not wait for the answer. That only makes failover faster;
 correctness never depends on it.
 
 **Why the detector cannot break safety.** Nothing in this design deletes a
@@ -1133,31 +1161,45 @@ and 7 were reproduced by running the phase 1 code.
 
 ### 7.15 Configuration and parameters
 
-Every value is an environment variable with a default, as in phase 1. The
-numbers below are starting values; blueprint step S7 measures and adjusts
-them.
+**As built, 2026-12-26.** Nothing here has been tuned yet. Blueprint step S7 measures and adjusts.
 
-| Parameter | Default | Why this value | Trades |
+**Three kinds of number.** Those that two processes must agree on are constants in
+`core/constants.py` and `native/contracts.py`, and cannot be set: two processes with different
+limits would refuse each other's messages. The timings that one process uses alone can be set
+from its environment, and are marked **env** below. The rest are constants next to the code that
+uses them. `native/settings.py` is the only module that reads the environment. It stops the
+process with one line that names the variable if a value is wrong. The variables are in the
+[freeze](../design/phase-2-interface-freeze.md) §6.1.
+
+| Parameter | Value | Why this value | Trades |
 |---|---|---|---|
-| Relays in the roster | 7 | Smallest N where two failures plus any two-way split leave a side with three: N ≥ f + 2W − 1 (§7.9, ADR-0025) | Memory |
-| `WRITE_COPIES` | 3 | f + 1 for f = 2 (unchanged) | — |
-| `PROBE_INTERVAL_S` | 1.0 | Detection in seconds, 42 probes/s in total | Load vs. detection time |
-| `PROBE_TIMEOUT_S` | 0.5 | Far above a healthy round trip on one host | False suspicion vs. speed |
-| `MISSES_TO_UNREACHABLE` | 3 | Absorbs a GC pause or a busy loop | Detection ≈ 3 s |
-| `HITS_TO_REACHABLE` | 2 | Stops a flapping link from flipping target sets | Heal noticed ≈ 2 s |
-| Client call timeout | 5.0 s | Unchanged (ADR-0005) | Failover speed vs. false skips |
+| Relays in the roster (**env**) | 7 | Smallest N where two failures plus any two-way split leave a side with three: N ≥ f + 2W − 1 (§7.9, ADR-0025) | Memory |
+| `WRITE_COPIES` | 3 | f + 1 for f = 2 | — |
+| `PROBE_INTERVAL_S` (**env**) | 1.0 | Detection in seconds, 42 probes/s in total | Load vs. detection time |
+| `MISSES_TO_UNREACHABLE` (**env**) | 3 | Absorbs a pause of a busy process | Detection ≈ 3 s |
+| `HITS_TO_REACHABLE` (**env**) | 2 | Stops a link that comes and goes from flipping target sets | Heal noticed ≈ 2 s |
+| `SYNC_DEADLINE_S` (**env**) | 5.0 | A relay alone must not wait | Unavailability after start |
+| `POLL_INTERVAL_S` (**env**, client) | 1.0 | A new message shows within about a second | Load vs. delay |
 | `QUARANTINE_S` (client) | 3.0 | About one detection period | — |
-| Peer call timeout | 2.0 s | Peer calls are small or chunked | — |
-| `SYNC_DEADLINE_S` | 5.0 | A relay alone must not wait | Unavailability after start |
-| `AE_INTERVAL_S` | 2.0, one peer per tick | Each pair meets every ~12 s at N = 7, plus immediate rounds on change | Traffic vs. repair time |
-| `DROP_GRACE_S` | 10.0 | Several probe periods | Extra copies held briefly |
-| `CONFIRM_WINDOW_S` | 15.0 | A little more than one sweep (~12 s) | Freshness of confirmations, not safety (§10.1) |
 | `MAX_FRAME_BYTES` | 1 MiB | Bounds memory per connection | Chunking |
 | `CHUNK_RECORDS` | 128 | ≈ 540 KB per frame at 4 KB envelopes | — |
-| Message TTL | 7 d | Unchanged (ADR-0006) | — |
-| Tombstone TTL | 7 d + 5 min | §7.7 | — |
-| Quotas | 1 000 per mailbox, 50 000 total | Unchanged | — |
-| `MAX_LOOP_FAILURES` | 10 | Unchanged | — |
+| `MESSAGE_TTL_S` | 7 d, and 5 min of grace for clocks that disagree | ADR-0006 | — |
+| Quotas | 1 000 per mailbox for a sender, 8 000 for repair, 50 000 in total | A relay that refused a copy of a `sent` message would leave it on fewer than three | — |
+| `MAX_LOOP_FAILURES` | 10 | Long enough for a passing fault | — |
+
+**How long a call may take** is decided in one place, the table `OPS` of `native/contracts.py`, and
+applied by the transport. No caller adds a limit of its own.
+
+| Call | Limit | Why |
+|---|---|---|
+| `probe` | 0.5 s | Far above a healthy round trip on one host |
+| `fetch` | 2 s for each | A round of reading waits for the slowest relay |
+| `status` | 2 s | The panel must show soon that a relay is gone. It was 5 s until 26 December |
+| `store`, `ack`, `publish_prekeys`, `get_prekeys` | 5 s | ADR-0005 |
+| Between relays | 2 s | Small, or in chunks |
+
+Gone since 21 December: `DROP_GRACE_S`, `CONFIRM_WINDOW_S` and the lifetime of tombstones, with the
+mechanisms they belonged to (ADR-0033).
 
 ---
 
@@ -1165,23 +1207,24 @@ them.
 
 > **Corrected 2026-12-22 by [ADR-0032](../decisions/0032-freeze-the-phase-2-interfaces-as-code.md).**
 > Build against [`../design/phase-2-interface-freeze.md`](../design/phase-2-interface-freeze.md)
-> and the code it points to, not against §8.1 and §8.2. They are kept as the
-> design record, and S8 brings them to *as built*.
+> and the code it points to, not against §8.2. It is kept as the design record,
+> and S8 brings it to *as built*. §8.1 describes the code as it is.
 
-### 8.1 Changes to the ports (`core/ports.py`)
+### 8.1 The ports (`core/ports.py`)
 
-The ports were frozen at gate G0, so a change is proposed here and agreed at
-blueprint step S0.
+**As built, 2026-12-26.** The exact signatures are in the code, and `tests/test_interface_freeze.py`
+fails if one changes. This table says what each port is for and what changed since phase 1.
 
-| Port | Change | Why |
+| Port | For | Changed since phase 1 |
 |---|---|---|
-| `RelayDirectory.relay_names` | Documented as "the roster", no longer "fixed in phase 1, see `RELAY_NAMES`". Still a sequence; callers take one snapshot per operation | The roster is configuration now, not a constant |
-| `RelayPeers` | Adds `digest(peer, digests) -> dict[MailboxId, list[(EnvelopeId, bool)]]`, `push(peer, records, tombstones) -> list[StoreOutcome]` and `fetch_ids(peer, mailbox, ids) -> list[Record]`. `handoff` becomes an alias of `push`. `pull` gains paging | §7.8.2. `digest` was reserved in the docstring since phase 1 |
-| `Record.hint` | Ignored when set by a client; set by relays for display | §7.4 |
-| `RelayStatus` | Adds `epoch`, `roster_fingerprint`, `reachable: dict[RelayName, bool]`, `under_replicated` | §7.13 |
-| `RelayGateway.wait_for_mail` | Gains a `known` argument: a digest of the ids the caller last fetched from that relay. It returns at once only if the relay holds something else | §7.14, item 3 |
-| `Clock` | None | — |
-| Errors | Adds `RosterMismatch` (definite, not retryable). A `store` whose id is not the hash of its bytes is refused (`bad_request`) | §7.2, §7.14 |
+| `RelayDirectory` | A client that needs a relay | `relay_names` is the roster, not a constant |
+| `RelayGateway` | What a client can ask of one relay: `store`, `fetch`, `ack`, `publish_prekeys`, `get_prekeys`, `status` | `wait_for_mail` is gone: a client asks once a second (ADR-0033). `fetch` takes the ids to skip, and **no credential**: no relay ever checked one, and it was never sent. `status` adds the epoch, the fingerprint, what the relay can reach and `under_replicated` |
+| `RelayPeers` | What a relay can ask of another: `probe`, `pull_page`, `digest`, `push`, `fetch_ids` | `pull` has pages. The last three are for repair. `handoff` is what is left of phase 1 and goes in step S5, with `Record.hint` |
+| `Clock` | The time | Nothing. Tests move it by hand |
+| Errors | Every one is a `RelayError` | New: `RosterMismatch`, `BadRequest`, `RelayBusy`, `Unauthenticated` |
+
+A gateway limits the time of its calls. Code above a port therefore has no timeouts, and a caller that
+asks every relay uses `ask_every_relay` in `core/ask.py`.
 
 ### 8.2 The wire protocol
 
@@ -1235,15 +1278,20 @@ Unchanged ([`../design/behavioral-contract.md`](../design/behavioral-contract.md
 
 ## 9. Data design
 
+**As built, 2026-12-26.**
+
 | Where | What | Lifetime |
 |---|---|---|
-| Relay memory: `MailboxStore` | Records, tombstones, expiry heaps (unchanged); hints now derived | Until ack or TTL; lost on restart by design |
-| Relay memory: reachability table | Per peer: reachable, consecutive hits/misses, last epoch, last success time | Process lifetime |
-| Relay memory: anti-entropy state | Round-robin cursor; confirmations keyed by (peer, epoch, mailbox, envelope id), with their time, kept for `CONFIRM_WINDOW_S`; per mailbox, when its target set last changed | Process lifetime |
-| Relay memory: bundles | One per user | Process lifetime; refilled by pull and anti-entropy |
-| Relay disk | **Nothing.** Only the mounted, read-only certificate files | — |
-| Client SQLite | Unchanged schema (identity, sessions, outbox, seen-set, history) | Permanent; the only store of record |
-| Host | `certs/` with the CA key (never mounted), and per-node keys | Until regenerated |
+| Relay memory: `MailboxStore` | Envelopes by mailbox, with their expiry, and one key bundle per user | An envelope until it is acknowledged or expires. All of it is lost on restart, by design |
+| Relay memory: `Reachability` | Per peer: reachable or not, answers in a row against that, last epoch | Process lifetime |
+| Relay disk | **Nothing** | — |
+| Any process: placement of the last 65 536 mailboxes | Calculated from the id and the roster, so it is never out of date | Process lifetime |
+| Client SQLite: `History` | Identity, ratchet sessions, outbox, seen messages, history | Permanent. The only store of record |
+| Client memory | The ids it could not open, relays that did not answer lately, and one task per conversation in which a message waits | Process lifetime. All of it can be calculated again |
+
+A sent message and the ratchet step that sealed it are saved in one transaction (`queue_sealed`). So
+are a received message and the step that opened it (`commit_opened`). There is no other way to write
+a message, so a client that is killed at any moment never has one without the other.
 
 ---
 
@@ -1418,22 +1466,28 @@ the ADR (blueprint step S0).
 
 ### 12.1 Test layers
 
-| Layer | What | Speed | Built in |
-|---|---|---|---|
-| Unit | Pure functions: `target_set`, digests, the drop rule, the frame codec, hysteresis, the roster fingerprint | ms | S1, S2a, S3, S5 |
-| Fake transport | The core over `tests/fakes/transport.py`, extended with a **per-link reachability matrix** (partitions, asymmetric links), epochs and restarts. Its fault controller is per relay today, so it cannot express a partition yet | ms | S1, S5 |
-| Seeded fuzz | Thousands of sends with random pairs of failures, random partitions and heals. Checks that every `sent` message is delivered exactly once after the final heal, and that every drop followed confirmations from three higher-ranked relays. (Counting live copies at the moment of a drop would fail on a correct system: a target may crash after confirming) | seconds | S5 |
-| Native in-process | Real sockets on localhost (`name=host:port` roster entries), plus TLS once S2b lands: seven relays in one test process with the transport's fault table | seconds | S3, S4 |
-| Containers | `scripts/native/scenario.sh` against real containers, with `docker kill`, process kills and Docker-network partitions | minutes | S6, S7 |
+**As built, 2026-12-26.**
 
-The phase 1 fuzz harness caught a planted bug at seed 21. The extended
-harness gets the same check: plant a drop after a single confirmation and
+| Layer | What | Speed |
+|---|---|---|
+| Unit | One module through its interface: placement, the store, the order of a conversation, frames, the prober, settings | ms |
+| Cluster in one process | `tests/fakes/transport.py`. **Seven real `RelayNode`s**; only the network between them is fake. It loses, delays and repeats calls, cuts single links, kills relays and restarts them empty. Time moves only when the test says so | ms |
+| Seeded fuzz | Real clients on that cluster, with random pairs of failures. Every `sent` message must be shown exactly once. The same with random partitions comes in S5 | seconds |
+| Real sockets | Servers and relays on localhost, with the fault file of the transport | seconds |
+| Containers | `scripts/native/` against Docker, with real network partitions | minutes (S6) |
+
+**Why the relays of the cluster are real.** Until 26 December the cluster was a second, simplified
+relay written for the tests. A relay that kept nothing passed all 40 rounds of the fuzz, because the
+fuzz never ran it. The same bug now makes all 41 fail.
+
+The phase 1 fuzz harness caught a planted bug at seed 21. The one with
+partitions gets the same check in S5: make repair stop at two copies, and
 confirm that the harness fails.
 
 The partition shapes are taken from Jepsen's nemesis library, which partitions
 by `iptables` rules: halves, a single isolated node, a "bridge" node that sees
 both halves, and majorities arranged in a ring. The fake transport reproduces
-all four. The Docker-network scenarios reproduce the first two, which is all
+all four (`tests/fakes/links.py`). The Docker-network scenarios reproduce the first two, which is all
 symmetric network moves can do.
 
 ### 12.2 Container scenarios, with the methodology's ids
@@ -1488,30 +1542,25 @@ measured.
 
 ## 13. Code change map
 
-| File | Change |
+**Phase 1 to phase 2, as built on 2026-12-26.** What each module is for is in §5.4.
+
+| File | What happened to it |
 |---|---|
-| `core/constants.py` | `RELAY_COUNT`, `RELAY_NAMES` and `relay_name` move to a default roster; new `MAX_FAILURES = 2` |
-| `core/roster.py` (new) | `Roster` with names, a fingerprint and parsing from the environment |
-| `core/ring.py` | `preference_list`, `primaries`, `stand_ins`, `is_primary` take a roster; new `target_set`; `placement_fingerprint` takes a roster |
-| `core/mailbox.py` | `MailboxStore(relay, roster, clock)`; drop the `RELAY_NAMES` check at line 150; `share_for` and `mailboxes_not_ours` use the roster; new `digest`, `pairs` and `forget_record` used by the drop rule |
-| `core/replication.py` | Stop setting `hint`; take the roster from the directory |
-| `core/repair.py` | `resync` bounded and never fatal; new anti-entropy plan, confirmation bookkeeping and drop rule as pure functions; `handoff_round` retired |
-| `core/client/receiver.py` | Remove the assertion at line 30; read every relay; park on the client's target set |
-| `core/client/client.py` | `DEFAULT_TTL_S` gets its own constant (7 days) instead of being defined as the tombstone TTL (line 41) |
-| `client_app/__main__.py` | The Ray wiring (lines 19, 26, 27, 36) is replaced by a stub in S1 and by the native directory in S4 |
-| Tests using `RELAY_COUNT` / `RELAY_NAMES` | `test_client_api.py`, `test_client.py`, `test_bundle.py`, `test_overlay.py`, `test_ring.py`, `test_fuzz_two_failures.py`, and `scripts/dev_ui.py`: move to the default roster |
-| `pyproject.toml`, `.github/workflows/ci.yml` | Drop the `ray.*` and `linkchat.ray_runtime.*` mypy overrides and the Ray comments; extend the Ray-free guard to `linkchat.native` |
-| `core/client/overlay.py` | Roster from the directory |
-| `core/crypto/bundle.py` | One snapshot of the relay names |
-| `core/ports.py` | §8.1 |
-| `core/loops.py` (new) | Loop supervision, moved from `ray_runtime/relay_actor.py` |
-| `linkchat/native/*` (new) | §5.4 |
-| `tests/fakes/transport.py` | A per-link reachability matrix, epochs, the new peer operations |
-| `tests/test_native_*.py` (new) | Per module, plus a guard that `linkchat.native` never imports Ray |
-| `Dockerfile`, `docker/entrypoint.sh` | An image without Ray; roles `relay` and `client` |
-| `pyproject.toml` | Ray removed from the dependencies (ADR-0031); unused PyNaCl and aiosqlite removed (ADR-0015's follow-up) |
-| `scripts/native/*.sh` (new) | `net-up`, `certs`, `up-relay`, `up-client`, `up`, `down`, `status`, `kill-process`, `kill-nodes`, `partition`, `heal`, `scenario` |
-| `src/linkchat/ray_runtime/` | Deleted in blueprint step S1, after S0's tag; the client entry point is stubbed until S4 wires the native directory |
+| `core/roster.py` | New. Replaces the constants `RELAY_COUNT` and `RELAY_NAMES` |
+| `core/ring.py` | Takes the names of the relays. New `target_set`. Remembers each placement |
+| `core/mailbox.py` | Takes the names and a clock. Checks the hash and the size of what arrives. Gains the key bundles, the comparison for repair, and the pages for another relay. Loses tombstones |
+| `core/repair.py` | `resync` has a deadline and never ends the relay. Repair between running relays replaces `handoff_round` in step S5 |
+| `core/replication.py` | Takes the roster from the directory. Counts only relays that kept the message |
+| `core/ask.py` | New. Three modules had their own copy of "ask every relay at once" |
+| `core/digests.py`, `core/loops.py` | New. The second was part of the Ray actor |
+| `core/client/ordering.py`, `held.py` | The order is one pass over the messages, and says when it will change by itself. The waiting has a module of its own |
+| `core/client/history.py` | One way to write a message sent, and one for a message received |
+| `core/client/receiver.py` | Reads every relay, once a second. No parked calls |
+| `linkchat/native/` | New: everything that Ray did (§5.5) |
+| `client_app/__main__.py` | Uses the native directory. Its settings come from `native/settings.py` |
+| `linkchat/ray_runtime/` | Deleted. It is kept on the branch `ray-prototype` |
+| `tests/fakes/` | One clock for every test, partitions by link, and real relays |
+| `Dockerfile`, `docker/`, `scripts/native/` | An image without Ray, and the scripts that start, stop, kill and split |
 
 ---
 
@@ -1610,7 +1659,7 @@ blocks a step, which is named.
 | Q6 | Must relays be treated as mutually distrusting? | Whether signed tombstones become required | Examiners | Before the defence |
 | Q7 | Does a container keep its published port after `docker network disconnect` from the network the port was published on and a connect to another? | The partition demo with a client UI on each side | Dev B, S6 day 1 | 27 Dec |
 | Q8 | If prekey rotation is ever added, what carries the version? | Nothing in phase 2 | — | Later |
-| Q9 | Real memory per relay without Ray | Relay count (A9) | S4 measurement | 26 Dec |
+| Q9 | ~~Real memory per relay without Ray~~ **Measured with `docker stats`:** 28 MiB per relay with a few messages, and 42 MiB per client | Relay count (A9): seven relays and two clients take about 280 MiB | — | Closed |
 | Q10 | ~~Which commit is the phase 1 submission?~~ **Decided 2026-12-21: `3887ae9`**, the last commit on `main` on 1 December. Later commits change only docs. Tagged at S0 | — | — | Closed |
 | Q12 | ~~Will the examiners change the relay set during the defence?~~ **Answered by the methodology (2026-12-21).** Evaluation "may choose a disclosed scenario with different safe parameter values or workload data, but should not depend on a secret category of failure you had no opportunity to investigate". Projects should "not invent architectural elements merely to satisfy a predefined scenario". Our design discloses a static roster, and churn under the same names. Adding a relay is a likely "compare an alternative architecture" question, answered by the designed transition (§7.2), not by building it | X1 stays designed, not built | — | Closed |
 | Q13 | Which of the candidate additions X1 (two-roster transition), X2 (signed tombstones) and X3 (recipient deletes junk) are built? | Blueprint §5a; whether F18 with new identities and the member-relay deletion limit stay as stated limits | Team | S0, 22 Dec |

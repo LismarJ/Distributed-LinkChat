@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from linkchat.core.client import client as client_module
 from linkchat.core.client.client import ChatClient
 from linkchat.core.client.history import History, MessageState
 from linkchat.core.client.mailbox_ids import mailbox_for
@@ -22,7 +23,7 @@ from linkchat.core.ports import CredentialRejected, Record
 from linkchat.core.replication import SendResult, send_to_three
 from linkchat.core.ring import primaries
 from linkchat.core.roster import DEFAULT_RELAY_NAMES
-from linkchat.core.types import Credential, RelayName
+from linkchat.core.types import EnvelopeId, UserId
 
 from .fakes.transport import FakeCluster
 
@@ -239,6 +240,49 @@ async def test_a_held_message_is_announced_again_when_released(tmp_path) -> None
     assert [(d.message.text, d.after_gap) for d in shown] == [("held", True)]
 
 
+async def test_a_message_held_when_the_client_stopped_is_announced_after_it_starts(
+    tmp_path,
+) -> None:
+    relays = Relays()
+    alice = make_client(tmp_path / "alice.db", relays, send=relays.hold_only)
+
+    def bobs_client() -> ChatClient:
+        client = ChatClient(
+            History(tmp_path / "bob.db"),
+            relays.cluster.directory(),
+            SystemClock(),
+            send=relays.naive_send,
+            hold_timeout_s=0.5,
+        )
+        client.add_contact(alice.me)
+        return client
+
+    bob = bobs_client()
+    alice.add_contact(bob.me)
+    await bob.publish()
+    await alice.send(bob.me, "lost")
+    await alice.send(bob.me, "held")
+    await alice.outbox.run_once()
+    held = relays.stored[1]
+    for name in primaries(held.mailbox_id, DEFAULT_RELAY_NAMES):
+        await relays.cluster.directory().gateway(name).store(held)
+    assert await bob.receiver.receive_once(alice.me) == 1
+    await bob.stop()
+    bob.history.close()
+
+    again = bobs_client()
+    events = again.events.subscribe()
+    assert again.ordered_messages(alice.me) == []
+    await again.start()
+
+    released = await asyncio.wait_for(events.get(), 2.0)
+    shown = [d.message.envelope_id for d in again.ordered_messages(alice.me)]
+    assert released.envelope_id == held.envelope_id
+    assert shown == [held.envelope_id]
+    await again.stop()
+    again.history.close()
+
+
 # -- someone else in the mailbox ---------------------------------------------------------
 
 
@@ -282,10 +326,7 @@ async def test_mallory_knows_both_ids_but_cannot_delete_bobs_mail(tmp_path) -> N
     for name in primaries(
         mailbox, DEFAULT_RELAY_NAMES
     ):  # and Bob's own, signed ack did clear it
-        assert (
-            await relays.cluster.directory().gateway(name).fetch(mailbox, Credential(b""))
-            == []
-        )
+        assert await relays.cluster.directory().gateway(name).fetch(mailbox) == []
 
 
 # -- lifecycle ---------------------------------------------------------------
@@ -299,23 +340,87 @@ async def test_stop_cancels_every_task(tmp_path) -> None:
     alice.add_contact(carol.me)  # added while running: listened to at once
     tasks = list(alice._tasks.values())
     assert len(tasks) == 4  # outbox, republisher, two receivers
+    assert alice._held.watching
 
     await alice.stop()
     assert all(t.done() for t in tasks)
+    assert not alice._held.watching
+
+
+@pytest.mark.parametrize("up_first", [0, 2])
+async def test_a_client_that_starts_before_the_relays_publishes_its_keys_soon(
+    tmp_path, monkeypatch, up_first: int
+) -> None:
+    """Fewer than three relays with the keys could all die, and nobody new could write
+    to this user until the next regular round, a minute later."""
+    monkeypatch.setattr(client_module, "REPUBLISH_RETRY_S", 0.01)
+    relays = Relays()
+    late = DEFAULT_RELAY_NAMES[up_first:]
+    relays.cluster.kill(*late)
+    alice = make_client(tmp_path / "alice.db", relays)
+
+    def holders() -> int:
+        return sum(alice.me in keys for keys in relays.cluster.prekeys.values())
+
+    await alice.start()
+    await until(lambda: holders() == up_first)
+    await asyncio.sleep(0.05)  # several failed rounds
+    relays.cluster.revive(*late)
+    await until(lambda: holders() == len(DEFAULT_RELAY_NAMES), limit_s=2)
+    await alice.stop()
+
+
+async def test_a_client_whose_keys_are_safe_waits_for_the_next_round(
+    tmp_path, monkeypatch
+) -> None:
+    monkeypatch.setattr(client_module, "REPUBLISH_RETRY_S", 0.01)
+    relays = Relays()
+    relays.cluster.kill(*DEFAULT_RELAY_NAMES[3:])
+    alice = make_client(tmp_path / "alice.db", relays)
+    rounds: list[int] = []
+    publish = alice.publish
+
+    async def counted() -> int:
+        rounds.append(await publish())
+        return rounds[-1]
+
+    monkeypatch.setattr(alice, "publish", counted)
+    await alice.start()
+    await asyncio.sleep(0.1)
+    await alice.stop()
+    assert rounds == [3]
+
+
+async def test_a_message_that_lands_while_stopping_leaves_nothing_running(
+    tmp_path, monkeypatch
+) -> None:
+    relays = Relays()
+    alice, _bob = await two_friends(tmp_path, relays)
+
+    async def receive_until_cancelled(peer: UserId) -> None:
+        try:
+            await asyncio.Event().wait()
+        finally:
+            alice._received(peer, EnvelopeId("ab" * 32))
+
+    monkeypatch.setattr(alice.receiver, "run", receive_until_cancelled)
+    await alice.start()
+    await asyncio.sleep(0)
+    await alice.stop()
+    assert not alice._held.watching
 
 
 async def test_exchange_with_two_relays_down(tmp_path) -> None:
     """With the real three-copy send: two relays down, still delivered and `sent`."""
     relays = Relays()
-    send = functools.partial(
-        send_to_three, directory=relays.cluster.directory(), clock=relays.cluster.clock
-    )
+    send = functools.partial(send_to_three, directory=relays.cluster.directory())
     alice = make_client(tmp_path / "alice.db", relays, send=send)
     bob = make_client(tmp_path / "bob.db", relays, send=send)
     alice.add_contact(bob.me)
     bob.add_contact(alice.me)
     await bob.publish()
-    relays.cluster.kill(RelayName("relay-0"), RelayName("relay-3"))
+    holders = primaries(mailbox_for(alice.me, bob.me), DEFAULT_RELAY_NAMES)
+    relays.cluster.kill(*holders[:2])
 
     await alice.send(bob.me, "hola")
     await alice.outbox.run_once()

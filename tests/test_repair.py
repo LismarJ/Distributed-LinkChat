@@ -17,7 +17,8 @@ from linkchat.core.ring import primaries, stand_ins
 from linkchat.core.roster import DEFAULT_RELAY_NAMES
 from linkchat.core.types import MailboxId
 
-from .conftest import FakeClock, make_record
+from .conftest import make_record
+from .fakes.clock import FakeClock
 from .fakes.transport import FakeCluster
 
 # -- R6: sync on restart ----------------------------------------------------
@@ -236,8 +237,9 @@ async def test_a_stand_in_keeps_its_copy_when_the_primary_is_full():
         primaries(mailbox, DEFAULT_RELAY_NAMES)[0],
         stand_ins(mailbox, DEFAULT_RELAY_NAMES)[0],
     )
-    cluster.stores[primary] = MailboxStore(
-        primary, DEFAULT_RELAY_NAMES, cluster.clock, max_records_total=1
+    cluster.give_store(
+        primary,
+        MailboxStore(primary, DEFAULT_RELAY_NAMES, cluster.clock, max_records_total=1),
     )
     cluster.stores[primary].store(make_record(mailbox=R7_MAILBOX, body=b"in the way"))
     record = make_record(mailbox=R7_MAILBOX, body=b"stand-in's", hint=primary)
@@ -264,7 +266,7 @@ async def test_a_record_one_relay_accepted_is_accepted_by_a_slower_clock():
     record = make_record(mailbox=R7_MAILBOX, expires_at=latest, hint=primary)
     await cluster.directory().gateway(standin).store(record)
     behind = FakeClock(cluster.clock.now() - 60)
-    cluster.stores[primary] = MailboxStore(primary, DEFAULT_RELAY_NAMES, behind)
+    cluster.give_store(primary, MailboxStore(primary, DEFAULT_RELAY_NAMES, behind))
 
     handed = await handoff_round(
         standin, cluster.stores[standin], cluster.peers(standin), clock=cluster.clock
@@ -272,7 +274,7 @@ async def test_a_record_one_relay_accepted_is_accepted_by_a_slower_clock():
     assert handed == 1
     assert cluster.stores[primary].has(mailbox, record.envelope_id)
 
-    cluster.stores[primary] = MailboxStore(primary, DEFAULT_RELAY_NAMES, behind)
+    cluster.give_store(primary, MailboxStore(primary, DEFAULT_RELAY_NAMES, behind))
     for other in primaries(mailbox, DEFAULT_RELAY_NAMES)[1:]:
         await cluster.directory().gateway(other).store(record)
     outcome = await resync(primary, cluster.stores[primary], cluster.peers(primary))

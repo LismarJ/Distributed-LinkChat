@@ -8,7 +8,7 @@
 # docker sees them. This turns that off.
 export MSYS_NO_PATHCONV=1
 
-IMAGE="${LINKCHAT_IMAGE:-linkchat:dev}"
+IMAGE="${LINKCHAT_IMAGE:-linkchat:native}" # phase 1 builds linkchat:dev
 NETWORK="${LINKCHAT_NETWORK:-linkchat-net}"
 NETWORK_B="${LINKCHAT_NETWORK_B:-linkchat-side-b}"
 

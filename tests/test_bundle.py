@@ -14,6 +14,7 @@ import pytest
 from x3dh import Bundle, KeyAgreementException
 
 from linkchat.core.constants import MAX_BUNDLE_BYTES
+from linkchat.core.crypto import bundle as bundle_module
 from linkchat.core.crypto.bundle import (
     InvalidBundle,
     NoRelayAnswered,
@@ -30,9 +31,10 @@ from linkchat.core.crypto.suite import (
     new_x3dh_state,
     start_ratchet,
 )
-from linkchat.core.ports import BundleRejected
+from linkchat.core.ports import BundleRejected, RelayUnreachable
 from linkchat.core.roster import DEFAULT_RELAY_NAMES
 from linkchat.core.types import UserId
+from linkchat.native.logs import JsonLines
 
 from .fakes.transport import FakeCluster
 
@@ -239,6 +241,40 @@ async def test_garbage_on_a_relay_is_skipped() -> None:
     assert await fetch_bundle(cluster.directory(), bob_id) == without_prekeys(bob.bundle)
 
 
+async def test_logs_never_hold_what_a_relay_says(
+    caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The text of an error can come from the relay: any text, of any length."""
+    caplog.set_level("DEBUG")
+    said = "text that the relay chose"
+    answers: list[Exception | bytes] = [
+        RelayUnreachable(said),
+        RuntimeError(said),
+        b"not a bundle",
+    ]
+
+    async def answer(*_: object) -> bytes | None:
+        given = answers.pop() if answers else None
+        if isinstance(given, Exception):
+            raise given
+        return given
+
+    def refuse(*_: object, **__: object) -> None:
+        raise InvalidBundle(said)
+
+    directory = FakeCluster().directory()
+    monkeypatch.setattr(
+        type(directory.gateway(DEFAULT_RELAY_NAMES[0])), "get_prekeys", answer
+    )
+    monkeypatch.setattr(bundle_module, "decode_bundle", refuse)
+    assert await fetch_bundle(directory, UserId("ab" * 32)) is None
+
+    lines = [JsonLines("alice").format(record) for record in caplog.records]
+    for kind in ("RelayUnreachable", "RuntimeError", "InvalidBundle"):
+        assert any(kind in line for line in lines), "each one must have been logged"
+    assert said not in "".join(lines)
+
+
 async def test_nobody_has_it() -> None:
     _, bob_id = identity()
 
@@ -319,7 +355,7 @@ async def test_alice_opens_a_session_from_a_fetched_bundle() -> None:
 
 
 class _HangingGateway:
-    """A relay that never answers, like one Ray is still restarting."""
+    """A relay that is slow to say anything."""
 
     def __init__(self, inner, hangs: bool) -> None:
         self._inner, self._hangs = inner, hangs
@@ -340,11 +376,8 @@ class _HangingDirectory:
         return _HangingGateway(self._inner.gateway(name), name in self._hanging)
 
 
-async def test_hanging_relays_do_not_add_up(monkeypatch) -> None:
-    """Four relays hang: the fifth answers at once, without waiting four timeouts."""
-    from linkchat.core.crypto import bundle as bundle_module
-
-    monkeypatch.setattr(bundle_module, "BUNDLE_TIMEOUT_S", 1.0)
+async def test_hanging_relays_do_not_add_up() -> None:
+    """Four relays hang: the fifth answers at once, without waiting for them."""
     cluster = FakeCluster()
     bob, bob_id = identity()
     await publish_bundle(cluster.directory(), bob_id, encode_bundle(bob.bundle))
@@ -354,19 +387,7 @@ async def test_hanging_relays_do_not_add_up(monkeypatch) -> None:
     fetched = await fetch_bundle(directory, bob_id)
 
     assert fetched == without_prekeys(bob.bundle)
-    assert time.monotonic() - started < 0.5  # sequential would take about 4 s
-
-
-async def test_every_relay_hanging_is_no_answer(monkeypatch) -> None:
-    """Relays that time out did not answer, exactly like relays that are down."""
-    from linkchat.core.crypto import bundle as bundle_module
-
-    monkeypatch.setattr(bundle_module, "BUNDLE_TIMEOUT_S", 0.1)
-    _, bob_id = identity()
-    directory = _HangingDirectory(FakeCluster().directory(), set(DEFAULT_RELAY_NAMES))
-
-    with pytest.raises(NoRelayAnswered):
-        await fetch_bundle(directory, bob_id)
+    assert time.monotonic() - started < 0.5
 
 
 def test_a_padded_bundle_is_refused_by_relays_and_readers() -> None:

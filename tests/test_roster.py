@@ -1,4 +1,4 @@
-"""The roster: one environment variable that every process must read the same way."""
+"""The roster: the list of relays that every process must read the same way."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from linkchat.core.types import RelayName
 
 
 def test_the_default_is_seven_relays_reached_by_name() -> None:
-    roster = Roster.from_env({})
+    roster = Roster.default()
     assert roster.names == DEFAULT_RELAY_NAMES
     assert len(roster.names) == 7
     first = roster.names[0]

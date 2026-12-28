@@ -18,6 +18,7 @@ import pytest
 from linkchat.core.ports import RelayPeers, RelayUnreachable
 from linkchat.core.roster import Address, Roster
 from linkchat.core.types import RelayName
+from linkchat.native.faults import FaultTable
 from linkchat.native.peers import connect_peers
 from linkchat.native.server import start_server
 
@@ -29,10 +30,9 @@ Links = frozenset[tuple[RelayName, RelayName]]
 
 
 @pytest.fixture
-def faults(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+def faults(tmp_path: Path) -> Path:
     path = tmp_path / "faults.json"
     path.write_text("[]")
-    monkeypatch.setenv("LINKCHAT_FAULTS", str(path))
     return path
 
 
@@ -48,7 +48,12 @@ async def tier(faults: Path) -> AsyncIterator[Mapping[RelayName, RelayPeers]]:
             stack.push_async_callback(server.close)
             where[name] = Address("127.0.0.1", server.port)
         yield {
-            name: connect_peers(name, ROSTER, resolve=lambda peer: [where[peer]])
+            name: connect_peers(
+                name,
+                ROSTER,
+                resolve=lambda peer: [where[peer]],
+                faults=FaultTable(faults, name),
+            )
             for name in NAMES
         }
 

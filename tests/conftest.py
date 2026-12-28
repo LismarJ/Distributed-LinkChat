@@ -1,9 +1,4 @@
-"""Shared test fixtures.
-
-The fake clock is here rather than in `linkchat.core` because production code
-has no use for it, and because expiry is the one mechanism that would otherwise
-need a test to actually wait.
-"""
+"""Shared test fixtures."""
 
 from __future__ import annotations
 
@@ -16,28 +11,7 @@ from linkchat.core.envelope import ENVELOPE_SIZE, envelope_id
 from linkchat.core.ports import Record
 from linkchat.core.types import Credential, EnvelopeId, MailboxId, UserId
 
-
-class FakeClock:
-    """A `Clock` that only moves when a test moves it.
-
-    `sleep` returns at once and advances the clock instead of waiting, so a
-    seven-day message lifetime can be tested in microseconds.
-    """
-
-    def __init__(self, now: float = 1_000_000.0) -> None:
-        self._now = now
-
-    def now(self) -> float:
-        return self._now
-
-    def monotonic(self) -> float:
-        return self._now
-
-    async def sleep(self, seconds: float) -> None:
-        self.advance(seconds)
-
-    def advance(self, seconds: float) -> None:
-        self._now += seconds
+from .fakes.clock import FakeClock
 
 
 @pytest.fixture

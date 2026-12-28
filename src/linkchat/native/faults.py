@@ -29,7 +29,6 @@ import json
 import logging
 import math
 import random
-from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -37,16 +36,13 @@ from linkchat.core.types import RelayName
 
 log = logging.getLogger(__name__)
 
-ENV_FAULTS = "LINKCHAT_FAULTS"
-ENV_NODE_NAME = "LINKCHAT_NODE_NAME"
-
 EVERYONE = "*"
 _EFFECTS = frozenset({"drop", "delay_s", "lose", "duplicate"})
 _FIELDS = _EFFECTS | {"from", "to"}
 
 
 class BadFaults(ValueError):
-    """The fault file, or the configuration that points to it, cannot be used."""
+    """The fault file cannot be used."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -145,21 +141,6 @@ class FaultTable:
 
     def _read(self) -> str:
         return self._path.read_text(encoding="utf-8")
-
-
-def from_env(env: Mapping[str, str], node: str | None = None) -> FaultTable | None:
-    """The configured faults, or None if there are none.
-
-    `node` is this process's name in the rules, by default `LINKCHAT_NODE_NAME`.
-    Raises `BadFaults`.
-    """
-    path = env.get(ENV_FAULTS)
-    if path is None:
-        return None
-    node = node or env.get(ENV_NODE_NAME)
-    if not node:
-        raise BadFaults(f"{ENV_FAULTS} is set, so {ENV_NODE_NAME} must be too")
-    return FaultTable(Path(path), node)
 
 
 # ---------------------------------------------------------------------------
