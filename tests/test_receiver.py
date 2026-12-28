@@ -137,8 +137,7 @@ async def test_finds_a_copy_held_only_by_a_stand_in(cluster, history, receiver) 
     record = message(cluster, 1)
     order = preference_list(INBOX, DEFAULT_RELAY_NAMES)
     standin = order[3]
-    put(cluster, dataclasses.replace(record, hint=order[0]), standin)
-    put(cluster, record, order[1], order[2])
+    put(cluster, record, order[1], order[2], standin)
     cluster.kill(order[1], order[2])  # only the stand-in still holds it
 
     assert await receiver.receive_once(PEER) == 1

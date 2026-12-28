@@ -131,7 +131,7 @@ async def test_duplicate_fault_is_idempotent():
     assert len(held) == 1  # applied twice, stored once
 
 
-async def test_pull_page_and_handoff_between_peers():
+async def test_a_peer_pulls_the_share_it_should_hold():
     cluster = FakeCluster()
     mailbox = "mb-peer"
     prim = primaries(MailboxId(mailbox), DEFAULT_RELAY_NAMES)
@@ -143,10 +143,6 @@ async def test_pull_page_and_handoff_between_peers():
     # `other` pulls what it should hold; the record's mailbox has it as a primary.
     pulled = await cluster.peers(other).pull_page(holder, other)
     assert record.envelope_id in {r.envelope_id for r in pulled.value.records}
-
-    # Hand it to `other` and it holds it.
-    await cluster.peers(holder).handoff(other, [record])
-    assert cluster.stores[other].has(MailboxId(mailbox), record.envelope_id)
 
 
 async def test_store_reports_what_happened_to_the_record():

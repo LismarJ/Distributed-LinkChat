@@ -35,19 +35,20 @@ test (work plan S5).
 
 from __future__ import annotations
 
-import functools
 import random
 
 import pytest
 
-from linkchat.core.client.client import ChatClient
-from linkchat.core.client.history import History, MessageState, StoredMessage
 from linkchat.core.crypto.sessions import NoBundle
-from linkchat.core.repair import handoff_round
-from linkchat.core.replication import send_to_three
 from linkchat.core.roster import DEFAULT_RELAY_NAMES
 from linkchat.core.types import RelayName
 
+from .chats import (
+    a_pair,
+    assert_delivered_exactly_once,
+    assert_shown_in_order,
+    confirmed,
+)
 from .fakes.clock import FakeClock
 from .fakes.transport import FakeCluster
 
@@ -153,79 +154,21 @@ class _Chaos:
             await self.heal(name)
 
     async def repair_round(self) -> None:
-        """One handoff round on every relay that is up (R7's background loop)."""
-        for name in self._up():
-            await handoff_round(
-                name,
-                self.cluster.stores[name],
-                self.cluster.peers(name),
-                clock=self.clock,
-            )
-
-
-def _pair(tmp_path, cluster: FakeCluster) -> tuple[ChatClient, ChatClient]:
-    """Two clients over the fake cluster, using the real three-copy send."""
-    directory = cluster.directory()
-    send = functools.partial(send_to_three, directory=directory)
-    alice = ChatClient(
-        History(tmp_path / "alice.db"), directory, cluster.clock, send=send
-    )
-    bob = ChatClient(History(tmp_path / "bob.db"), directory, cluster.clock, send=send)
-    alice.add_contact(bob.me)
-    bob.add_contact(alice.me)
-    return alice, bob
-
-
-def _incoming(client: ChatClient, peer) -> list[StoredMessage]:
-    return [m for m in client.history.messages(peer) if not m.outgoing]
-
-
-def _confirmed(client: ChatClient, peer) -> list[StoredMessage]:
-    """Outgoing messages the sender recorded as `sent`: three relays confirmed."""
-    return [
-        m
-        for m in client.history.messages(peer)
-        if m.outgoing and m.state is MessageState.SENT
-    ]
-
-
-def _assert_delivered_exactly_once(sender: ChatClient, recipient: ChatClient) -> None:
-    arrived = _incoming(recipient, sender.me)
-    ids = [m.envelope_id for m in arrived]
-
-    assert len(ids) == len(set(ids)), "an envelope was committed twice"
-
-    present = set(ids)
-    lost = [
-        m.text for m in _confirmed(sender, recipient.me) if m.envelope_id not in present
-    ]
-    assert not lost, f"confirmed but never delivered: {lost}"
-
-
-def _assert_order_is_consistent(sender: ChatClient, recipient: ChatClient) -> None:
-    """One sender's messages appear in the order they were sent.
-
-    The texts are allocated in increasing order per sender, so a consistent view
-    is simply an increasing subsequence: whatever arrived, in send order, with no
-    pair swapped.
-    """
-    shown = [
-        display.message.text
-        for display in recipient.ordered_messages(sender.me)
-        if not display.message.outgoing
-    ]
-    assert shown == sorted(shown), f"out of order: {shown}"
+        """One probe of every peer, and one visit to those each relay believes it
+        reaches. A view needs two or three probes to change, so repair lags behind
+        the damage as it does in production."""
+        await self.cluster.probe_once()
+        await self.cluster.repair()
 
 
 @pytest.mark.parametrize("seed", range(SEEDS))
 async def test_confirmed_messages_survive_random_two_failures(
-    tmp_path, seed: int
+    tmp_path, rng: random.Random
 ) -> None:
-    rng = random.Random(seed)
     clock = FakeClock()
     cluster = FakeCluster(clock)
     chaos = _Chaos(cluster, clock, rng)
-    alice, bob = _pair(tmp_path, cluster)
+    alice, bob = a_pair(tmp_path, cluster)
 
     # Bundles first, while everything is healthy, so the sessions can start. A
     # restarted relay loses its bundles, which is what the republisher is for;
@@ -285,14 +228,14 @@ async def test_confirmed_messages_survive_random_two_failures(
             break
         clock.advance(2.0)
 
-    _assert_delivered_exactly_once(alice, bob)
-    _assert_delivered_exactly_once(bob, alice)
-    _assert_order_is_consistent(alice, bob)
-    _assert_order_is_consistent(bob, alice)
+    assert_delivered_exactly_once(alice, bob)
+    assert_delivered_exactly_once(bob, alice)
+    assert_shown_in_order(alice, bob)
+    assert_shown_in_order(bob, alice)
 
     # The run has to have actually exercised something, or a bug that stops
     # messages being sent at all would pass quietly.
-    assert _confirmed(alice, bob.me), "no message was ever confirmed: nothing was tested"
+    assert confirmed(alice, bob.me), "no message was ever confirmed: nothing was tested"
 
 
 async def test_a_relay_wipe_costs_nothing_the_clients_already_have(tmp_path) -> None:
@@ -303,7 +246,7 @@ async def test_a_relay_wipe_costs_nothing_the_clients_already_have(tmp_path) -> 
     """
     clock = FakeClock()
     cluster = FakeCluster(clock)
-    alice, bob = _pair(tmp_path, cluster)
+    alice, bob = a_pair(tmp_path, cluster)
     await alice.publish()
     await bob.publish()
 

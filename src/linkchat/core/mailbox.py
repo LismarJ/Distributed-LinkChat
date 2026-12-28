@@ -35,9 +35,9 @@ from __future__ import annotations
 import heapq
 import logging
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from contextlib import suppress
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 
 from .constants import (
     CHUNK_BUNDLES,
@@ -221,15 +221,6 @@ class MailboxStore:
             for record in records
         ]
 
-    def forget_record(self, mailbox_id: MailboxId, envelope_id: EnvelopeId) -> bool:
-        """Drop one record. Returns whether it was here."""
-        mailbox = self._mailboxes.get(mailbox_id)
-        if mailbox is None or mailbox.records.pop(envelope_id, None) is None:
-            return False
-        self._record_count -= 1
-        self._drop_if_empty(mailbox_id)
-        return True
-
     # -- reading ------------------------------------------------------------
 
     def fetch(
@@ -252,6 +243,11 @@ class MailboxStore:
     def mailboxes(self) -> list[MailboxId]:
         """Every mailbox with at least one unexpired record."""
         return [mailbox_id for mailbox_id in self._mailboxes if self._live(mailbox_id)]
+
+    def held(self) -> dict[MailboxId, list[EnvelopeId]]:
+        """The ids of every unexpired record, by mailbox, as they are now."""
+        ids = {mailbox_id: self.ids(mailbox_id) for mailbox_id in self._mailboxes}
+        return {mailbox_id: some for mailbox_id, some in ids.items() if some}
 
     def _live(self, mailbox_id: MailboxId) -> list[Record]:
         """Filtered here as well as swept on a timer, so that nothing past its
@@ -289,6 +285,14 @@ class MailboxStore:
     def bundle(self, user_id: UserId) -> bytes | None:
         return self._bundles.get(user_id)
 
+    def users(self) -> list[UserId]:
+        """Every user whose bundle is here."""
+        return list(self._bundles)
+
+    def bundles(self, users: Iterable[UserId]) -> dict[UserId, bytes]:
+        """The bundles of these users, leaving out any that are not here."""
+        return {user: self._bundles[user] for user in users if user in self._bundles}
+
     def absorb_bundles(self, bundles: Mapping[UserId, bytes]) -> None:
         """Take what a peer sent us that is genuine and that we do not have."""
         for user_id, bundle in bundles.items():
@@ -316,9 +320,7 @@ class MailboxStore:
         answer itself.
 
         Includes records this relay is holding as a stand-in, because a
-        stand-in is often the only copy a restarted primary can get. **The hint is
-        cleared on the way out:** the record is the primary's own, and with a hint
-        its handoff loop would give it away and forget it.
+        stand-in is often the only copy a restarted primary can get.
         """
         found: list[Record] = []
         for mailbox_id in sorted(m for m in self._mailboxes if m >= after[0]):
@@ -331,7 +333,7 @@ class MailboxStore:
                     if (mailbox_id, record.envelope_id) > after
                 ]
                 found += sorted(behind, key=lambda r: r.envelope_id)
-        return [replace(r, hint=None) if r.hint else r for r in found[:limit]]
+        return found[:limit]
 
     def page_for(self, relay: RelayName, cursor: str | None) -> PullPage:
         """The next records of its share, and the next bundles, after `cursor`.
@@ -380,48 +382,6 @@ class MailboxStore:
         missing = frozenset(query.users).difference(self._bundles)
         return DigestAnswer(frozenset(equal), differing, missing)
 
-    # -- standing in for a primary (phase 1, goes in S5) --------------------
-
-    def clear_hint(self, mailbox_id: MailboxId, envelope_id: EnvelopeId) -> bool:
-        """Keep a record, but stop treating it as held for someone else.
-
-        For a record hinted at *this* relay, which is a record we are a primary
-        of and should hold as our own. The handoff loop calls this instead of
-        handing the record over, so that it stops rescanning it every round.
-        Returns whether a hint was actually cleared.
-        """
-        mailbox = self._mailboxes.get(mailbox_id)
-        if mailbox is None:
-            return False
-        record = mailbox.records.get(envelope_id)
-        if record is None or record.hint is None:
-            return False
-        mailbox.records[envelope_id] = replace(record, hint=None)
-        return True
-
-    def hinted_for(self, primary: RelayName) -> list[Record]:
-        """Records we are holding on behalf of `primary`, to hand back."""
-        now = self._clock.now()
-        return [
-            record
-            for mailbox in self._mailboxes.values()
-            for record in mailbox.records.values()
-            if record.hint == primary and record.expires_at > now
-        ]
-
-    def hinted_primaries(self) -> set[RelayName]:
-        """Which primaries we are currently covering for.
-
-        The handoff loop walks these rather than every mailbox, so a relay with
-        nothing hinted does no work.
-        """
-        return {
-            record.hint
-            for mailbox in self._mailboxes.values()
-            for record in mailbox.records.values()
-            if record.hint is not None
-        }
-
     # -- forgetting ---------------------------------------------------------
 
     def expire(self) -> int:
@@ -440,7 +400,9 @@ class MailboxStore:
             if record.expires_at <= now
         ]
         for mailbox_id, eid in due:
-            self.forget_record(mailbox_id, eid)
+            del self._mailboxes[mailbox_id].records[eid]
+            self._record_count -= 1
+            self._drop_if_empty(mailbox_id)
         return len(due)
 
     def _drop_if_empty(self, mailbox_id: MailboxId) -> None:
@@ -454,7 +416,7 @@ class MailboxStore:
         return StoreCounts(
             records=self._record_count,
             mailboxes=len(self._mailboxes),
-            # What we hold as a stand-in. A phase 2 sender sets no hint.
+            # What it holds as a stand-in.
             hinted_records=sum(
                 len(mailbox.records)
                 for mailbox_id, mailbox in self._mailboxes.items()

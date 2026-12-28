@@ -84,6 +84,11 @@ other's mechanisms for the individual phase 3 defence.
 written by the developer who will defend them. Agents may write tests,
 plumbing and scripts.
 
+*One exception, decided by Dev A on 2026-12-26:* an agent wrote the anti-entropy plan
+(`core/repair_plan.py`, about 60 lines) and `Repair`, which uses it. Dev A defends them, so read both
+before the review. The tests of the plan, one decision each, are the shortest way in
+(`tests/test_repair_plan.py`).
+
 **Model tier for agent help.** *Strongest* for S1 and S5, where the subtle
 correctness lives, and for S7's analysis; *default* elsewhere.
 
@@ -185,7 +190,7 @@ What this changes:
 | S2b (TLS) | B | 1.0 | 26 Dec | — |
 | S5f | B | 0.5 | 27 Dec morning | Written: `test/p2-s5f-fake-partitions`, not merged. The refactor contains it |
 | Refactor ([ADR-0034](../decisions/0034-one-home-for-each-rule.md)) | A | Not planned | 26 Dec | Written: `refactor/p2-deep-modules`, not merged |
-| S5 | A | 3.0 | 27–29 Dec | — |
+| S5 | A | 3.0 | 27–29 Dec | Written: `feat/p2-s5-repair`, on top of the refactor. Not merged |
 | S6 | B | 2.0 | 28–29 Dec | Started: `feat/p2-s6-scenarios` |
 | S7 | A 1.5, B 1.0 | — | 30 Dec, and 31 Dec morning for Dev A | — |
 | S9 (Ray baseline) | B | 0.5 | 31 Dec morning | — |
@@ -703,6 +708,18 @@ arrive earlier (S1), and this step ports `test_fuzz_two_failures.py`, which call
 retired `handoff_round`.
 **Changed by [ADR-0033](../decisions/0033-simplify-the-phase-2-design.md) (2026-12-22):** repair only
 copies. There is no drop rule, no proof about it and no tombstone.
+**Written, 2026-12-26.** What differs from the tasks below:
+- the pure functions are in `core/repair_plan.py`. `core/repair.py` makes the calls and hides rules
+  9 to 13 of the freeze ([ADR-0034](../decisions/0034-one-home-for-each-rule.md));
+- whom to visit next is a module of its own, `native/visits.py`;
+- `test_fuzz_two_failures.py` had to change, because it called `handoff_round`;
+- the fuzz strikes twice as soon as repair reports that it has finished, at two holders of the
+  scarcest message. With random victims, repair that stopped at two copies lost nothing in 48 seeds;
+- a seed now repeats its run. Until then the keys were random, so the relays that held a message
+  changed every time, in the phase 1 fuzz too;
+- **planted bugs:** with repair that stops at two copies, 39 of 48 seeds fail (first: 0, 2, 3).
+  If the test may not count copies, 11 fail by a message that is gone (first: 2, 6, 17). With
+  the sender's limit applied to repair, 43 of 48 fail (first: 0, 1, 2).
 
 **Context.** This step is the durability guarantee
 ([ADR-0024](../decisions/0024-repair-converges-to-the-target-set.md), Report 4
