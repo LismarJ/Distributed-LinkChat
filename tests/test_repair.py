@@ -7,6 +7,7 @@ tested alone in `test_repair_plan.py`.
 from __future__ import annotations
 
 import asyncio
+import logging
 import time
 from collections.abc import Sequence
 
@@ -25,7 +26,14 @@ from linkchat.core.crypto.bundle import encode_bundle
 from linkchat.core.crypto.identity import user_id_of
 from linkchat.core.crypto.suite import new_x3dh_state
 from linkchat.core.mailbox import MailboxStore
-from linkchat.core.ports import DigestAnswer, DigestQuery, PeerReply, Record, RelayPeers
+from linkchat.core.ports import (
+    DigestAnswer,
+    DigestQuery,
+    PeerReply,
+    Record,
+    RelayBusy,
+    RelayPeers,
+)
 from linkchat.core.repair import Repair, RoundReport, resync
 from linkchat.core.ring import preference_list, primaries
 from linkchat.core.roster import DEFAULT_RELAY_NAMES
@@ -225,7 +233,38 @@ async def test_a_peer_that_compares_nothing_ends_the_round() -> None:
     cluster.stores[FIRST].absorb(records(1))
     repair = repair_of(cluster, FIRST, Silent())  # type: ignore[arg-type]
     async with asyncio.timeout(1):
-        assert await repair.round(SECOND, OTHERS - {FIRST}) == RoundReport()
+        report = await repair.round(SECOND, OTHERS - {FIRST})
+    assert report == RoundReport(failed="ComparedNothing")
+
+
+async def test_a_round_that_fails_says_why() -> None:
+    cluster = FakeCluster()
+    cluster.stores[FIRST].absorb(records(1))
+
+    class Busy:
+        async def digest(self, peer: RelayName, query: DigestQuery) -> object:
+            raise RelayBusy("too many calls at once")
+
+    repair = repair_of(cluster, FIRST, Busy())  # type: ignore[arg-type]
+    report = await repair.round(SECOND, OTHERS - {FIRST})
+    assert report == RoundReport(failed="RelayBusy")
+
+
+async def test_a_visit_that_fails_is_logged_as_a_warning(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Otherwise a relay that never repairs anything looks like one with nothing to do."""
+    caplog.set_level(logging.INFO)
+    cluster = FakeCluster()
+    cluster.kill(SECOND)
+    await cluster.nodes[FIRST]._visit(SECOND)
+    cluster.revive(SECOND)
+    await cluster.nodes[FIRST]._visit(SECOND)
+
+    failed, good = [r for r in caplog.records if r.message == "ae.round"]
+    assert (failed.levelno, good.levelno) == (logging.WARNING, logging.INFO)
+    assert failed.__dict__["fields"]["failed"] == "RelayUnreachable"
+    assert "failed" not in good.__dict__["fields"]
 
 
 async def test_a_record_read_during_the_round_is_not_given_back() -> None:
