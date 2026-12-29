@@ -6,6 +6,8 @@ Only Docker, the scripts and the two pages are replaced. `scenarios.py` and the 
 
 from __future__ import annotations
 
+import socket
+import threading
 import time
 import urllib.error
 from collections.abc import Callable, Iterable
@@ -280,3 +282,22 @@ def test_a_name_given_twice_counts_twice(
 
     assert scenarios.main(["baseline", "baseline"]) == 1
     assert "1 of 2 passed" in capsys.readouterr().out
+
+
+def test_a_client_that_dies_in_the_middle_of_an_answer_did_not_answer() -> None:
+    """`urllib` has an error of its own for it, which no scenario expects."""
+    with socket.create_server(("127.0.0.1", 0)) as server:
+
+        def half_an_answer() -> None:
+            connection, _ = server.accept()
+            with connection:
+                connection.recv(4096)
+                connection.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 90\r\n\r\n{")
+
+        thread = threading.Thread(target=half_an_answer)
+        thread.start()
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(testbed, "BASE_PORT", server.getsockname()[1])
+            with pytest.raises(OSError):
+                User("alice", 0).call("/me")
+        thread.join()

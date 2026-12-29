@@ -564,20 +564,35 @@ async def test_read_messages_stored_for_ever_do_not_hold_a_new_one_for_ever(
     assert await receiver.receive_once(PEER) == 1
 
 
-async def test_many_copies_of_one_message_hold_nothing_back(
+async def test_many_copies_of_one_message_do_not_hold_a_new_one_for_ever(
     cluster, history, receiver
 ) -> None:
     """Anyone can make them: each has another expiry, so each is another record."""
     target, other, *_ = DEFAULT_RELAY_NAMES
     [old] = await already_read(cluster, receiver, 1)
-    now = cluster.clock.now()
-    copies = [expiring(old, now + 60 + n) for n in range(CHUNK_RECORDS)]
-    fill(cluster, target, *copies)
+    fill(cluster, other, the_next(cluster))
+    rounds = 0
+    while "new-0" not in texts(history):
+        now = cluster.clock.now()
+        copies = [expiring(old, now + 60 + rounds + n) for n in range(CHUNK_RECORDS)]
+        fill(cluster, target, *copies)
+        await receiver.receive_once(PEER)
+        rounds += 1
+        assert rounds <= MAX_LISTED_IDS // CHUNK_RECORDS + 2
+
+
+async def test_a_second_copy_in_a_full_answer_lets_nothing_newer_pass(
+    cluster, history, receiver
+) -> None:
+    """The answer has 127 messages, and there are still more behind it."""
+    target, other, *_ = DEFAULT_RELAY_NAMES
+    older = backlog(cluster, CHUNK_RECORDS + 10)
+    planted = expiring(older[0], older[0].expires_at - 1)
+    fill(cluster, target, planted, *older)
     fill(cluster, other, the_next(cluster))
 
-    assert await receiver.receive_once(PEER) == 1
-    assert texts(history)[-1] == "new-0"
-    assert not cluster.stores[target].ids(INBOX)
+    assert await receiver.receive_once(PEER) == CHUNK_RECORDS - 1
+    assert "new-0" not in texts(history)
 
 
 async def test_a_relay_that_deletes_nothing_does_not_keep_the_client_busy(
