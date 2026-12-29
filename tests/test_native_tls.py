@@ -168,6 +168,22 @@ async def test_a_connection_is_counted_before_its_handshake(
             writer.close()
 
 
+async def test_what_a_caller_sends_before_the_relay_starts_tls_is_not_lost(
+    ours: Path, relay: Relay, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    start_tls = server._start_tls
+
+    async def late(writer: asyncio.StreamWriter, context: ssl.SSLContext) -> None:
+        await asyncio.sleep(0.1)  # the caller's first bytes have arrived by now
+        await start_tls(writer, context)
+
+    monkeypatch.setattr(server, "_start_tls", late)
+    async with serving(relay, tls.for_relay(ours / ME, ME).server) as address:
+        client = calling(address, tls.for_caller(ours / "clients"))
+        await client.call(ME, Op.STORE, REQUESTS[Op.STORE])
+    assert len(relay.calls) == 1
+
+
 async def test_nothing_older_than_tls_1_3_is_spoken(ours: Path) -> None:
     contexts = tls.for_relay(ours / ME, ME)
     for context in (contexts.server, contexts.peers, tls.for_caller(ours / "clients")):
