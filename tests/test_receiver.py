@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import functools
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -12,7 +13,7 @@ import pytest
 from linkchat.core.client.history import History
 from linkchat.core.client.mailbox_ids import mailbox_for
 from linkchat.core.client.receiver import SKIP_RESET_S, Receiver
-from linkchat.core.constants import CHUNK_RECORDS
+from linkchat.core.constants import CHUNK_RECORDS, MAX_LISTED_IDS
 from linkchat.core.crypto.acks import sign_ack
 from linkchat.core.envelope import (
     ENVELOPE_SIZE,
@@ -24,7 +25,7 @@ from linkchat.core.envelope import (
 )
 from linkchat.core.mailbox import _Mailbox
 from linkchat.core.payload import Clock2, Payload, decode, encode
-from linkchat.core.ports import Record
+from linkchat.core.ports import Record, RelayUnreachable
 from linkchat.core.ring import preference_list, primaries
 from linkchat.core.roster import DEFAULT_RELAY_NAMES
 from linkchat.core.types import EnvelopeId, RelayName, UserId
@@ -452,3 +453,145 @@ async def test_junk_that_fills_a_relay_does_not_hold_back_the_rest(
 
     assert await receiver.receive_once(PEER) == 1
     assert texts(history) == ["hola-1"]
+
+
+# -- messages already read, offered again ---------------------------------------------
+
+
+def fill(cluster: FakeCluster, relay: RelayName, *records: Record) -> None:
+    for record in records:
+        put(cluster, record, relay)
+
+
+async def already_read(
+    cluster: FakeCluster, receiver: Receiver, count: int
+) -> list[Record]:
+    """`count` messages that this client has read, and that no relay holds any more."""
+    old = backlog(cluster, count)
+    fill(cluster, DEFAULT_RELAY_NAMES[0], *old)
+    while await receiver.receive_once(PEER):
+        pass
+    return old
+
+
+def the_next(cluster: FakeCluster, name: str = "new") -> Record:
+    """Newer than any `backlog`."""
+    return expiring(message(cluster, 0, name), cluster.clock.now() + 7200)
+
+
+async def turns(receiver: Receiver, count: int) -> None:
+    """Let `run` work, without its wait of 60 s between two rounds ever ending."""
+    receiver._poll_interval_s = 60
+    task = asyncio.create_task(receiver.run(PEER))
+    for _ in range(count):
+        await asyncio.sleep(0)
+    task.cancel()
+
+
+def count_rounds(
+    receiver: Receiver, monkeypatch: pytest.MonkeyPatch
+) -> Callable[[], int]:
+    rounds, read = 0, receiver._read
+
+    async def counted(*arguments):
+        nonlocal rounds
+        rounds += 1
+        return await read(*arguments)
+
+    monkeypatch.setattr(receiver, "_read", counted)
+    return lambda: rounds
+
+
+async def test_read_messages_do_not_delay_a_new_one(cluster, history, receiver) -> None:
+    """A relay that was away while they were read still has them all."""
+    back, other, *_ = DEFAULT_RELAY_NAMES
+    fill(cluster, back, *await already_read(cluster, receiver, 3 * CHUNK_RECORDS))
+    fill(cluster, other, the_next(cluster))
+
+    await turns(receiver, 200)
+
+    assert "new-0" in texts(history)
+
+
+async def test_a_lost_ack_does_not_make_the_client_spin(
+    cluster, receiver, monkeypatch
+) -> None:
+    back, *_ = DEFAULT_RELAY_NAMES
+    fill(cluster, back, *await already_read(cluster, receiver, CHUNK_RECORDS))
+    rounds = count_rounds(receiver, monkeypatch)
+
+    async def lost(*_: object) -> None:
+        raise RelayUnreachable("the answer was lost")
+
+    monkeypatch.setattr(cluster.nodes[back], "ack", lost)
+    await turns(receiver, 200)
+
+    assert rounds() == 1
+
+
+async def test_read_messages_in_front_do_not_let_newer_ones_pass(
+    cluster, history, receiver
+) -> None:
+    """Behind them that relay has one that nobody else has, and it goes first."""
+    back, other, *_ = DEFAULT_RELAY_NAMES
+    *read, last = backlog(cluster, CHUNK_RECORDS + 1)
+    fill(cluster, back, *read)
+    await receiver.receive_once(PEER)
+    fill(cluster, back, *read, last)
+    fill(cluster, other, the_next(cluster))
+
+    assert await receiver.receive_once(PEER) == 0
+    assert await receiver.receive_once(PEER) == 2
+
+
+async def test_read_messages_stored_for_ever_do_not_hold_a_new_one_for_ever(
+    cluster, history, receiver
+) -> None:
+    """No honest relay gives more full answers in a row than a full mailbox takes."""
+    target, other, *_ = DEFAULT_RELAY_NAMES
+    old = await already_read(cluster, receiver, CHUNK_RECORDS)
+    fill(cluster, other, the_next(cluster))
+    rounds = 0
+    while "new-0" not in texts(history):
+        fill(cluster, target, *old)
+        await receiver.receive_once(PEER)
+        rounds += 1
+        assert rounds <= MAX_LISTED_IDS // CHUNK_RECORDS + 2
+
+    # The next one does not wait again.
+    fill(cluster, target, *old)
+    fill(cluster, other, the_next(cluster, "newer"))
+    assert await receiver.receive_once(PEER) == 1
+
+
+async def test_many_copies_of_one_message_hold_nothing_back(
+    cluster, history, receiver
+) -> None:
+    """Anyone can make them: each has another expiry, so each is another record."""
+    target, other, *_ = DEFAULT_RELAY_NAMES
+    [old] = await already_read(cluster, receiver, 1)
+    now = cluster.clock.now()
+    copies = [expiring(old, now + 60 + n) for n in range(CHUNK_RECORDS)]
+    fill(cluster, target, *copies)
+    fill(cluster, other, the_next(cluster))
+
+    assert await receiver.receive_once(PEER) == 1
+    assert texts(history)[-1] == "new-0"
+    assert not cluster.stores[target].ids(INBOX)
+
+
+async def test_a_relay_that_deletes_nothing_does_not_keep_the_client_busy(
+    cluster, receiver, monkeypatch
+) -> None:
+    """It takes every ack and offers the same again, by mistake or on purpose."""
+    back, *_ = DEFAULT_RELAY_NAMES
+    fill(cluster, back, *await already_read(cluster, receiver, CHUNK_RECORDS))
+    rounds = count_rounds(receiver, monkeypatch)
+
+    async def forget(*_: object) -> None:
+        pass
+
+    monkeypatch.setattr(cluster.nodes[back], "ack", forget)
+    await turns(receiver, 5_000)
+
+    assert rounds() <= MAX_LISTED_IDS // CHUNK_RECORDS + 2
