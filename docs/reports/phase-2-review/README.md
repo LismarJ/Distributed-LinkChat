@@ -20,7 +20,9 @@ Saved progress, to go on after a break, is in [CHECKPOINTS](CHECKPOINTS.md).
 | 6 | S5: repair, with S5f and the refactor | [28](https://github.com/LismarJ/Distributed-LinkChat/pull/28), [29](https://github.com/LismarJ/Distributed-LinkChat/pull/29) | `9e5cf6a`, `9ee1986` | [`S5-review.md`](S5-review.md) | Done: 2 medium, 10 low |
 | 7 | S6: partitions, scenarios, workload | [31](https://github.com/LismarJ/Distributed-LinkChat/pull/31) | `3686878` | [`S6-review.md`](S6-review.md) | Done: 2 high, 4 medium, 7 low |
 
-S2b (TLS), S7, S8 and S9 have no pull request yet, so there is nothing to review.
+S2b (TLS) got its pull request later: [32](https://github.com/LismarJ/Distributed-LinkChat/pull/32),
+reviewed on 29 December before the merge, in [`S2b-review.md`](S2b-review.md): 3 medium, 2 low. The
+totals below do not include it. S7, S8 and S9 have no pull request yet, so there is nothing to review.
 
 ## What to fix first
 
@@ -36,9 +38,9 @@ No critical finding, 5 high, 16 medium and 36 low. One medium of S1 is a high of
 | 6 | Small requests use very large memory, and a bad number in the fault file stops relays | [S2a](S2a-review.md) 1, 2 | Anyone who can connect |
 | 7 | One relay can count as three copies; no test notices if expired mail stays | [S0](S0-review.md) 3, [S3](S3-review.md) 1 | Small |
 
-**Fixed on 28 December, not merged yet:** row 1 and the part of row 3 from S0
-([ADR-0035](../../decisions/0035-relays-name-a-copy-by-its-expiry-too.md)), and row 2. None of it has
-run on containers.
+**Fixed on 28 December, merged on 29 December:** row 1 and the part of row 3 from S0
+([ADR-0035](../../decisions/0035-relays-name-a-copy-by-its-expiry-too.md)), and row 2. The scenarios
+passed on containers before TLS was merged in. The two together have not run.
 
 **Rows 1 and 3 go together.** The fix of the first makes the second worse on its own.
 
