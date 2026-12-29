@@ -122,7 +122,7 @@ class PretendedBed(Testbed):
         return [{"event": name, "outcome": "stored"}] * copies
 
     def inspect(
-        self, seen_from: User, relays: Iterable[int]
+        self, seen_from: User | int, relays: Iterable[int]
     ) -> dict[int, testbed.Status | None]:
         return {number: healthy(number) for number in relays}
 
