@@ -49,7 +49,7 @@ from .constants import (
 )
 from .crypto.bundle import check_published_bundle
 from .digests import mailbox_digest
-from .envelope import ENVELOPE_SIZE, envelope_id
+from .envelope import ENVELOPE_SIZE, record_id
 from .ports import (
     BadRequest,
     BundleRejected,
@@ -113,7 +113,7 @@ def _is_genuine(record: Record) -> bool:
     """Whether its envelope has the one size there is, and its id is the right one."""
     return (
         len(record.envelope) == ENVELOPE_SIZE
-        and envelope_id(record.envelope) == record.envelope_id
+        and record_id(record.envelope, record.expires_at) == record.envelope_id
     )
 
 

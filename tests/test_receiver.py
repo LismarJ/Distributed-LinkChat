@@ -19,6 +19,7 @@ from linkchat.core.envelope import (
     PAYLOAD_SIZE,
     envelope_id,
     pad_payload,
+    record_id,
     unpad_payload,
 )
 from linkchat.core.mailbox import _Mailbox
@@ -29,7 +30,7 @@ from linkchat.core.roster import DEFAULT_RELAY_NAMES
 from linkchat.core.types import EnvelopeId, RelayName, UserId
 from linkchat.native.logs import JsonLines
 
-from .conftest import SENDER, make_reader
+from .conftest import SENDER, expiring, make_reader
 from .fakes.transport import FakeCluster
 
 READER = make_reader()
@@ -61,12 +62,8 @@ def plain_accept(history: History, open_envelope=open_plain):
 def message(cluster: FakeCluster, n: int, text: str = "hola") -> Record:
     payload = Payload(text=f"{text}-{n}", clock=Clock2(0, n), prev=None, sent_at=0.0)
     envelope = pad_payload(encode(payload)).ljust(ENVELOPE_SIZE, b"\x00")
-    return Record(
-        mailbox_id=INBOX,
-        envelope_id=envelope_id(envelope),
-        envelope=envelope,
-        expires_at=cluster.clock.now() + 3600,
-    )
+    expires_at = cluster.clock.now() + 3600
+    return Record(INBOX, record_id(envelope, expires_at), envelope, expires_at)
 
 
 def put(cluster: FakeCluster, record: Record, *relays: RelayName) -> None:
@@ -160,7 +157,8 @@ async def test_killed_between_commit_and_ack(cluster, history, receiver) -> None
     record = message(cluster, 1)
     put(cluster, record, *primaries(INBOX, DEFAULT_RELAY_NAMES))
     payload = open_plain(PEER, record.envelope)
-    history.commit_opened(PEER, record.envelope_id, payload, received_at=0.0, sessions=())
+    eid = envelope_id(record.envelope)
+    history.commit_opened(PEER, eid, payload, received_at=0.0, sessions=())
 
     assert await receiver.receive_once(PEER) == 0  # the seen-set drops it
     assert texts(history) == ["hola-1"]
@@ -201,7 +199,7 @@ async def test_forged_envelope_id_is_ignored(cluster, history, receiver) -> None
     serve_forged(cluster, forged, *primaries(INBOX, DEFAULT_RELAY_NAMES))
 
     assert await receiver.receive_once(PEER) == 0
-    assert not history.is_seen(real.envelope_id)
+    assert not history.is_seen(envelope_id(real.envelope))
 
 
 async def test_syncing_relay_is_skipped(cluster, history, receiver) -> None:
@@ -342,16 +340,13 @@ async def test_good_mail_behind_much_unreadable_mail_all_arrives(
     cluster, history, round_s
 ) -> None:
     junk = [message(cluster, n, "junk") for n in range(2600)]
-    good = [
-        dataclasses.replace(message(cluster, n), expires_at=cluster.clock.now() + 7200)
-        for n in range(50)
-    ]
+    good = [expiring(message(cluster, n), cluster.clock.now() + 7200) for n in range(50)]
     cluster.stores[DEFAULT_RELAY_NAMES[0]].absorb(junk + good)
     receiver = Receiver(
         history,
         cluster.directory(),
         cluster.clock,
-        accept_except(history, {r.envelope_id for r in junk}),
+        accept_except(history, {envelope_id(r.envelope) for r in junk}),
         sign_ack=functools.partial(sign_ack, READER),
     )
 
@@ -367,7 +362,7 @@ async def test_an_envelope_is_tried_again_only_after_the_skip_list_empties(
 ) -> None:
     record = message(cluster, 1)
     put(cluster, record, *primaries(INBOX, DEFAULT_RELAY_NAMES))
-    unreadable = {record.envelope_id}
+    unreadable = {envelope_id(record.envelope)}
     calls: list[EnvelopeId] = []
     receiver = Receiver(
         history,
@@ -413,10 +408,7 @@ async def test_run_asks_again_at_once_after_a_full_answer(cluster, history) -> N
 def backlog(cluster: FakeCluster, count: int) -> list[Record]:
     """Written one after another, so each expires a little after the one before."""
     start = cluster.clock.now() + 3600
-    return [
-        dataclasses.replace(message(cluster, n), expires_at=start + n)
-        for n in range(1, count + 1)
-    ]
+    return [expiring(message(cluster, n), start + n) for n in range(1, count + 1)]
 
 
 async def test_nothing_is_opened_while_a_relay_still_has_something_older(

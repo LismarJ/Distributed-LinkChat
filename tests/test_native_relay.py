@@ -13,7 +13,6 @@ import sys
 import time
 from collections.abc import AsyncIterator, Callable
 from contextlib import suppress
-from dataclasses import replace
 
 import pytest
 
@@ -42,7 +41,7 @@ from linkchat.native.peers import connect_peers
 from linkchat.native.relay import RelayNode
 from linkchat.native.server import Server, start_server
 
-from .conftest import make_record
+from .conftest import expiring, make_record
 
 ROSTER = Roster.parse(",".join(DEFAULT_RELAY_NAMES))
 MAILBOX = MailboxId("ab" * 32)
@@ -163,7 +162,7 @@ async def test_a_syncing_relay_takes_mail_but_does_not_serve_it() -> None:
 
 async def test_a_record_that_is_not_one_is_refused() -> None:
     with pytest.raises(BadRequest):
-        await alone().store(replace(later(), expires_at=float("inf")))
+        await alone().store(expiring(later(), float("inf")))
 
 
 async def test_a_full_mailbox_is_refused_not_dropped_in_silence() -> None:
@@ -185,7 +184,7 @@ async def test_an_ack_that_is_not_the_owners_deletes_nothing() -> None:
 
 async def test_the_sweep_drops_a_record_nobody_acknowledged() -> None:
     node = alone()
-    await node.store(replace(later(), expires_at=time.time() + 0.05))
+    await node.store(expiring(later(), time.time() + 0.05))
     await asyncio.sleep(0.1)
     await node._sweep()
     assert (await node.status()).records == 0

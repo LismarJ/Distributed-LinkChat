@@ -23,7 +23,7 @@ from linkchat.core.ask import ask_every_relay
 from linkchat.core.client.history import History
 from linkchat.core.constants import CHUNK_RECORDS, MAX_FAILURES, MAX_LISTED_IDS
 from linkchat.core.crypto import wire
-from linkchat.core.envelope import MalformedEnvelope, envelope_id
+from linkchat.core.envelope import MalformedEnvelope, envelope_id, record_id
 from linkchat.core.ports import Clock, Record, RelayDirectory, RelayGateway
 from linkchat.core.types import Credential, EnvelopeId, MailboxId, RelayName, UserId
 
@@ -110,7 +110,7 @@ class Receiver:
                 eid = record.envelope_id
                 if eid in merged:
                     continue
-                if envelope_id(record.envelope) != eid:
+                if record_id(record.envelope, record.expires_at) != eid:
                     self._note_unreadable(eid, "id does not match its content")
                     forged.add(eid)
                     continue
@@ -147,15 +147,18 @@ class Receiver:
         to_ack: list[EnvelopeId] = []
         for record in sorted(records, key=_chain_position):
             eid = record.envelope_id
+            message = envelope_id(record.envelope)  # the same for all its copies
             try:
-                fresh = await self._accept(peer, eid, record.envelope, self._clock.now())
+                fresh = await self._accept(
+                    peer, message, record.envelope, self._clock.now()
+                )
             except Exception as exc:  # unreadable: no ack, it stays until its TTL
                 self._note_unreadable(eid, "it does not open", exc)
                 skipped.add(eid)
                 continue
             if fresh:
                 new += 1
-                self._on_new(peer, eid)
+                self._on_new(peer, message)
             to_ack.append(eid)  # seen ones too: an earlier ack may have been lost
         return new, to_ack
 

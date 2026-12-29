@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import random
 import secrets
 
@@ -10,7 +11,7 @@ import pytest
 from linkchat.core.client.mailbox_ids import mailbox_for
 from linkchat.core.crypto.acks import AckSigner, identity_signer, sign_ack
 from linkchat.core.crypto.suite import new_x3dh_state
-from linkchat.core.envelope import ENVELOPE_SIZE, envelope_id
+from linkchat.core.envelope import ENVELOPE_SIZE, record_id
 from linkchat.core.ports import Record
 from linkchat.core.types import Credential, EnvelopeId, MailboxId, UserId
 
@@ -42,18 +43,27 @@ def make_record(
     body: bytes = b"ciphertext",
     expires_at: float = 1_000_060.0,
 ) -> Record:
-    """A record whose id really is the hash of its content.
+    """A record whose id really is the hash of its content and expiry.
 
     Deriving it properly rather than making one up keeps the tests honest about
     the property the whole store depends on: two records with the same content
-    are the same record. `body` is filled up to the size of an envelope.
+    and expiry are the same record. `body` is filled up to the size of an envelope.
     """
     envelope = body.ljust(ENVELOPE_SIZE, b"\x00")
     return Record(
         mailbox_id=MailboxId(mailbox),
-        envelope_id=envelope_id(envelope),
+        envelope_id=record_id(envelope, expires_at),
         envelope=envelope,
         expires_at=expires_at,
+    )
+
+
+def expiring(record: Record, expires_at: float) -> Record:
+    """The same envelope with another expiry, and the id that goes with it."""
+    return dataclasses.replace(
+        record,
+        expires_at=expires_at,
+        envelope_id=record_id(record.envelope, expires_at),
     )
 
 

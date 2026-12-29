@@ -20,6 +20,7 @@ from linkchat.core.roster import DEFAULT_RELAY_NAMES
 from linkchat.core.types import RelayName
 
 from .chats import a_pair, arrived, assert_delivered_exactly_once, confirmed
+from .conftest import expiring
 from .fakes.clock import FakeClock
 from .fakes.transport import FakeCluster
 
@@ -28,7 +29,7 @@ def under_its_old_id(record: Record, expires_at: float) -> Record:
     return dataclasses.replace(record, expires_at=expires_at)
 
 
-@pytest.fixture(params=[under_its_old_id])
+@pytest.fixture(params=[under_its_old_id, expiring])
 def sooner(request):
     """How the outsider makes a copy that expires sooner."""
     return request.param

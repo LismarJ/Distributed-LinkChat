@@ -16,7 +16,8 @@ One per direction of each conversation, derived from the two user ids
 """
 
 EnvelopeId = NewType("EnvelopeId", str)
-"""Content hash of an envelope, hex. See `envelope.envelope_id`.
+"""Content hash of an envelope, hex. In a client it is `envelope.envelope_id`, over the
+bytes. In a `Record` and on the wire it is `envelope.record_id`, over the expiry too.
 
 Being derived from the content is what makes every relay operation idempotent:
 storing the same envelope twice is indistinguishable from storing it once.

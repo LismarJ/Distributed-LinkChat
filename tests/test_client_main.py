@@ -27,7 +27,7 @@ from linkchat.client_app.__main__ import main
 from linkchat.core.client.history import History
 from linkchat.core.crypto.bundle import fetch_bundle
 from linkchat.core.crypto.identity import load_or_create_identity
-from linkchat.core.envelope import envelope_id
+from linkchat.core.envelope import record_id
 from linkchat.core.ports import Record
 from linkchat.core.roster import DEFAULT_RELAY_NAMES
 from linkchat.native.logs import JsonLines
@@ -199,7 +199,9 @@ async def test_failures_are_logged_without_saying_who(
     await alice.channel.send(bob.me, TEXT, sent_at=now, expires_at=now + 60)
     [item] = alice.history.due_outbox(now)
     broken = item.envelope[:-1] + bytes([item.envelope[-1] ^ 1])
-    record = Record(item.mailbox_id, envelope_id(broken), broken, item.expires_at)
+    record = Record(
+        item.mailbox_id, record_id(broken, item.expires_at), broken, item.expires_at
+    )
     store = relays.cluster.directory().gateway(DEFAULT_RELAY_NAMES[0]).store
     assert (await store(record)).accepted
     await bob.receiver.receive_once(alice.me)

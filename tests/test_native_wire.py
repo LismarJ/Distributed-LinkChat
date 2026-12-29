@@ -218,7 +218,8 @@ def test_a_client_sends_no_roster() -> None:
 @pytest.mark.parametrize(
     "fields",
     [
-        {"v": 2},
+        {"v": 1},
+        {"v": 3},
         {"v": True},
         {"op": "wait"},
         {"op": 7},
@@ -406,7 +407,8 @@ def test_an_unknown_error_code_is_a_plain_relay_error() -> None:
 @pytest.mark.parametrize(
     "fields",
     [
-        {"v": 2},
+        {"v": 1},
+        {"v": 3},
         {"id": 1},
         {"epoch": -1},
         {"epoch": None},
