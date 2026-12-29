@@ -717,9 +717,9 @@ copies. There is no drop rule, no proof about it and no tombstone.
   scarcest message. With random victims, repair that stopped at two copies lost nothing in 48 seeds;
 - a seed now repeats its run. Until then the keys were random, so the relays that held a message
   changed every time, in the phase 1 fuzz too;
-- **planted bugs:** with repair that stops at two copies, 39 of 48 seeds fail (first: 0, 2, 3).
-  If the test may not count copies, 11 fail by a message that is gone (first: 2, 6, 17). With
-  the sender's limit applied to repair, 43 of 48 fail (first: 0, 1, 2).
+- **planted bugs:** with repair that stops at two copies, 37 of 48 seeds fail (first: 0, 2, 3).
+  If the test may not count copies, 9 fail by a message that is gone (first: 2, 6, 17). With
+  the sender's limit applied to repair, 47 of 48 fail (first: 0, 1, 2).
 
 **Context.** This step is the durability guarantee
 ([ADR-0024](../decisions/0024-repair-converges-to-the-target-set.md), Report 4
