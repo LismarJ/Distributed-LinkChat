@@ -371,6 +371,7 @@ log.info("ae.push", extra={"fields": {"peer": peer, "records": 12}})
 |---|---|
 | `probe.reachable`, `probe.unreachable` | `peer` |
 | `probe.epoch_changed` | `peer`, `old`, `new` |
+| `probe.failed` | `peer`, `error`, the kind of error. A `warning`, once when a peer stops answering and again only when the kind changes |
 | `roster.mismatch` | `peer`, `theirs` |
 | `sync.start` | — |
 | `sync.done` | `peers_answered`, `records`, `seconds` |
@@ -380,7 +381,7 @@ log.info("ae.push", extra={"fields": {"peer": peer, "records": 12}})
 | `store.bad_id` | `envelope` |
 | `ack` | `count` |
 | `expire` | `records` |
-| `loop.failed` | `loop`, `error`, and `in_a_row`. When the relay is about to exit, `loop` is `relay` and `where` replaces `in_a_row` |
+| `loop.failed` | `loop`, `error`, `where` and `in_a_row`. When the relay is about to exit, `loop` is `relay` and there is no `in_a_row` |
 | `faults.loaded` | `rules` |
 | `faults.invalid` | `error` |
 | `server.internal` | `op`, `error`, `where` |

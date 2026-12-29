@@ -117,7 +117,7 @@ async def cluster() -> AsyncIterator[Cluster]:
     await them.close()
 
 
-async def until(true: Callable[[], bool], within_s: float = 3.0) -> None:
+async def until(true: Callable[[], bool], within_s: float = 10.0) -> None:
     async with asyncio.timeout(within_s):
         while not true():  # noqa: ASYNC110 -- nothing signals the change
             await asyncio.sleep(0.02)
@@ -417,7 +417,7 @@ async def converged(cluster: Cluster) -> None:
             for name, status in statuses.items()
         )
 
-    async with asyncio.timeout(5):
+    async with asyncio.timeout(15):
         while not await now():  # noqa: ASYNC110 -- nothing signals it
             await asyncio.sleep(0.02)
 

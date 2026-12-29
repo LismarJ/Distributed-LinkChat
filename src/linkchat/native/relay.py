@@ -89,11 +89,13 @@ class RelayNode:
         self._repair = Repair(name, roster.names, self._store, peers)
         self._state = RelayState.SYNCING
         self._loops_last_ok: dict[str, float] = {}
+        self._changed: set[RelayName] = set()
+        """Peers whose verdict or process changed in the probe round that is running."""
         self.view = Reachability(
             peers.peer_names,
             misses=misses_to_unreachable,
             hits=hits_to_reachable,
-            on_change=lambda _: self._visits.hurry(),
+            on_change=self._changed.add,
         )
         self._visits = Visits(self.view.reachable, repair_interval_s)
 
@@ -156,12 +158,20 @@ class RelayNode:
         # The period runs from start to start, so a silent peer does not stretch it.
         # Nor does a probe that fails shorten it, and stopping waits for neither.
         probed, _ = await asyncio.gather(
-            probe(self._peers, self.view),
+            self._probe_all(),
             self._clock.sleep(self._probe_interval_s),
             return_exceptions=True,
         )
         if isinstance(probed, BaseException):
             raise probed
+
+    async def _probe_all(self) -> None:
+        await probe(self._peers, self.view)
+        # Only now: a visit counts copies by the peers that are up, and halfway
+        # through a round one that has not answered yet still looks down.
+        if self._changed:
+            self._changed.clear()
+            self._visits.hurry()
 
     async def _repair_round(self) -> None:
         if (peer := await self._visits.next()) is not None:
