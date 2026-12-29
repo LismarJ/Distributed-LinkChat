@@ -426,7 +426,7 @@ It never waits longer and never exits for lack of peers. A relay that is alone, 
 3. **Is it already here?** Then nothing changes, and the answer is success.
 4. **Is there room?** The limits are 1 000 envelopes per mailbox and 50 000 per relay, about 200 MB.
 
-**The limit of 1 000 applies to senders and not to repair.** After a partition, the two sides of a full mailbox can hold different messages, all of them already `sent`. If the relays refused each other's copies at 1 000, some would never regain three copies. A simulation of exactly this case lost 1 000 messages of 2 000. Seven relays that each took 1 000 different messages bring 7 000 together, so repair stops at 8 000 per mailbox, or when the whole relay is full.
+**The limit of 1 000 applies to senders and not to repair.** After a partition, the two sides of a full mailbox can hold different messages, all of them already `sent`. If the relays refused each other's copies at 1 000, some would never regain three copies. A simulation of exactly this case lost 1 000 messages of 2 000. Seven relays that each took 1 000 different messages bring 7 000 together, and stand-ins that restart can take more, so repair stops at 8 000 per mailbox, or when the whole relay is full.
 
 **How it deletes.** An envelope leaves in two ways: the recipient acknowledges it with a valid signature, or it expires. The relay keeps no note of what it deleted. A relay that missed the acknowledgement still offers the envelope, and may copy it back to others. The recipient's client recognises it and acknowledges it again.
 
@@ -507,7 +507,7 @@ If the hashes match, nothing else is sent, so an idle system exchanges only summ
 
 Merging is a union of sets. Two sides of a partition can hold *different* messages but never different *versions* of one, because an id is the hash of the content and its expiry. A copy with another expiry is simply another record. That is why relays need neither a leader nor a consensus protocol. One hash per mailbox is enough for a few thousand messages in memory. The hash trees of Dynamo and Cassandra pay off with millions.
 
-**When something fails.** An unreachable relay ends the visit normally, and the next visit tries again. If a target is full it refuses the copy, and the relay that offered it keeps its own and tries again. If the relay running repair dies, the other holders of the same messages are doing the same work.
+**When something fails.** An unreachable relay ends the visit normally, and the next visit tries again. If a target is full it refuses the copy. The relay that offered it keeps its own, and offers it to the next relay on the list, until the full one takes a copy again. If the relay running repair dies, the other holders of the same messages are doing the same work.
 
 ### 3.15 Expiry sweeper and loop supervisor
 
@@ -516,7 +516,7 @@ Merging is a union of sets. Two sides of a partition can hold *different* messag
 | Responsibility | Remove expired messages, and keep the background tasks running |
 | Placement | Relay process |
 | Inputs and outputs | The clock and task errors in; removals, restarts and log events out |
-| State owned | When each background task last succeeded |
+| State owned | When each background task last finished a round |
 | Dependencies | Mailbox store, the clock |
 | Protocol | None |
 
@@ -537,7 +537,7 @@ Merging is a union of sets. Two sides of a partition can hold *different* messag
 | Dependencies | All relay components |
 | Protocol | `status`; one JSON object per log line |
 
-**What it reports.** `status` gives the relay's state, epoch, roster fingerprint, which relays it can reach, how many messages it holds, when each background task last succeeded, and `under_replicated`: how many of its messages are not yet confirmed on three targets. It also gives the last epoch seen of each of the other relays. Repair has finished when every relay has noticed the failure and that number is zero on all of them. Zero alone is not enough, because just after a failure nobody has noticed it yet.
+**What it reports.** `status` gives the relay's state, epoch, roster fingerprint, which relays it can reach, how many messages it holds, when each background task last finished a round (for repair, a visit that got no answer counts too), and `under_replicated`: how many of its messages are not yet confirmed on three targets. It also gives the last epoch seen of each of the other relays. Repair has finished when every relay has noticed the failure and that number is zero on all of them. Zero alone is not enough, because just after a failure nobody has noticed it yet.
 
 Log events have fixed names (`probe.unreachable`, `probe.epoch_changed`, `sync.done`, `ae.push` and others), so a test can check the sequence of events after a failure.
 
@@ -757,7 +757,7 @@ After each one, a script checks that:
 
 **Randomised testing.** Seven real relays and two real clients run in one process, and only the network between them is simulated. They exchange thousands of messages, with random pairs of failures, partitions of several shapes, one-way links and restarts. After the network heals, every `sent` message must have been shown exactly once, and every message that nobody has read must be on three relays. Each run is determined by a seed, which also gives the keys, so a failure can be replayed.
 
-**A test of the test.** We deliberately make repair stop at two copies where it needs three, and require the randomised test to fail. It does, in 39 of its 48 runs. If the test is not allowed to count copies, 11 still fail because a `sent` message is really gone: the test destroys two holders of the scarcest message as soon as the relays report that repair has finished. If the senders' limit is applied to repair, 43 of 48 fail. In part 1 the same technique proved the test capable of finding a planted error. It also found a weakness in the tests of part 2. They used a simplified copy of the relay, so a real relay that kept nothing passed all of them. Now they run the real relay, and the same planted error makes every one of the 41 tests with random failures fail.
+**A test of the test.** We deliberately make repair stop at two copies where it needs three, and require the randomised test to fail. It does, in 37 of its 48 runs. If the test is not allowed to count copies, 9 still fail because a `sent` message is really gone: the test destroys two holders of the scarcest message as soon as the relays report that repair has finished. If the senders' limit is applied to repair, 47 of 48 fail. In part 1 the same technique proved the test capable of finding a planted error. It also found a weakness in the tests of part 2. They used a simplified copy of the relay, so a real relay that kept nothing passed all of them. Now they run the real relay, and the same planted error makes every one of the 41 tests with random failures fail.
 
 **Measurements.** Time to detect a failure, time to restore three copies, time to converge after a partition, and the distribution of sending times, compared with those of part 1.
 
@@ -767,6 +767,7 @@ After each one, a script checks that:
 - **Outsiders can use up capacity,** because storing needs no authorisation. Someone who knows two users' ids can fill the mailbox between them. Someone with more resources can fill whole relays, or keep all 256 places of a relay busy with slow calls. The limits keep relays running. When a mailbox is full of junk, what is already `sent` still arrives, because the receiver skips the junk (with more than 1 000 messages waiting, some can be lost: [KNOWN-ISSUES](../KNOWN-ISSUES.md), K33), and new messages wait as `pending` until it expires. While relays are kept busy, both wait. Requiring authorisation would mean telling relays who is sending. Deriving mailbox ids from the users' shared secret would protect a chosen conversation, since outsiders could not compute the id. Protecting whole relays needs a cost or a quota per sender. We have done neither.
 - **A relay is trusted to keep what it confirms.** One that lied could confirm a message and discard it. It could not delete the copies of others, because only the recipient's signature does that.
 - **Extra copies use memory** until the message is acknowledged or expires. In the worst case a message is on all seven relays for seven days.
+- **A relay that only answers `busy` keeps its place during repair.** One that is full is replaced, but one that stays overloaded is not. Until it answers, its messages have one copy less, and `under_replicated` shows it.
 - **Only one partition scenario uses a real network split.** In the others our own transport refuses to make the call. That tests how the system reacts to a split, and not how Docker's network behaves during one.
 
 ---
@@ -814,7 +815,7 @@ There is no guarantee of real-time order, and none across different conversation
 - *Network:* a maximum message size, at most 128 envelopes in a call, and repair with one relay at a time.
 - *Retries:* random waits that grow to 30 seconds.
 
-When a mailbox is full the sender keeps the message and tries later. Overload produces delay and never loss. (3.3, 3.9, 3.11)
+When a mailbox is full the sender keeps the message and tries later. Overload delays the sender. A full relay gives up its place during repair, so copies stay missing only if no other relay has room (5.7). (3.3, 3.9, 3.11)
 
 **Observability.** Each relay reports its state, its view of the others and how many of its messages lack three confirmed copies. Structured logs record every change of reachability and every copy. (3.16)
 

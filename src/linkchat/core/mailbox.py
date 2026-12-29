@@ -417,7 +417,8 @@ class MailboxStore:
         return StoreCounts(
             records=self._record_count,
             mailboxes=len(self._mailboxes),
-            # What it holds as a stand-in.
+            # What it holds outside its own mailboxes: as a stand-in, or as an
+            # extra copy that repair made.
             hinted_records=sum(
                 len(mailbox.records)
                 for mailbox_id, mailbox in self._mailboxes.items()

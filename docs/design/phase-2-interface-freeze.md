@@ -143,7 +143,8 @@ The first eight lose, hide or repeat messages if one side gets them wrong.
 8. **Never trim the table of seen messages.** Without tombstones it is all that stops a
    message from being shown twice.
 
-The rest affect only `under_replicated`, the counter that says when repair is done. All of them are
+The rest affect `under_replicated`, the counter that says when repair is done, and rule 11 also
+decides what is copied. All of them are
 inside `Repair` (`core/repair.py`), so no caller has to know them.
 
 9. **A confirmation belongs to (peer, epoch, mailbox, envelope id).** The same envelope
@@ -346,7 +347,8 @@ because nobody has noticed yet. The tier has converged when, for every relay *r*
 should be up:
 
 - `r.state` is `ready`;
-- `r.reachable[p]` is true for every other relay *p* that should be up;
+- `r.reachable[p]` is true for exactly the other relays that should be up. A dead one that
+  is still seen as reachable means that nobody has noticed, and its copies are not replaced;
 - `r.peer_epochs[p]` equals the epoch that *p* itself reports;
 - `r.under_replicated` is 0.
 
@@ -374,16 +376,17 @@ log.info("ae.push", extra={"fields": {"peer": peer, "records": 12}})
 |---|---|
 | `probe.reachable`, `probe.unreachable` | `peer` |
 | `probe.epoch_changed` | `peer`, `old`, `new` |
+| `probe.failed` | `peer`, `error`, the kind of error. A `warning`, once when a peer stops answering and again only when the kind changes |
 | `roster.mismatch` | `peer`, `theirs` |
 | `sync.start` | — |
 | `sync.done` | `peers_answered`, `records`, `seconds` |
-| `ae.round` | `peer`, `compared` and `differing` (mailboxes), `taken` (envelopes it lacked and got). One line per visit, so one every two seconds |
-| `ae.push` | `peer`, `records`, `bundles`. Only if the other relay took something |
+| `ae.round` | `peer`, `compared` and `differing` (mailboxes), `taken` (envelopes it lacked and got). One line per visit, so one every two seconds. A visit that failed is a `warning` and also has `failed`, the kind of error |
+| `ae.push` | `peer`, `records` that the other relay stored, `bundles` sent to it. Only if one of them is above 0 |
 | `store` | `envelope`, `outcome` |
 | `store.bad_id` | `envelope` |
 | `ack` | `count` |
 | `expire` | `records` |
-| `loop.failed` | `loop`, `error`, and `in_a_row`. When the relay is about to exit, `loop` is `relay` and `where` replaces `in_a_row` |
+| `loop.failed` | `loop`, `error`, `where` and `in_a_row`. When the relay is about to exit, `loop` is `relay` and there is no `in_a_row` |
 | `faults.loaded` | `rules` |
 | `faults.invalid` | `error` |
 | `server.internal` | `op`, `error`, `where` |

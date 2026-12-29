@@ -105,22 +105,27 @@ async def _serve(
     with suppress(NotImplementedError):  # Windows: Ctrl+C is all there is.
         asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, stop.set)
     running = asyncio.create_task(node.run())
+    running.add_done_callback(_log_why)  # before closing, which can fail too
     stopped = asyncio.create_task(stop.wait())
     await asyncio.wait({running, stopped}, return_when=asyncio.FIRST_COMPLETED)
     await server.close()
     stopped.cancel()
-    if not running.done():
-        running.cancel()
-        with suppress(asyncio.CancelledError):
-            await running
-        return 0
+    if running.done():
+        return 1
+    running.cancel()
+    with suppress(asyncio.CancelledError):
+        await running
+    return 0
 
+
+def _log_why(running: asyncio.Task[None]) -> None:
+    """Log what ended `run`, if it was not asked to stop."""
+    if running.cancelled():
+        return
     failure = running.exception()
     while isinstance(failure, BaseExceptionGroup):  # `run` wraps what its tasks raise.
         failure = failure.exceptions[0]
-    assert failure is not None
     log.error("loop.failed", exc_info=failure, extra={"fields": {"loop": "relay"}})
-    return 1
 
 
 if __name__ == "__main__":

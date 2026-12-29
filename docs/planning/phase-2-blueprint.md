@@ -187,11 +187,11 @@ What this changes:
 | S2a | B | 1.75 | 22–23 Dec | **Merged** (pull request 22) |
 | S3 | A | 3.0 | 24–26 Dec | **Merged** (pull request 25), except `inspect`, which came with S4 |
 | S4 | B | 2.5 | 24–25 Dec, and the end-to-end on 27 Dec afternoon | **Merged** (pull request 26) |
-| S2b (TLS) | B | 1.0 | 26 Dec | Written: `feat/p2-s2b-tls`, on top of S6 |
-| S5f | B | 0.5 | 27 Dec morning | Written: `test/p2-s5f-fake-partitions`, not merged. The refactor contains it |
-| Refactor ([ADR-0034](../decisions/0034-one-home-for-each-rule.md)) | A | Not planned | 26 Dec | Written: `refactor/p2-deep-modules`, not merged |
-| S5 | A | 3.0 | 27–29 Dec | Written: `feat/p2-s5-repair`, on top of the refactor. Not merged |
-| S6 | B | 2.0 | 28–29 Dec | Written: `feat/p2-s6-scenarios`. `unauthorized` came with S2b |
+| S2b (TLS) | B | 1.0 | 26 Dec | **Merged** (pull request 32) |
+| S5f | B | 0.5 | 27 Dec morning | **Merged** (pull request 28, with the refactor) |
+| Refactor ([ADR-0034](../decisions/0034-one-home-for-each-rule.md)) | A | Not planned | 26 Dec | **Merged** (pull request 28) |
+| S5 | A | 3.0 | 27–29 Dec | **Merged** (pull request 29) |
+| S6 | B | 2.0 | 28–29 Dec | **Merged** (pull request 31). `unauthorized` came with S2b |
 | S7 | A 1.5, B 1.0 | — | 30 Dec, and 31 Dec morning for Dev A | — |
 | S9 (Ray baseline) | B | 0.5 | 31 Dec morning | — |
 | S8 | Both | 1.0 each | 31 Dec afternoon, 1 Jan morning | — |
@@ -717,9 +717,9 @@ copies. There is no drop rule, no proof about it and no tombstone.
   scarcest message. With random victims, repair that stopped at two copies lost nothing in 48 seeds;
 - a seed now repeats its run. Until then the keys were random, so the relays that held a message
   changed every time, in the phase 1 fuzz too;
-- **planted bugs:** with repair that stops at two copies, 39 of 48 seeds fail (first: 0, 2, 3).
-  If the test may not count copies, 11 fail by a message that is gone (first: 2, 6, 17). With
-  the sender's limit applied to repair, 43 of 48 fail (first: 0, 1, 2).
+- **planted bugs:** with repair that stops at two copies, 37 of 48 seeds fail (first: 0, 2, 3).
+  If the test may not count copies, 9 fail by a message that is gone (first: 2, 6, 17). With
+  the sender's limit applied to repair, 47 of 48 fail (first: 0, 1, 2).
 
 **Context.** This step is the durability guarantee
 ([ADR-0024](../decisions/0024-repair-converges-to-the-target-set.md), Report 4

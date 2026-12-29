@@ -70,6 +70,17 @@ async def test_the_table_says_whom_each_relay_does_not_see(
     assert dead.split() == [DEAD, "unreachable"]
 
 
+async def test_the_table_says_what_is_under_replicated(
+    cluster: Cluster, roster: Roster, capsys: pytest.CaptureFixture[str]
+) -> None:
+    await inspect(roster, (FIRST,))
+    assert "under-replicated" not in capsys.readouterr().out
+
+    await cluster.nodes[FIRST].store(later())  # two relays cannot make three copies
+    await inspect(roster, (FIRST,))
+    assert "1 under-replicated" in capsys.readouterr().out
+
+
 async def test_the_table_marks_a_relay_with_another_roster(
     roster: Roster, capsys: pytest.CaptureFixture[str]
 ) -> None:

@@ -1,4 +1,4 @@
-"""S5: random partitions and failures, with repair between them.
+"""Random partitions and failures, with repair between them.
 
 Two real clients write to each other while the network splits in the four shapes and
 relays lose what they hold. Each seed goes through a few storms. After each one the
@@ -42,6 +42,7 @@ from .chats import (
     assert_shown_in_order,
     confirmed,
 )
+from .conftest import seed_the_keys
 from .fakes.transport import FakeCluster
 
 SEEDS = 48
@@ -129,6 +130,7 @@ class _Storm:
     def _wipe(self, name: RelayName) -> None:
         self._hit.add(name)
         self.cluster.restart(name)
+        _limit_senders(self.cluster, name)  # The new process has the default limit.
         self.cluster.kill(name)
 
     def _victims(self) -> list[RelayName]:
@@ -206,14 +208,18 @@ class _Storm:
 def _a_cluster() -> FakeCluster:
     cluster = FakeCluster()
     for name in DEFAULT_RELAY_NAMES:
-        store = MailboxStore(
-            name,
-            DEFAULT_RELAY_NAMES,
-            cluster.clock,
-            max_records_per_mailbox=SENDER_LIMIT,
-        )
-        cluster.give_store(name, store)
+        _limit_senders(cluster, name)
     return cluster
+
+
+def _limit_senders(cluster: FakeCluster, name: RelayName) -> None:
+    store = MailboxStore(
+        name,
+        DEFAULT_RELAY_NAMES,
+        cluster.clock,
+        max_records_per_mailbox=SENDER_LIMIT,
+    )
+    cluster.give_store(name, store)
 
 
 def _holders(
@@ -255,7 +261,7 @@ async def _converged(cluster: FakeCluster) -> bool:
         others = [peer for peer in up if peer != name]
         if not (
             status.state is RelayState.READY
-            and all(status.reachable[peer] for peer in others)
+            and {p for p, seen in status.reachable.items() if seen} == set(others)
             and all(status.peer_epochs[peer] == cluster.epochs[peer] for peer in others)
             and status.under_replicated == 0
         ):
@@ -297,6 +303,37 @@ async def test_partitions_and_failures_lose_nothing_that_was_confirmed(
         await storm.rage(SHAPES[(seed + number) % len(SHAPES)])
         await storm.calm()
     await storm.finish()
+
+
+async def test_a_seed_repeats_its_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Without this, a seed that fails may pass the next time."""
+    runs = []
+    for number in range(2):
+        seed_the_keys(0, monkeypatch)
+        (folder := tmp_path / str(number)).mkdir()
+        cluster = _a_cluster()
+        alice, bob = a_pair(folder, cluster)
+        await alice.publish()
+        await bob.publish()
+        for text in ("one", "two"):
+            await alice.send(bob.me, text)
+        await alice.outbox.run_once()
+        runs.append(_holders(cluster))
+    assert runs[0] == runs[1]
+
+
+async def test_a_death_that_nobody_noticed_is_not_repaired() -> None:
+    """The views still count the dead relay, so a script must not go on and kill
+    two more."""
+    cluster = FakeCluster()
+    await cluster.probe_until_settled()
+    assert await _converged(cluster)
+
+    cluster.kill(DEFAULT_RELAY_NAMES[0])
+
+    assert not await _converged(cluster)
 
 
 # -- the mailbox that fills on both sides -----------------------------------

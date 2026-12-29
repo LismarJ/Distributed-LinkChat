@@ -7,6 +7,9 @@ import random
 import secrets
 
 import pytest
+from doubleratchet.recommended.diffie_hellman_ratchet_curve25519 import (
+    DiffieHellmanRatchet,
+)
 
 from linkchat.core.client.mailbox_ids import mailbox_for
 from linkchat.core.crypto.acks import AckSigner, identity_signer, sign_ack
@@ -30,11 +33,22 @@ def rng(seed: int, monkeypatch: pytest.MonkeyPatch) -> random.Random:
     The keys come from the seed too. They decide the mailbox ids and so the relays that
     hold each message: with real ones, a seed that fails would pass the next time.
     """
+    seed_the_keys(seed, monkeypatch)
+    return random.Random(seed)
+
+
+def seed_the_keys(seed: int, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make every key and id that is drawn from here on depend on `seed` alone."""
     keys = random.Random(f"keys of {seed}")
     monkeypatch.setattr(secrets, "token_bytes", lambda size=32: keys.randbytes(size))
     monkeypatch.setattr(secrets, "randbits", keys.getrandbits)
     monkeypatch.setattr(secrets, "choice", keys.choice)
-    return random.Random(seed)
+    # The ratchet does not use `secrets`, and its keys change every envelope's id.
+    monkeypatch.setattr(
+        DiffieHellmanRatchet,
+        "_generate_priv",
+        staticmethod(lambda: keys.randbytes(32)),
+    )
 
 
 def make_record(
