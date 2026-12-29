@@ -36,8 +36,8 @@ SKIP_RESET_S = 20.0
 """The least time between two emptyings of the skip list."""
 
 MOST_FULL_ROUNDS = math.ceil(MAX_LISTED_IDS / CHUNK_RECORDS)
-"""Rounds with a full answer that a whole mailbox takes, one after another. After more,
-somebody is filling a relay as fast as this client empties it."""
+"""How many rounds in a row a whole mailbox gives a full answer. After that, most likely
+somebody fills a relay as fast as this client empties it."""
 
 LOGGED_ID_CHARS = 8
 """Logs carry the start of an envelope id, and never a mailbox id (ADR-0028)."""
@@ -235,10 +235,8 @@ def _complete_until(answers: Iterable[Sequence[Record]]) -> tuple[float, Envelop
     """The last place in that order up to which every relay gave all it has.
 
     A full answer is only the oldest part, and what is behind it is newer than its end.
-    Copies of one message count once: anyone can make a full answer of them, one for
-    each expiry, out of a single envelope.
     """
-    full = [r for r in answers if len({x.envelope for x in r}) >= CHUNK_RECORDS]
+    full = [records for records in answers if len(records) >= CHUNK_RECORDS]
     return min((max(map(_age_key, r)) for r in full), default=NOTHING_BEHIND)
 
 

@@ -334,7 +334,7 @@ def slow_and_lossy(bed: Testbed) -> None:
     """Every call takes 0.2 s more, and one in five is lost, or its answer is."""
     bed.write_faults([{"from": "*", "to": "*", "delay_s": 0.2, "lose": 0.2}])
     bed.say("every call between any two programs is now slow and may be lost")
-    started = time.time()
+    before = bed.outcomes().total()
     each = 20
     bed.send(bed.alice, each)
     bed.send(bed.bob, each)
@@ -343,7 +343,7 @@ def slow_and_lossy(bed: Testbed) -> None:
     bed.wait_sent(bed.bob, limit_s=3 * WAIT_S)
     bed.wait_delivered()
     # A lost answer makes the client offer one more copy. Without faults it never does.
-    offered, needed = bed.outcomes(since=started).total(), 3 * 2 * each
+    offered, needed = bed.outcomes().total() - before, 3 * 2 * each
     if offered <= needed:
         raise ScenarioFailed("no answer was lost, so this would prove nothing")
     bed.say(

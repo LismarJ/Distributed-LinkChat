@@ -6,6 +6,7 @@ sees them only as a person could: the pages of the clients and `inspect`.
 
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import shutil
@@ -209,8 +210,11 @@ class User:
             data=None if body is None else json.dumps(body).encode(),
             headers={"Content-Type": "application/json"},
         )
-        with urllib.request.urlopen(request, timeout=HTTP_TIMEOUT_S) as answer:
-            return json.load(answer)
+        try:
+            with urllib.request.urlopen(request, timeout=HTTP_TIMEOUT_S) as answer:
+                return json.load(answer)
+        except http.client.HTTPException as error:  # it died in the middle of the answer
+            raise ConnectionError(f"{self.name}: {error}") from error
 
     def send(self, text: str) -> None:
         self.call(f"/conversations/{self.peer}/messages", {"text": text})

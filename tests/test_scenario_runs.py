@@ -260,7 +260,11 @@ def test_answers_that_are_lost_are_enough_for_the_run(play) -> None:
         def events(
             self, relay: int, name: str, *, since: float = 0
         ) -> list[testbed.Event]:
-            again = [{"event": name, "outcome": "stored"}] if relay == 3 else []
+            again = (
+                [{"event": name, "outcome": "stored"}]
+                if self.world.offered > 10 and relay == 3
+                else []
+            )
             return [*super().events(relay, name, since=since), *again]
 
     passed, log = play("slow-and-lossy", World(), Lossy)
