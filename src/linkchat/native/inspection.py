@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import json
+import ssl
 from collections.abc import Sequence
 
 from linkchat.core.ports import RelayDirectory, RelayError, RelayStatus
@@ -31,10 +32,11 @@ async def inspect(
     names: Sequence[RelayName],
     *,
     as_json: bool = False,
+    tls: ssl.SSLContext | None = None,
     faults: FaultTable | None = None,
 ) -> int:
     """Ask `names` at once and print the answers. The exit code of the command."""
-    directory = connect_directory(roster, faults=faults)
+    directory = connect_directory(roster, tls=tls, faults=faults)
     answers = await asyncio.gather(*(_ask(directory, name) for name in names))
     if not as_json:
         print(_ROW.format(*_HEADINGS))

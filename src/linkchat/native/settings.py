@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import logging
 import math
+import ssl
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -23,12 +24,14 @@ from linkchat.core.repair import SYNC_DEADLINE_S
 from linkchat.core.roster import CLIENT_CALLER, DEFAULT_RELAY_PORT, ENV_RELAYS, Roster
 from linkchat.core.types import RelayName
 
+from . import tls
 from .faults import FaultTable
 from .reachability import HITS_TO_REACHABLE, MISSES_TO_UNREACHABLE, PROBE_INTERVAL_S
 from .relay import REPAIR_INTERVAL_S
 
 ENV_NODE_NAME = "LINKCHAT_NODE_NAME"
 ENV_DATA_DIR = "LINKCHAT_DATA_DIR"
+ENV_CERTS_DIR = "LINKCHAT_CERTS_DIR"
 
 DEFAULT_LOG_LEVEL = "INFO"
 DEFAULT_DATA_DIR = Path("data")
@@ -46,6 +49,7 @@ class BadSetting(ValueError):
 @dataclass(frozen=True, slots=True)
 class InspectSettings:
     roster: Roster
+    tls: ssl.SSLContext | None
     faults: FaultTable | None
 
 
@@ -53,6 +57,9 @@ class InspectSettings:
 class RelaySettings:
     name: RelayName
     roster: Roster
+    tls: tls.RelayTls | None
+    """None: plain TCP, and anyone on the network can pass for a relay."""
+
     faults: FaultTable | None
     port: int
     probe_interval_s: float
@@ -69,6 +76,7 @@ class ClientSettings:
     """Who it is in its own logs and in the fault file. Never sent."""
 
     roster: Roster
+    tls: ssl.SSLContext | None
     faults: FaultTable | None
     data_dir: Path
     host: str
@@ -87,6 +95,7 @@ def for_relay(env: Mapping[str, str]) -> RelaySettings:
     return RelaySettings(
         name=RelayName(name),
         roster=roster,
+        tls=_certificates(env, lambda folder: tls.for_relay(folder, RelayName(name))),
         faults=_faults(env, name),
         port=_read(env, "LINKCHAT_RELAY_PORT", _port, DEFAULT_RELAY_PORT),
         probe_interval_s=_read(
@@ -111,6 +120,7 @@ def for_client(env: Mapping[str, str]) -> ClientSettings:
     return ClientSettings(
         name=name or CLIENT_CALLER,
         roster=_roster(env),
+        tls=_certificates(env, tls.for_caller),
         faults=_faults(env, name),
         data_dir=_read(env, ENV_DATA_DIR, Path, DEFAULT_DATA_DIR),
         host=_read(env, "LINKCHAT_HOST", str, DEFAULT_CLIENT_HOST),
@@ -121,7 +131,11 @@ def for_client(env: Mapping[str, str]) -> ClientSettings:
 
 
 def for_inspect(env: Mapping[str, str]) -> InspectSettings:
-    return InspectSettings(roster=_roster(env), faults=_faults(env, _node_name(env)))
+    return InspectSettings(
+        roster=_roster(env),
+        tls=_certificates(env, tls.for_caller),
+        faults=_faults(env, _node_name(env)),
+    )
 
 
 # -- settings that several programs share ---------------------------------------
@@ -133,6 +147,10 @@ def _node_name(env: Mapping[str, str]) -> str | None:
 
 def _roster(env: Mapping[str, str]) -> Roster:
     return _read(env, ENV_RELAYS, Roster.parse, Roster.default())
+
+
+def _certificates(env: Mapping[str, str], load: Callable[[Path], Value]) -> Value | None:
+    return _read(env, ENV_CERTS_DIR, lambda text: load(Path(text)), None)
 
 
 def _faults(env: Mapping[str, str], node: str | None) -> FaultTable | None:

@@ -78,7 +78,9 @@ def _only_under_its_own_names(app: FastAPI, host: str) -> FastAPI:
 
 def _open_client(settings: ClientSettings) -> ChatClient:
     """The client whose keys and history are in the folder, both new if it is empty."""
-    directory = connect_directory(settings.roster, faults=settings.faults)
+    directory = connect_directory(
+        settings.roster, tls=settings.tls, faults=settings.faults
+    )
     where = f"{ENV_DATA_DIR}: {settings.data_dir}"
     try:
         settings.data_dir.mkdir(parents=True, exist_ok=True)
