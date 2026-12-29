@@ -355,6 +355,15 @@ def test_nothing_from_a_peer_is_kept_for_ever(clock: FakeClock, expiry: float) -
 # -- only what a client could have made ----------------------------------------
 
 
+def test_an_id_is_good_for_one_expiry_only(clock: FakeClock) -> None:
+    """Or a copy that is about to go would pass for the real one."""
+    store, record = a_store(clock), make_record(expires_at=clock.now() + 600)
+    sooner = replace(record, expires_at=clock.now() + 60)
+    assert store.store(sooner) is StoreOutcome.INVALID
+    assert store.absorb([sooner]) == [StoreOutcome.INVALID]
+    assert store.counts().records == 0
+
+
 def of_size(size: int) -> Record:
     envelope = bytes(size)
     return replace(make_record(), envelope=envelope, envelope_id=envelope_id(envelope))
