@@ -342,7 +342,8 @@ because nobody has noticed yet. The tier has converged when, for every relay *r*
 should be up:
 
 - `r.state` is `ready`;
-- `r.reachable[p]` is true for every other relay *p* that should be up;
+- `r.reachable[p]` is true for exactly the other relays that should be up. A dead one that
+  is still seen as reachable means that nobody has noticed, and its copies are not replaced;
 - `r.peer_epochs[p]` equals the epoch that *p* itself reports;
 - `r.under_replicated` is 0.
 
@@ -374,7 +375,7 @@ log.info("ae.push", extra={"fields": {"peer": peer, "records": 12}})
 | `sync.start` | — |
 | `sync.done` | `peers_answered`, `records`, `seconds` |
 | `ae.round` | `peer`, `compared` and `differing` (mailboxes), `taken` (envelopes it lacked and got). One line per visit, so one every two seconds. A visit that failed is a `warning` and also has `failed`, the kind of error |
-| `ae.push` | `peer`, `records`, `bundles`. Only if the other relay took something |
+| `ae.push` | `peer`, `records` that the other relay stored, `bundles` sent to it. Only if one of them is above 0 |
 | `store` | `envelope`, `outcome` |
 | `store.bad_id` | `envelope` |
 | `ack` | `count` |

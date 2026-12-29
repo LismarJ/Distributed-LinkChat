@@ -254,7 +254,7 @@ async def _converged(cluster: FakeCluster) -> bool:
         others = [peer for peer in up if peer != name]
         if not (
             status.state is RelayState.READY
-            and all(status.reachable[peer] for peer in others)
+            and {p for p, seen in status.reachable.items() if seen} == set(others)
             and all(status.peer_epochs[peer] == cluster.epochs[peer] for peer in others)
             and status.under_replicated == 0
         ):

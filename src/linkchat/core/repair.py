@@ -110,7 +110,7 @@ class RoundReport:
 
     differing: int = 0
     given: int = 0
-    """Records the peer took."""
+    """Records the peer did not have and now does."""
 
     taken: int = 0
     """Records we did not have and now do."""
@@ -206,17 +206,21 @@ class Repair:
                     # Only what the digest covered, not what arrived since (rule 10).
                     self._book.confirm(peer, reply.epoch, mailbox, held[mailbox])
                     self._book.made_room(peer, mailbox)
-            await self._settle(peer, reply, asked, reachable, report)
+            await self._settle(peer, reply, asked, held, reachable, report)
 
     async def _settle(
         self,
         peer: RelayName,
         reply: PeerReply[DigestAnswer],
         asked: Sequence[MailboxId],
+        held: Mapping[MailboxId, Sequence[EnvelopeId]],
         reachable: AbstractSet[RelayName],
         report: RoundReport,
     ) -> None:
-        """Copy what one answer says is missing. First give, then take."""
+        """Copy what one answer says is missing. First give, then take.
+
+        `held` is what we had when we asked.
+        """
         give: list[Record] = []
         ask: list[tuple[MailboxId, list[EnvelopeId]]] = []
         for mailbox in asked:
@@ -234,7 +238,10 @@ class Repair:
             if not missing.give:
                 self._book.made_room(peer, mailbox)
             give += self._store.records(mailbox, missing.give)
-            ask.append((mailbox, missing.ask))
+            # What we had when we asked and have no more was read or has expired, and
+            # the answer was made before: it must not come back.
+            had = set(held[mailbox])
+            ask.append((mailbox, [e for e in missing.ask if e not in had]))
 
         bundles = self._store.bundles(reply.value.missing_users)
         await self._give(peer, give, bundles, report)
@@ -267,7 +274,7 @@ class Repair:
             report.bundles += len(batch.bundles)
             for record, outcome in zip(batch.records, reply.value, strict=True):
                 if outcome.accepted:
-                    report.given += 1
+                    report.given += outcome is StoreOutcome.STORED
                     taken.add(record.mailbox_id)
                     self._book.confirm(
                         peer, reply.epoch, record.mailbox_id, [record.envelope_id]
