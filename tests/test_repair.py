@@ -257,6 +257,7 @@ async def test_a_visit_that_fails_is_logged_as_a_warning(
     caplog.set_level(logging.INFO)
     cluster = FakeCluster()
     cluster.stores[FIRST].absorb(records(1))  # with nothing held, a visit asks nothing
+    await cluster.probe_until_settled()  # nor before it knows who can be reached
     cluster.kill(SECOND)
     await cluster.nodes[FIRST]._visit(SECOND)
     cluster.revive(SECOND)
