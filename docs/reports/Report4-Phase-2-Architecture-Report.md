@@ -244,10 +244,12 @@ A relay answers once the message is in its memory, before any disk. That is safe
 **How it decides.** Once a second it runs a round of three steps:
 
 1. **Ask every relay** for the mailbox, at once. Each answers immediately with at most 128 messages, the oldest first. Any copy whose bytes do not match its id is discarded, and the rest are merged by id.
-2. **Commit** each new message to the local database, decrypted. Ids seen before are skipped.
+2. **Commit** each new message to the local database, decrypted. Ids seen before are skipped. If a relay sent a full 128, it may hold more, and all of that is newer than what it sent. So anything newer waits for the next round.
 3. **Acknowledge** to every relay that answered, with one signature covering all the ids, including those already seen, since an earlier acknowledgement may have been lost.
 
 If a relay sent a full 128 and the round brought something new, the next round starts at once. A long backlog therefore arrives without pauses.
+
+**Why newer messages wait.** When a mailbox holds more than 1 000 messages, the first ones are on some relays and the later ones on others, so one round brings the beginning and the middle together. To open a message out of turn, the client must keep the key of every message it jumps over, and it keeps at most 1 000. Jumping further would throw away keys of messages that are `sent` and still on the relays, and nobody could ever open them.
 
 **Envelopes that cannot be opened.** The receiver never acknowledges what it could not read, so such an envelope stays on the relays. Left alone, 128 of them would fill every answer and hide the good messages behind them. This is the *poison message* problem of message queues. The receiver therefore keeps a list of them and sends it with each request, and relays leave them out. Some of them may only have arrived before another that they depend on, so the list is emptied from time to time and they are all tried again. This happens when the receiver has reached the end of the mailbox, and at most every 20 seconds. Waiting for the end matters: otherwise the oldest unreadable envelopes would return before it got past the others, and the messages behind them would never arrive.
 
@@ -730,11 +732,14 @@ On a side with two relays, someone may *receive* a message that its sender still
 | `relay-and-client` | A primary relay and the sender's client killed together during a burst; repeated with the recipient's client |
 | `task-failure` | A relay's repair task made to fail repeatedly while another relay is killed |
 | `unauthorized` | A container without a certificate calls `push` and tries to answer as a relay |
-| `long-backlog` | 1 000 messages sent to a user who is offline, then collected |
+| `long-backlog` | 1 000 messages sent to a user who is offline, then collected with two of their relays dead |
+| `two-and-then-two` | Two relays killed; the others repair; two more killed. The three that took the messages are then dead |
 | `minority-partition`, `symmetric-partition` | The network split 2 to 5 and 3 to 4, with a user on each side, then healed |
+| `heal-and-reconcile` | Messages sent on a side with only one of their three relays. After the heal, the other two must get them by themselves |
 | `two-down-then-split` | Two relays killed, then the remaining five split 3 to 2, then healed |
 | `churn-same-names` | Relays repeatedly killed and replaced while messages flow |
-| `slow-and-lossy`, `duplicate-and-replay`, `overload` | Delayed, lost and repeated calls; mailboxes filled to their limit |
+| `slow-and-lossy`, `duplicate-and-replay`, `overload` | Delayed, lost and repeated calls, and old messages stored again by a stranger; 3 100 messages for one user, more than all the relays accept |
+| `mailbox-spam` | A stranger fills a mailbox with junk on every relay. Messages wait, and arrive when the junk expires |
 | `wipe-all-relays` | Every relay replaced at once; both histories must be intact |
 
 After each one, a script checks that:

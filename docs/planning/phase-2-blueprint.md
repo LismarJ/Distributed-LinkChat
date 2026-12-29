@@ -191,7 +191,7 @@ What this changes:
 | S5f | B | 0.5 | 27 Dec morning | Written: `test/p2-s5f-fake-partitions`, not merged. The refactor contains it |
 | Refactor ([ADR-0034](../decisions/0034-one-home-for-each-rule.md)) | A | Not planned | 26 Dec | Written: `refactor/p2-deep-modules`, not merged |
 | S5 | A | 3.0 | 27–29 Dec | Written: `feat/p2-s5-repair`, on top of the refactor. Not merged |
-| S6 | B | 2.0 | 28–29 Dec | Started: `feat/p2-s6-scenarios` |
+| S6 | B | 2.0 | 28–29 Dec | Written: `feat/p2-s6-scenarios`. Only `unauthorized` is missing, and it waits for S2b |
 | S7 | A 1.5, B 1.0 | — | 30 Dec, and 31 Dec morning for Dev A | — |
 | S9 (Ray baseline) | B | 0.5 | 31 Dec morning | — |
 | S8 | Both | 1.0 each | 31 Dec afternoon, 1 Jan morning | — |
@@ -826,6 +826,8 @@ The scenario list, with the methodology's F-ids, is SDD §12.2.
      mailbox to its quota on every relay. Without X3 it checks only that
      nothing is lost; with X3, that delivery resumes.
    - Include `churn-new-relay` only if X1 is built.
+   - Include **`two-and-then-two`**, the promise of S5: two relays die, the others
+     repair, two more die, and nothing is lost.
    - Each scenario compares both clients' histories message by message (no
      duplicates, same order) and checks the relay counters.
 5. `scripts/workload.py`: drives N clients' HTTP APIs concurrently.

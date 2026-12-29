@@ -64,6 +64,7 @@ These follow from the design. The document in the last column explains each one.
 | Relays learn who talks to whom, but not what they say | Report 4 §1.5 |
 | Outsiders can fill mailboxes and relays, or keep relays busy | Report 4 §5.7 |
 | A relay that lies can confirm a message and discard it | Report 4 §5.7 |
+| With more than two failures, messages can arrive before older ones that nobody can reach yet. After a jump of more than 1 000 messages, some of the older ones can no longer be opened | Report 4 §3.4 |
 | Anyone who knows the two user ids can download the encrypted messages of a mailbox | [ADR-0018](decisions/0018-signed-acknowledgements.md) |
 | The first message of a conversation is protected less than the rest if a key is stolen | [ADR-0015](decisions/0015-how-the-cryptography-is-used.md) |
 | A container on the same Docker network can open a client's page, which asks for no password, and read its messages. From outside the machine nobody can | [Interface freeze](design/phase-2-interface-freeze.md) §6.1 |
@@ -110,6 +111,7 @@ K2 as well. Remember it when phase 3 compares the two versions.
 | K31: with a damaged history, the client printed what it had read, which could include private keys | `b26c72e`: one line with the kind of error, and exit code 2 |
 | K11: a relay that missed a copy while running got it back only by restarting | S5: relays compare what they hold and copy what is missing (`core/repair.py`) |
 | K30: a seed of the random tests did not repeat its run, because the keys were random | S5: the seed gives the keys too (`rng` in `tests/conftest.py`) |
+| K32: with more than about 2 000 messages waiting from one person, some `sent` ones could never be opened. In a test, 744 of 2 100 | `15625e0`: the client opens nothing while a relay may still have something older, so it jumps over no keys. Collecting them also went from more than 50 seconds to 2 |
 | K29: the random tests ran a copy of the relay, so a real relay that kept nothing passed them | `9c7da4b`: they run the real one ([ADR-0034](decisions/0034-one-home-for-each-rule.md)) |
 | K20: a hostile web page could read and send the user's chats, because the client's page accepted any `Host` | `e1e9455`: it answers only to `localhost`, `127.0.0.1` and `LINKCHAT_HOST`. Any other name gets 400 |
 | K21: a client that started before the relays published its keys again only after 60 seconds | `e1e9455`: it tries every second until three relays have them |

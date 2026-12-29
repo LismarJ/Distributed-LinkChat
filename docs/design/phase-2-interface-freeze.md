@@ -134,7 +134,10 @@ The first eight lose, hide or repeat messages if one side gets them wrong.
 6. **A call that raised `RelayUnreachable` may still have run.** Retrying is safe,
    because every operation is idempotent.
 7. **After a full answer, ask again at once, but only if the round read something new or
-   added to the skip list.** Otherwise a lost `ack` would make the client spin.
+   added to the skip list.** Otherwise a lost `ack` would make the client spin. And
+   **open nothing newer than the end of a full answer** in that round, unless nothing
+   older opened: that relay may hold more, and the client keeps the keys of at most
+   1 000 messages that it jumps over.
 8. **Never trim the table of seen messages.** Without tombstones it is all that stops a
    message from being shown twice.
 

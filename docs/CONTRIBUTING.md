@@ -39,6 +39,7 @@ On Windows, run the `.sh` scripts from Git Bash.
 | `scripts/native/kill-nodes.sh 1 3` | Kills containers at the same time: relays by number, or any by name |
 | `scripts/native/kill-process.sh 1 3` | The same, but kills only the program in each one |
 | `scripts/native/scenario.sh two-nodes` | Breaks a system of its own and checks that nothing was lost. `all` runs every scenario, and no name lists them. Each run leaves its log in `docs/experiments/runs/` |
+| `uv run python scripts/workload.py URL URL` | Measures how long messages take between clients that are running. Options: `--messages`, `--rate` |
 | `scripts/native/down.sh` | Removes those containers. The clients keep their data |
 | `npm run dev` (in `frontend/`) | The UI with live reload. It needs a client to talk to, such as `dev_ui.py` |
 | `npm run typecheck` (in `frontend/`) | Checks the types of the UI |

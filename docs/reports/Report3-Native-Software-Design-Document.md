@@ -1509,6 +1509,9 @@ symmetric network moves can do.
 | `symmetric-partition` | F6 | 3/4 split with one client per side: both sides `sent`; after the heal each receives the other's |
 | `heal-and-reconcile` | F7 | After either partition: three copies of every record, tombstones everywhere, counts in `status` |
 | `two-down-then-split` | F5 + F1 | The council's red-flag scenario (§10.3) |
+| `two-and-then-two` | F1 | Two relays die, the others repair, and two more die: the message is delivered from copies that only the repair made |
+| `task-failure` | — | The repair of a relay always fails while another relay dies: it ends by itself, and nothing is lost |
+| `long-backlog` | F16 | 1 000 messages wait for an offline user, who collects them with two relays dead |
 | `duplicate-and-replay` | F9, F21 | The transport table duplicates calls; nothing is shown twice |
 | `slow-and-lossy` | F3, F4 | The transport table adds delay and loss on chosen links |
 | `overload` | F16, F17 | Quotas reached; messages stay `pending`; backoff observed |
