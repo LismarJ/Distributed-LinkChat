@@ -761,9 +761,9 @@ After each one, a script checks that:
 
 - **More than two failures before repair completes** can lose messages. The time to repair, a few seconds by design, is therefore the period of reduced safety, and we measure it.
 - **Outsiders can use up capacity,** because storing needs no authorisation. Someone who knows two users' ids can fill the mailbox between them. Someone with more resources can fill whole relays, or keep all 256 places of a relay busy with slow calls. The limits keep relays running. When a mailbox is full of junk, what is already `sent` still arrives, because the receiver skips the junk, and new messages wait as `pending` until it expires. While relays are kept busy, both wait. Requiring authorisation would mean telling relays who is sending. Deriving mailbox ids from the users' shared secret would protect a chosen conversation, since outsiders could not compute the id. Protecting whole relays needs a cost or a quota per sender. We have done neither.
-- **A relay that only answers `busy` keeps its place during repair.** One that is full is replaced, but one that stays overloaded is not. Until it answers, its messages have one copy less, and `under_replicated` shows it.
 - **A relay is trusted to keep what it confirms.** One that lied could confirm a message and discard it. It could not delete the copies of others, because only the recipient's signature does that.
 - **Extra copies use memory** until the message is acknowledged or expires. In the worst case a message is on all seven relays for seven days.
+- **A relay that only answers `busy` keeps its place during repair.** One that is full is replaced, but one that stays overloaded is not. Until it answers, its messages have one copy less, and `under_replicated` shows it.
 - **Only one partition scenario uses a real network split.** In the others our own transport refuses to make the call. That tests how the system reacts to a split, and not how Docker's network behaves during one.
 
 ---
