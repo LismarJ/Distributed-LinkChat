@@ -22,19 +22,17 @@ in some conditions. **Low:** an annoyance.
 | # | Problem | Severity | Who fixes it, and when |
 |---|---|---|---|
 | K5 | The relay ignores one setting | Low | Not assigned. It ends with S2b |
-| K8 | Some tests fail on Windows | Low | Not assigned |
+| K8 | One test fails on Windows | Low | Not assigned |
 
 ### K5. The relay ignores one setting
 
 `LINKCHAT_CERTS_DIR` does nothing until TLS exists. Even if the folder is missing, the relay
 starts without encryption and does not say so.
 
-### K8. Some tests fail on Windows
+### K8. One test fails on Windows
 
-- `test_an_answer_nobody_takes_does_not_keep_its_place` always fails there and passes in CI,
-  which runs Linux. We have not looked for the cause.
-- Three script tests of the S4 branch fail on Jocdan's laptop, because Python starts the
-  `bash` of WSL and not Git Bash.
+`test_an_answer_nobody_takes_does_not_keep_its_place` always fails there and passes in CI, which
+runs Linux. We have not looked for the cause.
 
 ## 2. Not built yet
 
@@ -48,8 +46,10 @@ starts without encryption and does not say so.
 ## 3. Not tested since Ray was removed
 
 - **Docker:** a real network split between containers has not been tried (S6).
-- **The browser UI:** its types and its build pass, but nobody has used it by hand.
-- **Linux:** only through CI.
+- **The browser UI:** used by hand only to exchange messages, on Linux.
+- **A hostile web page** (K20): the client refuses a false `Host`, but we sent it with a program
+  and not from a real browser.
+- **The script tests on Windows** (K8): corrected on Linux, and not run on Windows since.
 
 ## 4. Limits we accept
 
@@ -79,15 +79,6 @@ These follow from the design. The document in the last column explains each one.
 |---|---|---|
 | K18 | [`phase-plan.md`](planning/phase-plan.md) has not been compared with the phase 2 design as it is now | S8 |
 | K19 | Report 4 has Mermaid diagrams. GitHub draws them, but we have not tried to export the report to PDF | 1 January, if it is submitted as a PDF |
-| K20 | **High.** A hostile web page can read and send the user's chats, because the client's page accepts any `Host` | PR 26 is merged |
-| K21 | **Medium.** A client that starts before the relays publishes its keys again only after 60 seconds. Until then nobody can write it a first message | PR 26 is merged |
-| K22 | **Medium.** When the 3-second pause for a dead relay ends, every call goes to it again, so some messages wait up to 5 seconds | PR 26 is merged |
-| K24 | Both README files say that the client is not connected to the relays, and S4 connects it | PR 26 is merged |
-| K25 | No document records that the exit criteria of S4 were met | PR 26 is merged |
-| K26 | Six smaller points of PR 26 (c to h): log lines, scripts, tests and documents | Not decided. They do not block the merge |
-
-K20 to K26 are for Lianet. The [review of PR 26](reports/PR26-review-2026-12-26.md) has the place
-and the fix of each one, and also the fix of the script tests of K8.
 
 ## 6. Fixed
 
@@ -103,11 +94,11 @@ K2 as well. Remember it when phase 3 compares the two versions.
 | Seven important lines could break without any test failing | `9e9a31a` |
 | A relay told to stop could wait for the probe timer | `9e9a31a` |
 | K4: client logs held full user ids | `d9c00d0`, and S4 for the text of `CannotOpen` and the `DEBUG` lines of the web server: no user id is logged, and envelope ids are cut |
-| K1: a relay did not check the size or the id of an envelope | S4: `core/mailbox.py` refuses it from clients and from relays |
-| K2: a relay accepted a key bundle with a false key | S4: `core/crypto/bundle.py` checks the signature |
+| K1: a relay did not check the size or the id of an envelope | `f16a619`: `core/mailbox.py` refuses it from clients and from relays |
+| K2: a relay accepted a key bundle with a false key | `f4f827a`: `core/crypto/bundle.py` checks the signature |
 | K9: the client had no connection to the relays | `179726d` |
-| K10: the Docker image still started Ray | S4: one image without Ray, with the roles `relay` and `client` |
-| K13: `python -m linkchat.native inspect` did not exist | S4: `native/inspection.py`, and `scripts/native/status.sh` |
+| K10: the Docker image still started Ray | `5d7ebce`: one image without Ray, with the roles `relay` and `client` |
+| K13: `python -m linkchat.native inspect` did not exist | `39eabb3`: `native/inspection.py`, and `scripts/native/status.sh` |
 | K16: the S4 branch used code that S1 removed | `b6297e7` |
 | K3: a full relay did not refill in 5 seconds (13.6 s for 10 000 mailboxes) | `7628b5b`: 0.09 s. Each mailbox is placed once and pages go in order |
 | K7: `status` took 79 ms with 10 000 mailboxes | `7628b5b`: 3.6 ms, and 70 ms the first time |
@@ -119,6 +110,15 @@ K2 as well. Remember it when phase 3 compares the two versions.
 | K26a and b: a wrong port or interval gave an error that did not name the variable, and a folder in use one that did not name the folder | `4c1f225`: `native/settings.py` reads every setting |
 | K31: with a damaged history, the client printed what it had read, which could include private keys | `b26c72e`: one line with the kind of error, and exit code 2 |
 | K29: the random tests ran a copy of the relay, so a real relay that kept nothing passed them | `9c7da4b`: they run the real one ([ADR-0034](decisions/0034-one-home-for-each-rule.md)) |
+| K20: a hostile web page could read and send the user's chats, because the client's page accepted any `Host` | `e1e9455`: it answers only to `localhost`, `127.0.0.1` and `LINKCHAT_HOST`. Any other name gets 400 |
+| K21: a client that started before the relays published its keys again only after 60 seconds | `e1e9455`: it tries every second until three relays have them |
+| K22: when the 3-second pause for a dead relay ended, every call went to it again | `e1e9455`: a question of its own goes to look, and no message waits for it. With two dead relays, 56 of 100 messages took more than 1 second, and now none does |
+| K8, second half: three script tests failed on Windows, because Python started the `bash` of WSL | `57da2a7`: they run the `bash` of the `PATH` |
+| K24 and K25: both README files said that the client was not connected, and nothing recorded that S4 met its exit criteria | The READMEs say how to start the system, and the [blueprint](planning/phase-2-blueprint.md) has the result under S4 |
+| K26c: some log lines held the text of an error, which a relay can choose | `e1e9455`: only the type of the error |
+| K26d, f and g: `status.sh 5` found no relay, `xeddsa` was not declared, and two behaviours had no test | `57da2a7`, and `e1e9455` for the test of a port in use |
+| K26e: three variables of `scripts/native/env.sh` had no user | They stay. The scenarios of S6 set them, to run a second system next to yours |
+| K26h: documents named scripts that no longer exist, or lacked some | `CONTRIBUTING.md`, `methodology-compliance.md` and this record |
 
 The defects found in the review of 25 November, before the submission, are in
 [their own guide](guides/2026-11-25-review-and-durability-fixes.md).

@@ -14,6 +14,7 @@ import pytest
 from x3dh import Bundle, KeyAgreementException
 
 from linkchat.core.constants import MAX_BUNDLE_BYTES
+from linkchat.core.crypto import bundle as bundle_module
 from linkchat.core.crypto.bundle import (
     InvalidBundle,
     NoRelayAnswered,
@@ -30,9 +31,10 @@ from linkchat.core.crypto.suite import (
     new_x3dh_state,
     start_ratchet,
 )
-from linkchat.core.ports import BundleRejected
+from linkchat.core.ports import BundleRejected, RelayUnreachable
 from linkchat.core.roster import DEFAULT_RELAY_NAMES
 from linkchat.core.types import UserId
+from linkchat.native.logs import JsonLines
 
 from .fakes.transport import FakeCluster
 
@@ -237,6 +239,40 @@ async def test_garbage_on_a_relay_is_skipped() -> None:
         cluster.prekeys[name][bob_id] = b"\x00garbage"
 
     assert await fetch_bundle(cluster.directory(), bob_id) == without_prekeys(bob.bundle)
+
+
+async def test_logs_never_hold_what_a_relay_says(
+    caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The text of an error can come from the relay: any text, of any length."""
+    caplog.set_level("DEBUG")
+    said = "text that the relay chose"
+    answers: list[Exception | bytes] = [
+        RelayUnreachable(said),
+        RuntimeError(said),
+        b"not a bundle",
+    ]
+
+    async def answer(*_: object) -> bytes | None:
+        given = answers.pop() if answers else None
+        if isinstance(given, Exception):
+            raise given
+        return given
+
+    def refuse(*_: object, **__: object) -> None:
+        raise InvalidBundle(said)
+
+    directory = FakeCluster().directory()
+    monkeypatch.setattr(
+        type(directory.gateway(DEFAULT_RELAY_NAMES[0])), "get_prekeys", answer
+    )
+    monkeypatch.setattr(bundle_module, "decode_bundle", refuse)
+    assert await fetch_bundle(directory, UserId("ab" * 32)) is None
+
+    lines = [JsonLines("alice").format(record) for record in caplog.records]
+    for kind in ("RelayUnreachable", "RuntimeError", "InvalidBundle"):
+        assert any(kind in line for line in lines), "each one must have been logged"
+    assert said not in "".join(lines)
 
 
 async def test_nobody_has_it() -> None:

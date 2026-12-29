@@ -276,7 +276,7 @@ parameter, `faults`, and no longer look in the environment.
 | `LINKCHAT_FAULTS` | Every process | Unset: no faults | The path of the fault file. The process reads it again when it changes. Format owned by Dev B |
 | `LINKCHAT_LOG_LEVEL` | Every process | `INFO` | |
 | `LINKCHAT_DATA_DIR` | Client | `data` | The folder of its SQLite file. One client at a time: a second one exits with code 2 |
-| `LINKCHAT_HOST` | Client | `127.0.0.1` | The address its page listens on. The page asks for no password, so by default only this machine reaches it. In a container it must be `0.0.0.0`, and `up-client.sh` sets it |
+| `LINKCHAT_HOST` | Client | `127.0.0.1` | The address its page listens on. The page asks for no password, so by default only this machine reaches it. In a container it must be `0.0.0.0`, and `up-client.sh` sets it. The page answers only to a browser that calls it `localhost`, `127.0.0.1` or this value |
 | `LINKCHAT_PORT` | Client | `8000` | The port of its page |
 | `LINKCHAT_<PARAMETER>` | The process that uses it | In the table below | **Only timings that one process uses alone** |
 

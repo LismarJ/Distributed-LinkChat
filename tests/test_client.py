@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from linkchat.core.client import client as client_module
 from linkchat.core.client.client import ChatClient
 from linkchat.core.client.history import History, MessageState
 from linkchat.core.client.mailbox_ids import mailbox_for
@@ -344,6 +345,50 @@ async def test_stop_cancels_every_task(tmp_path) -> None:
     await alice.stop()
     assert all(t.done() for t in tasks)
     assert not alice._held.watching
+
+
+@pytest.mark.parametrize("up_first", [0, 2])
+async def test_a_client_that_starts_before_the_relays_publishes_its_keys_soon(
+    tmp_path, monkeypatch, up_first: int
+) -> None:
+    """Fewer than three relays with the keys could all die, and nobody new could write
+    to this user until the next regular round, a minute later."""
+    monkeypatch.setattr(client_module, "REPUBLISH_RETRY_S", 0.01)
+    relays = Relays()
+    late = DEFAULT_RELAY_NAMES[up_first:]
+    relays.cluster.kill(*late)
+    alice = make_client(tmp_path / "alice.db", relays)
+
+    def holders() -> int:
+        return sum(alice.me in keys for keys in relays.cluster.prekeys.values())
+
+    await alice.start()
+    await until(lambda: holders() == up_first)
+    await asyncio.sleep(0.05)  # several failed rounds
+    relays.cluster.revive(*late)
+    await until(lambda: holders() == len(DEFAULT_RELAY_NAMES), limit_s=2)
+    await alice.stop()
+
+
+async def test_a_client_whose_keys_are_safe_waits_for_the_next_round(
+    tmp_path, monkeypatch
+) -> None:
+    monkeypatch.setattr(client_module, "REPUBLISH_RETRY_S", 0.01)
+    relays = Relays()
+    relays.cluster.kill(*DEFAULT_RELAY_NAMES[3:])
+    alice = make_client(tmp_path / "alice.db", relays)
+    rounds: list[int] = []
+    publish = alice.publish
+
+    async def counted() -> int:
+        rounds.append(await publish())
+        return rounds[-1]
+
+    monkeypatch.setattr(alice, "publish", counted)
+    await alice.start()
+    await asyncio.sleep(0.1)
+    await alice.stop()
+    assert rounds == [3]
 
 
 async def test_a_message_that_lands_while_stopping_leaves_nothing_running(

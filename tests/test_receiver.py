@@ -27,6 +27,7 @@ from linkchat.core.ports import Record
 from linkchat.core.ring import preference_list, primaries
 from linkchat.core.roster import DEFAULT_RELAY_NAMES
 from linkchat.core.types import EnvelopeId, RelayName, UserId
+from linkchat.native.logs import JsonLines
 
 from .conftest import SENDER, make_reader
 from .fakes.transport import FakeCluster
@@ -270,6 +271,25 @@ async def test_logs_name_no_mailbox_and_no_whole_envelope(
     assert len(caplog.records) >= 2, "both warnings must have been logged"
     assert INBOX not in caplog.text
     assert real.envelope_id not in caplog.text
+
+
+async def test_logs_never_hold_the_text_of_what_does_not_open(
+    cluster, receiver, caplog, monkeypatch
+) -> None:
+    """Whoever wrote the envelope can choose part of that text."""
+    said = "text that a stranger chose"
+
+    async def refuse(*_: object) -> bool:
+        raise ValueError(said)
+
+    monkeypatch.setattr(receiver, "_accept", refuse)
+    put(cluster, message(cluster, 1), primaries(INBOX, DEFAULT_RELAY_NAMES)[0])
+    await receiver.receive_once(PEER)
+
+    [record] = [r for r in caplog.records if "cannot read envelope" in r.message]
+    line = JsonLines("alice").format(record)
+    assert said not in line
+    assert "ValueError" in line
 
 
 # -- phase 2: read every relay, skip what will not open ------------------------

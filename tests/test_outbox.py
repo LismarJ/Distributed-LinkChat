@@ -279,3 +279,31 @@ async def test_with_real_three_copy_send(history) -> None:
     assert state(history) is MessageState.SENT
     holders = [n for n, s in cluster.stores.items() if s.has(MailboxId(MAILBOX), eid)]
     assert len(holders) == 3
+
+
+# -- its logs ------------------------------------------------------------------
+
+
+async def test_logs_hold_only_the_start_of_an_envelope_id(
+    history: History,
+    clock: FakeClock,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """In both places that name one: a send that raised, and an item that could not
+    even be marked as tried."""
+    outbox = Outbox(history, FakeSend(fail=9, raises=True), clock)
+    eid = submit(outbox, "hola")
+    await outbox.run_once()
+
+    def broken(*_: object) -> None:
+        raise sqlite3.OperationalError("disk full")
+
+    monkeypatch.setattr(history, "mark_attempt", broken)
+    clock.advance(CAP_S)
+    await outbox.run_once()
+
+    lines = [record.getMessage() for record in caplog.records]
+    assert f"send of {eid[:8]} failed" in lines
+    assert f"outbox item {eid[:8]} failed" in lines
+    assert eid not in "".join(lines)

@@ -587,7 +587,8 @@ Each relay runs a probe loop ([ADR-0022](../decisions/0022-all-to-all-reachabili
 
 Clients run no probe loop. A client's view is the outcome of its own calls,
 as in phase 1: a relay that failed or timed out is skipped for
-`QUARANTINE_S` (3 s) and then tried again. That only makes failover faster;
+`QUARANTINE_S` (3 s). The next call after that sends one `status` to see whether
+it is back, and does not wait for the answer. That only makes failover faster;
 correctness never depends on it.
 
 **Why the detector cannot break safety.** Nothing in this design deletes a

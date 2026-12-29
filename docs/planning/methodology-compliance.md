@@ -373,7 +373,7 @@ phase 2's, and are marked.
 | Latency / loss / partition behaviour | **Gap:** latency and loss are unit-only; partitions are phase 2 |
 | Recovery and reconciliation | Compliant: resync before serving, hinted handoff |
 | Retry and duplicate semantics | Compliant |
-| Configurable deployment parameters | Compliant: every topology value is an environment variable in `scripts/env.sh` |
+| Configurable deployment parameters | Compliant: every topology value is an environment variable in `scripts/env.sh`. In phase 2, the settings of a process are environment variables too ([interface freeze](../design/phase-2-interface-freeze.md), section 6.1), and `scripts/native/env.sh` holds the values of the Docker system |
 | **Structured logs and stable identifiers** | **Gap.** Logging is printf-style (`log.warning("%s: ...")`). Stable identifiers exist (relay names, envelope ids) but there is no structured format a grader could filter. Phase 2/3 work |
 | Explicit trust/security model | Compliant since [ADR-0018](../decisions/0018-signed-acknowledgements.md): self-certifying ids, signed acks, relays trusted only to store and forget |
 | Local, reproducible execution | Compliant |

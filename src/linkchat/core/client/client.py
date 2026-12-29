@@ -28,7 +28,7 @@ from linkchat.core.client.ordering import (
 from linkchat.core.client.outbox import Outbox, SendFn
 from linkchat.core.client.overlay import RelayView, overlay
 from linkchat.core.client.receiver import POLL_INTERVAL_S, Receiver
-from linkchat.core.constants import MESSAGE_TTL_S
+from linkchat.core.constants import MESSAGE_TTL_S, WRITE_COPIES
 from linkchat.core.crypto.acks import identity_signer, sign_ack
 from linkchat.core.crypto.bundle import encode_bundle, fetch_bundle, publish_bundle
 from linkchat.core.crypto.channel import SecureChannel
@@ -46,6 +46,10 @@ DEFAULT_TTL_S = MESSAGE_TTL_S
 REPUBLISH_S = 60.0
 """How often the bundle is published again. Relays keep it in memory only, so
 one restarted while this client is online has it back within this time."""
+
+REPUBLISH_RETRY_S = 1.0
+"""How soon to publish again when too few relays took the bundle: they are starting, or
+there is a partition. Without it nobody new can write to this user."""
 
 
 class ChatClient:
@@ -184,14 +188,20 @@ class ChatClient:
             self.events.publish(Event("state", peer, eid))
 
     async def _republish(self) -> None:
-        """Forever: publish now, then again every `republish_s`. Never dies."""
+        """Forever: publish now, then again every `republish_s`. Never dies.
+
+        Sooner while fewer relays have it than a message needs to be `sent`: those
+        few could all fail.
+        """
         while True:
+            confirmed = 0
             try:
                 confirmed = await self.publish()
                 log.debug("bundle republished on %d relays", confirmed)
             except Exception:
                 log.exception("bundle republish failed")
-            await asyncio.sleep(self._republish_s)
+            safe = confirmed >= WRITE_COPIES
+            await asyncio.sleep(self._republish_s if safe else REPUBLISH_RETRY_S)
 
     def _listen(self, peer: UserId) -> None:
         key = f"recv:{peer}"

@@ -188,14 +188,14 @@ async def fetch_bundle(directory: RelayDirectory, user_id: UserId) -> Bundle | N
         try:
             raw = await gateway.get_prekeys(user_id)
         except RelayError as exc:
-            log.info("fetch from %s failed: %r", name, exc)
+            log.info("fetch from %s failed: %s", name, type(exc).__name__)
             return False, None
         if raw is None:
             return True, None
         try:
             return True, decode_bundle(raw, expected=user_id)
         except InvalidBundle as exc:
-            log.warning("relay %s served an invalid bundle: %s", name, exc)
+            log.warning("relay %s served an invalid bundle", name, exc_info=exc)
             return True, None
 
     tasks = [asyncio.create_task(one(name)) for name in directory.relay_names]
@@ -205,7 +205,7 @@ async def fetch_bundle(directory: RelayDirectory, user_id: UserId) -> Bundle | N
             try:
                 did_answer, bundle = await finished
             except Exception as exc:  # one relay misbehaving is never fatal
-                log.warning("fetch of a bundle raised: %r", exc)
+                log.warning("fetch of a bundle raised", exc_info=exc)
                 continue
             if bundle is not None:
                 return bundle
