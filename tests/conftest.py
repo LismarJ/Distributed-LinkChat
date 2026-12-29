@@ -29,11 +29,16 @@ def rng(seed: int, monkeypatch: pytest.MonkeyPatch) -> random.Random:
     The keys come from the seed too. They decide the mailbox ids and so the relays that
     hold each message: with real ones, a seed that fails would pass the next time.
     """
+    seed_the_keys(seed, monkeypatch)
+    return random.Random(seed)
+
+
+def seed_the_keys(seed: int, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make every key and id that is drawn from here on depend on `seed` alone."""
     keys = random.Random(f"keys of {seed}")
     monkeypatch.setattr(secrets, "token_bytes", lambda size=32: keys.randbytes(size))
     monkeypatch.setattr(secrets, "randbits", keys.getrandbits)
     monkeypatch.setattr(secrets, "choice", keys.choice)
-    return random.Random(seed)
 
 
 def make_record(

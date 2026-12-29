@@ -41,6 +41,7 @@ from .chats import (
     assert_shown_in_order,
     confirmed,
 )
+from .conftest import seed_the_keys
 from .fakes.transport import FakeCluster
 
 SEEDS = 48
@@ -295,6 +296,25 @@ async def test_partitions_and_failures_lose_nothing_that_was_confirmed(
         await storm.rage(SHAPES[(seed + number) % len(SHAPES)])
         await storm.calm()
     await storm.finish()
+
+
+async def test_a_seed_repeats_its_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Without this, a seed that fails may pass the next time."""
+    runs = []
+    for number in range(2):
+        seed_the_keys(0, monkeypatch)
+        (folder := tmp_path / str(number)).mkdir()
+        cluster = _a_cluster()
+        alice, bob = a_pair(folder, cluster)
+        await alice.publish()
+        await bob.publish()
+        for text in ("one", "two"):
+            await alice.send(bob.me, text)
+        await alice.outbox.run_once()
+        runs.append(_holders(cluster))
+    assert runs[0] == runs[1]
 
 
 # -- the mailbox that fills on both sides -----------------------------------
