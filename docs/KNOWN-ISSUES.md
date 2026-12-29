@@ -21,13 +21,7 @@ in some conditions. **Low:** an annoyance.
 
 | # | Problem | Severity | Who fixes it, and when |
 |---|---|---|---|
-| K5 | The relay ignores one setting | Low | Not assigned. It ends with S2b |
 | K8 | One test fails on Windows | Low | Not assigned |
-
-### K5. The relay ignores one setting
-
-`LINKCHAT_CERTS_DIR` does nothing until TLS exists. Even if the folder is missing, the relay
-starts without encryption and does not say so.
 
 ### K8. One test fails on Windows
 
@@ -38,7 +32,6 @@ runs Linux. We have not looked for the cause.
 
 | # | Missing | What it means today | Step |
 |---|---|---|---|
-| K12 | TLS | A program that says it is a relay is believed. Tested: a stranger downloaded envelopes that way. Their content is encrypted, but the mailbox ids are visible. Relays answer `push` since 26 December, so a stranger can also store that way, without the limits for clients: up to 8 000 records per mailbox instead of 1 000, and with any expiry, even after seven days | S2b, the first step to be cut if time runs out |
 | K14 | Telling the user when a relay has another list of relays | Report 4 §3.6 says that the client warns the user. It only writes `roster.mismatch` in its log, while the relay panel is open | None (question F6 of the freeze) |
 | K15 | Deleting junk that nobody can open | A mailbox full of junk accepts nothing new until the junk expires | Not decided (candidate X3) |
 
@@ -122,6 +115,8 @@ K2 as well. Remember it when phase 3 compares the two versions.
 | K26d, f and g: `status.sh 5` found no relay, `xeddsa` was not declared, and two behaviours had no test | `57da2a7`, and `e1e9455` for the test of a port in use |
 | K26e: three variables of `scripts/native/env.sh` had no user | They stay. The scenarios of S6 set them, to run a second system next to yours |
 | K26h: documents named scripts that no longer exist, or lacked some | `CONTRIBUTING.md`, `methodology-compliance.md` and this record |
+| K12: a program that said it was a relay was believed. A stranger could download mailboxes, store without limits and confirm messages that it threw away | `2d58f99`: relays prove who they are with certificates (`native/tls.py`) |
+| K5, first half: `LINKCHAT_CERTS_DIR` did nothing, and a relay without its folder started and did not say so | `2d58f99`: it does not start |
 
 The defects found in the review of 25 November, before the submission, are in
 [their own guide](guides/2026-11-25-review-and-durability-fixes.md).

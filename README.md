@@ -49,14 +49,17 @@ ai_use.yml                 the AI-assisted engineering disclosure
 
 ## Running it
 
-You need Docker. On Windows, run the scripts from Git Bash.
+You need Docker, and [uv](https://docs.astral.sh/uv/) to make the certificates of the relays.
+On Windows, run the scripts from Git Bash.
 
 ```bash
 scripts/build.sh              # the image. Again after every change in the code
 scripts/native/up.sh          # seven relays and two clients
 ```
 
-`up.sh` ends when all of them are ready. The two users are on http://localhost:8100
+The first time, `up.sh` makes a key and a certificate for each relay, in `certs/`. Git
+ignores that folder: whoever has its keys can pass for a relay. `up.sh` ends when all of
+them are ready. The two users are on http://localhost:8100
 and http://localhost:8101. To start a chat, copy the invite that one page shows and add
 it in the other.
 

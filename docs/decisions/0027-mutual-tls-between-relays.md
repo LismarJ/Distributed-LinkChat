@@ -51,6 +51,13 @@ them, or answer `store` in a relay's place, could delete mail or forge a
   - Relays are not audited for keeping what they confirm (SDD P26), which is
     unnecessary under the honest-but-curious model.
 
+**As built.** The files are `ca.pem`, `relay.pem` and `relay.key`, in one folder per relay
+under `certs/`, and `clients/` has only the first. The name is also in the certificate as a DNS
+name, because that is where Python looks when it checks a server. The certificate that a caller
+shows is optional for the server, and the operations that are only for relays demand it. Only TLS
+1.3 is spoken. `unauthorized` (SDD §12.2) tries to pass for a relay in both directions, and it
+fails when TLS is off.
+
 ## Alternatives considered
 
 ### Network isolation only (phase 1's posture)

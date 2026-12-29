@@ -187,11 +187,11 @@ What this changes:
 | S2a | B | 1.75 | 22–23 Dec | **Merged** (pull request 22) |
 | S3 | A | 3.0 | 24–26 Dec | **Merged** (pull request 25), except `inspect`, which came with S4 |
 | S4 | B | 2.5 | 24–25 Dec, and the end-to-end on 27 Dec afternoon | **Merged** (pull request 26) |
-| S2b (TLS) | B | 1.0 | 26 Dec | — |
+| S2b (TLS) | B | 1.0 | 26 Dec | Written: `feat/p2-s2b-tls`, on top of S6 |
 | S5f | B | 0.5 | 27 Dec morning | Written: `test/p2-s5f-fake-partitions`, not merged. The refactor contains it |
 | Refactor ([ADR-0034](../decisions/0034-one-home-for-each-rule.md)) | A | Not planned | 26 Dec | Written: `refactor/p2-deep-modules`, not merged |
 | S5 | A | 3.0 | 27–29 Dec | Written: `feat/p2-s5-repair`, on top of the refactor. Not merged |
-| S6 | B | 2.0 | 28–29 Dec | Written: `feat/p2-s6-scenarios`. Only `unauthorized` is missing, and it waits for S2b |
+| S6 | B | 2.0 | 28–29 Dec | Written: `feat/p2-s6-scenarios`. `unauthorized` came with S2b |
 | S7 | A 1.5, B 1.0 | — | 30 Dec, and 31 Dec morning for Dev A | — |
 | S9 (Ray baseline) | B | 0.5 | 31 Dec morning | — |
 | S8 | Both | 1.0 each | 31 Dec afternoon, 1 Jan morning | — |

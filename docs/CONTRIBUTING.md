@@ -31,6 +31,7 @@ On Windows, run the `.sh` scripts from Git Bash.
 | `uv run python -m linkchat.client_app` | The client. Its page is on port 8000 |
 | `scripts/build.sh` | Builds the Docker image of the relays and the clients |
 | `scripts/native/up.sh` | Starts seven relays and two clients in Docker, and waits until they are ready |
+| `scripts/native/certs.sh` | Makes the certificates of the relays, in `certs/`, if they are missing. `up.sh` runs it |
 | `scripts/native/status.sh` | Shows the state of every relay. With a number, as that relay sees it |
 | `scripts/native/up-relay.sh` | Starts the seven relays in Docker, or only those listed |
 | `scripts/native/up-client.sh 0 1` | Starts clients 0 and 1 in Docker, on http://localhost:8100 and 8101 |
