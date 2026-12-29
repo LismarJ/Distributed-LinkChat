@@ -5,7 +5,7 @@
 # them, stop the system with down.sh, delete the folder and run this again.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/env.sh"
-HERE="$(dirname "${BASH_SOURCE[0]}")"
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && { pwd -W 2>/dev/null || pwd; })" # for Python
 
 names=()
 missing=false
