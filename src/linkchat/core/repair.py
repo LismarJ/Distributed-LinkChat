@@ -10,7 +10,7 @@ tests' cluster and over the real network:
 - **`Repair`, while it runs.** Relays compare what they hold two by two, and copy what
   is missing. One rule covers a relay that dies, one that returns and a partition that
   heals: a record belongs on the first three relays of its preference list that can be
-  reached.
+  reached and have room for it.
 
 Neither ever deletes a copy (ADR-0033). What to compare, what to copy and what counts
 as confirmed is decided in `repair_plan.py`.
@@ -39,8 +39,7 @@ from .ports import (
     RelayPeers,
     StoreOutcome,
 )
-from .repair_plan import ConfirmationBook, difference, to_compare
-from .ring import target_set
+from .repair_plan import ConfirmationBook, difference, targets, to_compare
 from .types import EnvelopeId, Epoch, MailboxId, RelayName, UserId
 
 SYNC_DEADLINE_S = 5.0
@@ -174,7 +173,7 @@ class Repair:
         held: Mapping[MailboxId, Sequence[EnvelopeId]],
         report: RoundReport,
     ) -> None:
-        mailboxes = to_compare(peer, held, self._names, reachable)
+        mailboxes = to_compare(peer, held, self._names, reachable, self._book.full)
         users = self._store.users()
         while mailboxes or users:
             asked = mailboxes[:DIGEST_BATCH]
@@ -199,6 +198,7 @@ class Repair:
                 if mailbox in answer.equal:
                     # Only what the digest covered, not what arrived since (rule 10).
                     self._book.confirm(peer, reply.epoch, mailbox, held[mailbox])
+                    self._book.made_room(peer, mailbox)
             await self._settle(peer, reply, asked, reachable, report)
 
     async def _settle(
@@ -218,10 +218,14 @@ class Repair:
                 continue
             report.differing += 1
             self._book.confirm(peer, reply.epoch, mailbox, theirs)  # rule 12
-            targets = target_set(mailbox, self._names, reachable)
-            missing = difference(
-                self._store.ids(mailbox), theirs, we_belong=self._this in targets
+            chosen = targets(
+                mailbox, self._names, reachable, self._book.full, trying=peer
             )
+            missing = difference(
+                self._store.ids(mailbox), theirs, we_belong=self._this in chosen
+            )
+            if not missing.give:
+                self._book.made_room(peer, mailbox)
             give += self._store.records(mailbox, missing.give)
             ask.append((mailbox, missing.ask))
 
@@ -240,6 +244,8 @@ class Repair:
         bundles: Mapping[UserId, bytes],
         report: RoundReport,
     ) -> None:
+        taken: set[MailboxId] = set()
+        refused: set[MailboxId] = set()
         for some, users in zip_longest(
             _chunks(records, CHUNK_RECORDS),
             _chunks(list(bundles), CHUNK_BUNDLES),
@@ -253,11 +259,17 @@ class Repair:
             reply = await self._peers.push(peer, batch)
             report.bundles += len(batch.bundles)
             for record, outcome in zip(batch.records, reply.value, strict=True):
-                if outcome.accepted:  # one that is full is offered again next time
+                if outcome.accepted:
                     report.given += 1
+                    taken.add(record.mailbox_id)
                     self._book.confirm(
                         peer, reply.epoch, record.mailbox_id, [record.envelope_id]
                     )
+                elif outcome is StoreOutcome.FULL:  # offered again at the next visit
+                    refused.add(record.mailbox_id)
+                    self._book.refused(peer, record.mailbox_id)
+        for mailbox in taken - refused:
+            self._book.made_room(peer, mailbox)
 
 
 Item = TypeVar("Item")
