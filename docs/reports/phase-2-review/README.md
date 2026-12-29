@@ -20,7 +20,9 @@ Saved progress, to go on after a break, is in [CHECKPOINTS](CHECKPOINTS.md).
 | 6 | S5: repair, with S5f and the refactor | [28](https://github.com/LismarJ/Distributed-LinkChat/pull/28), [29](https://github.com/LismarJ/Distributed-LinkChat/pull/29) | `9e5cf6a`, `9ee1986` | [`S5-review.md`](S5-review.md) | Done: 2 medium, 10 low |
 | 7 | S6: partitions, scenarios, workload | [31](https://github.com/LismarJ/Distributed-LinkChat/pull/31) | `3686878` | [`S6-review.md`](S6-review.md) | Done: 2 high, 4 medium, 7 low |
 
-S2b (TLS), S7, S8 and S9 have no pull request yet, so there is nothing to review.
+S2b (TLS) got its pull request later: [32](https://github.com/LismarJ/Distributed-LinkChat/pull/32),
+reviewed on 29 December before the merge, in [`S2b-review.md`](S2b-review.md): 3 medium, 2 low. The
+totals below do not include it. S7, S8 and S9 have no pull request yet, so there is nothing to review.
 
 ## What to fix first
 
