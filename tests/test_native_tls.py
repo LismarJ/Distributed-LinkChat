@@ -14,10 +14,12 @@ from pathlib import Path
 import certs
 import pytest
 
+from linkchat.client_app import __main__ as client_program
 from linkchat.core.ports import RelayError, RelayUnreachable, Unauthenticated
 from linkchat.core.roster import CLIENT_CALLER, Address
 from linkchat.core.types import RelayName
-from linkchat.native import tls
+from linkchat.native import __main__ as program
+from linkchat.native import inspection, tls
 from linkchat.native.contracts import OPS, Op
 from linkchat.native.server import start_server
 from linkchat.native.settings import BadSetting, for_client, for_inspect, for_relay
@@ -181,6 +183,51 @@ def test_without_the_variable_there_is_no_tls() -> None:
     assert for_relay(env).tls is None
     assert for_client({}).tls is None
     assert for_inspect({}).tls is None
+
+
+def test_a_relay_listens_and_calls_with_its_certificates(
+    ours: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    given: dict[str, object] = {}
+
+    def connect_peers(*_: object, **options: object) -> object:
+        given["calls"] = options["tls"]
+        return real(*_, **options)
+
+    async def serve(_node: object, _roster: object, _port: int, context: object) -> int:
+        given["listens"] = context
+        return 0
+
+    real = program.connect_peers
+    monkeypatch.setattr(program, "connect_peers", connect_peers)
+    monkeypatch.setattr(program, "_serve", serve)
+    monkeypatch.setattr(program, "log_to_stdout", lambda *_: None)
+
+    assert program.main(["relay"], relay_env(ours / ME)) == 0
+    assert isinstance(given["calls"], ssl.SSLContext)
+    assert isinstance(given["listens"], ssl.SSLContext)
+
+
+@pytest.mark.parametrize("who", ["inspect", "the client"])
+def test_a_program_that_calls_checks_who_answers(
+    ours: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, who: str
+) -> None:
+    class Reached(Exception):
+        pass
+
+    def connect_directory(*_: object, tls: object, **__: object) -> None:
+        assert isinstance(tls, ssl.SSLContext)
+        raise Reached
+
+    env = {
+        "LINKCHAT_CERTS_DIR": str(ours / "clients"),
+        "LINKCHAT_DATA_DIR": str(tmp_path),
+    }
+    monkeypatch.setattr(inspection, "connect_directory", connect_directory)
+    monkeypatch.setattr(client_program, "connect_directory", connect_directory)
+
+    with pytest.raises(Reached):
+        program.main(["inspect"], env) if who == "inspect" else client_program.main(env)
 
 
 def refusal(folder: Path) -> str:
