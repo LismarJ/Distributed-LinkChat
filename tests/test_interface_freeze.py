@@ -41,7 +41,6 @@ FROZEN_SIGNATURES = {
         " -> Sequence[Record]",
         "ack": "(self, mailbox_id: MailboxId, credential: Credential,"
         " envelope_ids: Sequence[EnvelopeId]) -> None",
-        # Phase 1. Delete the line with the method, in S1.
         "publish_prekeys": "(self, user_id: UserId, bundle: bytes) -> None",
         "get_prekeys": "(self, user_id: UserId) -> bytes | None",
         "status": "(self) -> RelayStatus",
@@ -61,8 +60,6 @@ FROZEN_SIGNATURES = {
         " -> PeerReply[Sequence[StoreOutcome]]",
         "fetch_ids": "(self, peer: RelayName, mailbox_id: MailboxId,"
         " envelope_ids: Sequence[EnvelopeId]) -> PeerReply[Sequence[Record]]",
-        # Phase 1. Delete the line with the method, in S5.
-        "handoff": "(self, peer: RelayName, records: Sequence[Record]) -> None",
     },
     ports.Clock: {
         "now": "(self) -> float",
@@ -103,7 +100,7 @@ FROZEN_SIGNATURES = {
 }
 
 FROZEN_FIELDS = {
-    ports.Record: "mailbox_id envelope_id envelope expires_at hint",
+    ports.Record: "mailbox_id envelope_id envelope expires_at",
     ports.RelayStatus: "name state records mailboxes hinted_records"
     " loops_last_ok epoch roster_fingerprint reachable peer_epochs under_replicated",
     ports.PeerReply: "epoch value",

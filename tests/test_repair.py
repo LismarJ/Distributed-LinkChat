@@ -1,21 +1,36 @@
-"""Behaviour of repair: sync on restart (R6) and hinted handoff (R7).
+"""Behaviour of repair: the refill of a relay that starts, and the rounds after that.
 
-They use the real `MailboxStore` behind the fake transport, so they exercise the
-same store a relay process wraps.
+The rounds run between the real relays of the fake network. What each one decides is
+tested alone in `test_repair_plan.py`.
 """
 
 from __future__ import annotations
 
 import asyncio
 import time
+from collections.abc import Sequence
+
+import pytest
 
 from linkchat.core.clock import SystemClock
-from linkchat.core.constants import CLOCK_GRACE_S, MESSAGE_TTL_S
+from linkchat.core.constants import (
+    CHUNK_BUNDLES,
+    CHUNK_RECORDS,
+    CLOCK_GRACE_S,
+    DIGEST_BATCH,
+    MAX_LISTED_IDS,
+    MESSAGE_TTL_S,
+)
+from linkchat.core.crypto.bundle import encode_bundle
+from linkchat.core.crypto.identity import user_id_of
+from linkchat.core.crypto.suite import new_x3dh_state
 from linkchat.core.mailbox import MailboxStore
-from linkchat.core.repair import handoff_round, resync
-from linkchat.core.ring import primaries, stand_ins
+from linkchat.core.ports import DigestAnswer, DigestQuery, PeerReply, Record, RelayPeers
+from linkchat.core.repair import Repair, RoundReport, resync
+from linkchat.core.ring import preference_list, primaries
 from linkchat.core.roster import DEFAULT_RELAY_NAMES
-from linkchat.core.types import MailboxId
+from linkchat.core.types import MailboxId, RelayName, UserId
+from linkchat.native.contracts import Op
 
 from .conftest import make_record
 from .fakes.clock import FakeClock
@@ -70,212 +85,433 @@ async def test_resync_gives_up_on_a_peer_that_hangs_and_keeps_the_rest():
     assert cluster.stores[first].has(mailbox, record.envelope_id)
 
 
-# -- R7: hinted handoff -----------------------------------------------------
+# -- one round between two relays -------------------------------------------
 
-R7_MAILBOX = "mb-r7"
-
-
-async def test_handoff_returns_record_to_primary_and_drops_copy():
-    cluster = FakeCluster()
-    primary = primaries(MailboxId(R7_MAILBOX), DEFAULT_RELAY_NAMES)[0]
-    standin = stand_ins(MailboxId(R7_MAILBOX), DEFAULT_RELAY_NAMES)[0]
-    record = make_record(mailbox=R7_MAILBOX, body=b"covered", hint=str(primary))
-    cluster.stores[standin].absorb([record])
-
-    handed = await handoff_round(
-        standin, cluster.stores[standin], cluster.peers(standin), clock=cluster.clock
-    )
-
-    assert handed == 1
-    assert cluster.stores[primary].has(MailboxId(R7_MAILBOX), record.envelope_id)
-    assert not cluster.stores[standin].has(MailboxId(R7_MAILBOX), record.envelope_id)
+MAILBOX = MailboxId("ab" * 32)
+FIRST, SECOND, THIRD, FOURTH, *_ = preference_list(MAILBOX, DEFAULT_RELAY_NAMES)
+OTHERS = frozenset(DEFAULT_RELAY_NAMES)
 
 
-async def test_handoff_keeps_copy_while_primary_is_down():
-    cluster = FakeCluster()
-    primary = primaries(MailboxId(R7_MAILBOX), DEFAULT_RELAY_NAMES)[0]
-    standin = stand_ins(MailboxId(R7_MAILBOX), DEFAULT_RELAY_NAMES)[0]
-    record = make_record(mailbox=R7_MAILBOX, body=b"still-covered", hint=str(primary))
-    cluster.stores[standin].absorb([record])
-    cluster.kill(primary)
-
-    handed = await handoff_round(
-        standin, cluster.stores[standin], cluster.peers(standin), clock=cluster.clock
-    )
-
-    assert handed == 0
-    assert cluster.stores[standin].has(MailboxId(R7_MAILBOX), record.envelope_id)
+def records(count: int, mailbox: str = MAILBOX) -> list[Record]:
+    return [make_record(mailbox=mailbox, body=b"%d" % n) for n in range(count)]
 
 
-# -- Durability across repair: the two bugs these pin -----------------------
-#
-# Both are about the `hint` field surviving where it should not. A hint means "I
-# am holding this on behalf of someone else, and I should hand it back". A
-# *primary* must never hold its own mailbox's record under a hint, because the
-# handoff loop would then hand the record away and forget it. `handoff_round`
-# already clears the hint on the copy it sends, and says why in its docstring;
-# the resync path (`share_for` -> `absorb`) had the same hazard and did not.
-
-LOSS_MAILBOX = "mb-durability"
+def ids(cluster: FakeCluster, relay: RelayName, mailbox: MailboxId = MAILBOX) -> set[str]:
+    return set(cluster.stores[relay].ids(mailbox))
 
 
-async def test_resync_does_not_leave_a_primary_standing_in_for_itself():
-    """A record pulled by a primary is its own, so it arrives with no hint.
-
-    `share_for` deliberately includes stand-in copies, because a stand-in is
-    often the only copy a restarted primary can get. It must strip the hint
-    while doing so: the destination is a primary of that mailbox, so the record
-    is the destination's own, and a hint pointing at the destination would make
-    it stand in for itself.
-    """
-    cluster = FakeCluster()
-    mailbox = MailboxId(LOSS_MAILBOX)
-    primary = primaries(mailbox, DEFAULT_RELAY_NAMES)[0]
-    standin = stand_ins(mailbox, DEFAULT_RELAY_NAMES)[0]
-
-    # A send that happened while `primary` was down: the stand-in holds it for it.
-    record = make_record(mailbox=LOSS_MAILBOX, body=b"hinted", hint=str(primary))
-    cluster.stores[standin].absorb([record])
-
-    # Only the stand-in can answer, so its hinted copy is what lands.
-    cluster.restart(primary)
-    for other in primaries(mailbox, DEFAULT_RELAY_NAMES)[1:]:
-        cluster.kill(other)
-
-    await resync(primary, cluster.stores[primary], cluster.peers(primary))
-
-    held = cluster.stores[primary].fetch(mailbox)
-    assert [r.envelope_id for r in held] == [record.envelope_id]
-    assert held[0].hint is None, "a primary must not hold its own record under a hint"
-    assert primary not in cluster.stores[primary].hinted_primaries()
-
-
-async def test_handoff_never_hands_a_record_to_this_relay_itself():
-    """Handing a record to yourself and then forgetting it destroys it.
-
-    `forget_record` is only safe after a *different* relay has confirmed it
-    holds the record. A self-handoff confirms nothing: the absorb and the forget
-    hit the same store and the same `envelope_id`, so the forget deletes exactly
-    what the absorb stored.
-    """
-    cluster = FakeCluster()
-    mailbox = MailboxId(LOSS_MAILBOX)
-    primary = primaries(mailbox, DEFAULT_RELAY_NAMES)[0]
-
-    # However it got here, this relay holds its own mailbox's record under a
-    # hint naming itself. It must not act on that hint.
-    record = make_record(mailbox=LOSS_MAILBOX, body=b"self-hinted", hint=str(primary))
-    cluster.stores[primary].absorb([record])
-
-    await handoff_round(
-        primary, cluster.stores[primary], cluster.peers(primary), clock=cluster.clock
-    )
-
-    assert cluster.stores[primary].has(mailbox, record.envelope_id), (
-        "the relay handed its only copy to itself and forgot it"
-    )
-
-
-async def test_two_failures_cannot_lose_a_confirmed_message_across_repair():
-    """The guarantee phase 1 is graded on, driven through a full repair cycle.
-
-    The sequence is the demonstration's worst case, in order: a message is
-    confirmed on three relays while one primary is down, then the two other
-    primaries are wiped (the two simultaneous failures), then the down primary
-    restarts and the cluster repairs itself. The stand-in's hinted copy is the
-    only survivor at that point, so every step after it has to preserve it.
-    """
-    cluster = FakeCluster()
-    mailbox = MailboxId(LOSS_MAILBOX)
-    prim = primaries(mailbox, DEFAULT_RELAY_NAMES)
-    standin = stand_ins(mailbox, DEFAULT_RELAY_NAMES)[0]
-    record = make_record(mailbox=LOSS_MAILBOX, body=b"confirmed-and-must-survive")
-
-    # Confirmed on three relays: two primaries plus a stand-in covering prim[0].
-    for holder in prim[1:]:
-        cluster.stores[holder].absorb([record])
-    cluster.stores[standin].absorb(
-        [make_record(mailbox=LOSS_MAILBOX, body=record.envelope, hint=str(prim[0]))]
-    )
-
-    # The two simultaneous failures: both other primaries lose everything.
-    for holder in prim[1:]:
-        cluster.restart(holder)
-        cluster.kill(holder)
-
-    # prim[0] comes back and the cluster repairs: resync, then handoff rounds.
-    cluster.restart(prim[0])
-    await resync(prim[0], cluster.stores[prim[0]], cluster.peers(prim[0]))
-    cluster.set_ready(prim[0])
-    # Several rounds over both relays, because these are background loops that
-    # run repeatedly and in no fixed order relative to each other. Asserting
-    # after a single round in one order lets this pass for the wrong reason.
-    for _ in range(3):
-        for relay in (standin, prim[0]):
-            await handoff_round(
-                relay, cluster.stores[relay], cluster.peers(relay), clock=cluster.clock
-            )
-
-    holders = [
+def holders(cluster: FakeCluster, record: Record) -> set[RelayName]:
+    return {
         name
         for name, store in cluster.stores.items()
-        if store.has(mailbox, record.envelope_id)
-    ]
-    assert holders, "a confirmed message was lost by repair after two failures"
-    assert prim[0] in holders, "the primary should end up holding its own record"
+        if store.has(record.mailbox_id, record.envelope_id)
+    }
 
 
-# -- a primary that cannot take its record back ---------------------------------
+def repair_of(
+    cluster: FakeCluster, relay: RelayName, peers: RelayPeers | None = None
+) -> Repair:
+    return Repair(
+        relay, DEFAULT_RELAY_NAMES, cluster.stores[relay], peers or cluster.peers(relay)
+    )
 
 
-async def test_a_stand_in_keeps_its_copy_when_the_primary_is_full():
-    """The primary dropped the record without a word, the stand-in read silence as
-    success, and forgot what could be the last copy of a `sent` message."""
+async def one_round(
+    cluster: FakeCluster, relay: RelayName, peer: RelayName
+) -> RoundReport:
+    return await repair_of(cluster, relay).round(peer, OTHERS - {relay})
+
+
+async def test_a_round_copies_both_ways() -> None:
     cluster = FakeCluster()
-    mailbox = MailboxId(R7_MAILBOX)
-    primary, standin = (
-        primaries(mailbox, DEFAULT_RELAY_NAMES)[0],
-        stand_ins(mailbox, DEFAULT_RELAY_NAMES)[0],
-    )
+    mine, both, theirs = records(3)
+    cluster.stores[FIRST].absorb([mine, both])
+    cluster.stores[SECOND].absorb([both, theirs])
+
+    report = await one_round(cluster, FIRST, SECOND)
+
+    everything = {r.envelope_id for r in (mine, both, theirs)}
+    assert ids(cluster, FIRST) == ids(cluster, SECOND) == everything
+    assert report == RoundReport(compared=1, differing=1, given=1, taken=1)
+
+
+async def test_two_relays_that_agree_exchange_only_the_summary() -> None:
+    cluster = FakeCluster()
+    for relay in (FIRST, SECOND):
+        cluster.stores[relay].absorb(records(3))
+    assert await one_round(cluster, FIRST, SECOND) == RoundReport(compared=1)
+
+
+async def test_an_extra_copy_is_given_and_kept_and_takes_nothing_more() -> None:
+    """The fourth relay stood in for another. Nobody deletes a copy (rule 2)."""
+    cluster = FakeCluster()
+    spare, theirs = records(2)
+    cluster.stores[FOURTH].absorb([spare])
+    cluster.stores[FIRST].absorb([theirs])
+
+    await one_round(cluster, FOURTH, FIRST)
+
+    assert ids(cluster, FIRST) == {spare.envelope_id, theirs.envelope_id}
+    assert ids(cluster, FOURTH) == {spare.envelope_id}
+
+
+async def test_nothing_is_offered_to_a_relay_that_should_not_hold_it() -> None:
+    cluster = FakeCluster()
+    cluster.stores[FIRST].absorb(records(1))
+    assert await one_round(cluster, FIRST, FOURTH) == RoundReport()
+    assert ids(cluster, FOURTH) == set()
+
+
+async def test_more_than_one_chunk_goes_each_way() -> None:
+    cluster = FakeCluster()
+    many = records(2 * (2 * CHUNK_RECORDS + 1))
+    half = len(many) // 2
+    cluster.stores[FIRST].absorb(many[:half])
+    cluster.stores[SECOND].absorb(many[half:])
+
+    report = await one_round(cluster, FIRST, SECOND)
+
+    assert (report.given, report.taken) == (half, half)
+    assert ids(cluster, FIRST) == ids(cluster, SECOND) == {r.envelope_id for r in many}
+
+
+async def test_more_mailboxes_than_fit_in_one_question_are_all_compared() -> None:
+    cluster = FakeCluster()
+    boxes = [MailboxId(f"{n:064x}") for n in range(3 * DIGEST_BATCH)]
+    theirs = [
+        m for m in boxes if {FIRST, SECOND} <= set(primaries(m, DEFAULT_RELAY_NAMES))
+    ]
+    assert len(theirs) < DIGEST_BATCH
+    many = [m for m in boxes if SECOND in primaries(m, DEFAULT_RELAY_NAMES)]
+    assert len(many) > DIGEST_BATCH
+    cluster.stores[FIRST].absorb([make_record(mailbox=m) for m in many])
+
+    report = await one_round(cluster, FIRST, SECOND)
+
+    assert (report.compared, report.given) == (len(many), len(many))
+
+
+async def test_a_mailbox_that_did_not_fit_in_the_answer_is_asked_again() -> None:
+    """Rule 11. The peer lists at most `MAX_LISTED_IDS` ids, so two mailboxes that
+    hold more than half of that never fit in the same answer."""
+    cluster = FakeCluster()
+    boxes = [
+        m
+        for m in (MailboxId(f"{n:064x}") for n in range(200))
+        if {FIRST, SECOND} <= set(primaries(m, DEFAULT_RELAY_NAMES))
+    ][:3]
+    for box in boxes:
+        cluster.stores[SECOND].absorb(records(MAX_LISTED_IDS // 2 + 1, box))
+        cluster.stores[FIRST].absorb([make_record(mailbox=box, body=b"only here")])
+
+    report = await one_round(cluster, FIRST, SECOND)
+
+    assert (report.compared, report.given) == (3, 3)
+    for box in boxes:
+        assert ids(cluster, FIRST, box) == ids(cluster, SECOND, box)
+
+
+async def test_a_peer_that_compares_nothing_ends_the_round() -> None:
+    """It breaks the contract, and asking it for ever would stop all repair."""
+
+    class Silent:
+        async def digest(
+            self, peer: RelayName, query: DigestQuery
+        ) -> PeerReply[DigestAnswer]:
+            answer = DigestAnswer(frozenset(), {}, frozenset())
+            return PeerReply(cluster.epochs[peer], answer)
+
+    cluster = FakeCluster()
+    cluster.stores[FIRST].absorb(records(1))
+    repair = repair_of(cluster, FIRST, Silent())  # type: ignore[arg-type]
+    async with asyncio.timeout(1):
+        assert await repair.round(SECOND, OTHERS - {FIRST}) == RoundReport()
+
+
+async def test_a_record_read_during_the_round_is_not_given_back() -> None:
+    """The recipient deleted it everywhere. Sending it would only bring it back."""
+    cluster = FakeCluster()
+    many = records(CHUNK_RECORDS + 1)
+    cluster.stores[FIRST].absorb(many)
+    real = cluster.peers(FIRST)
+
+    class ReadMeanwhile:
+        digest = real.digest
+
+        async def push(self, peer, batch):
+            reply = await real.push(peer, batch)
+            for relay in (FIRST, SECOND):
+                cluster.stores[relay].ack(MAILBOX, [r.envelope_id for r in many])
+            return reply
+
+    repair = repair_of(cluster, FIRST, ReadMeanwhile())  # type: ignore[arg-type]
+    await repair.round(SECOND, OTHERS - {FIRST})
+    assert ids(cluster, SECOND) == set()
+
+
+@pytest.mark.parametrize("answered", range(4))
+async def test_a_peer_that_goes_silent_ends_the_round_without_an_error(
+    answered: int,
+) -> None:
+    """It dies after `answered` calls. What was copied stays, and the next round
+    copies the rest."""
+    cluster = FakeCluster()
+    many = records(4 * CHUNK_RECORDS)
+    cluster.stores[FIRST].absorb(many[: 2 * CHUNK_RECORDS])
+    cluster.stores[SECOND].absorb(many[2 * CHUNK_RECORDS :])
+    real, calls = cluster._transport, 0
+
+    async def dying(caller: str, relay: RelayName, op: Op) -> None:
+        nonlocal calls
+        calls += 1
+        if calls > answered:
+            cluster.kill(SECOND)
+        await real(caller, relay, op)
+
+    cluster._transport = dying  # type: ignore[method-assign]
+    report = await one_round(cluster, FIRST, SECOND)
+    assert report.given == CHUNK_RECORDS * min(max(answered - 1, 0), 2)
+
+    cluster._transport = real  # type: ignore[method-assign]
+    cluster.revive(SECOND)
+    await one_round(cluster, FIRST, SECOND)
+    assert ids(cluster, FIRST) == ids(cluster, SECOND) == {r.envelope_id for r in many}
+
+
+async def test_a_relay_that_is_full_refuses_and_the_copy_is_kept() -> None:
+    cluster = FakeCluster()
     cluster.give_store(
-        primary,
-        MailboxStore(primary, DEFAULT_RELAY_NAMES, cluster.clock, max_records_total=1),
+        SECOND,
+        MailboxStore(SECOND, DEFAULT_RELAY_NAMES, cluster.clock, max_records_total=1),
     )
-    cluster.stores[primary].store(make_record(mailbox=R7_MAILBOX, body=b"in the way"))
-    record = make_record(mailbox=R7_MAILBOX, body=b"stand-in's", hint=primary)
-    cluster.stores[standin].absorb([record])
+    in_the_way, record = records(2)
+    cluster.stores[SECOND].absorb([in_the_way])
+    cluster.stores[FIRST].absorb([record])
 
-    handed = await handoff_round(
-        standin, cluster.stores[standin], cluster.peers(standin), clock=cluster.clock
-    )
+    report = await one_round(cluster, FIRST, SECOND)
 
-    assert handed == 0
-    assert cluster.stores[standin].has(mailbox, record.envelope_id)
+    assert report.given == 0
+    assert record.envelope_id in ids(cluster, FIRST)
+    assert record.envelope_id not in ids(cluster, SECOND)
 
 
-async def test_a_record_one_relay_accepted_is_accepted_by_a_slower_clock():
+async def test_the_limit_of_a_sender_does_not_apply_to_repair() -> None:
+    """Rule 3. Each side of a split took other mail for the same mailbox."""
+    cluster = FakeCluster()
+    for relay in (FIRST, SECOND):
+        cluster.give_store(
+            relay,
+            MailboxStore(
+                relay, DEFAULT_RELAY_NAMES, cluster.clock, max_records_per_mailbox=5
+            ),
+        )
+    many = records(10)
+    for relay, half in ((FIRST, many[:5]), (SECOND, many[5:])):
+        for record in half:
+            cluster.stores[relay].store(record)
+
+    await one_round(cluster, FIRST, SECOND)
+    assert len(ids(cluster, FIRST)) == len(ids(cluster, SECOND)) == 10
+
+
+async def test_a_record_one_relay_accepted_is_accepted_by_a_slower_clock() -> None:
     """The limit on `expires_at` is for clients. Between relays it would refuse a
     record that is already `sent`, because the clocks differ by a few minutes."""
     cluster = FakeCluster()
-    mailbox = MailboxId(R7_MAILBOX)
-    primary, standin = (
-        primaries(mailbox, DEFAULT_RELAY_NAMES)[0],
-        stand_ins(mailbox, DEFAULT_RELAY_NAMES)[0],
-    )
     latest = cluster.clock.now() + MESSAGE_TTL_S + CLOCK_GRACE_S
-    record = make_record(mailbox=R7_MAILBOX, expires_at=latest, hint=primary)
-    await cluster.directory().gateway(standin).store(record)
+    record = make_record(mailbox=MAILBOX, expires_at=latest)
+    await cluster.directory().gateway(SECOND).store(record)
     behind = FakeClock(cluster.clock.now() - 60)
-    cluster.give_store(primary, MailboxStore(primary, DEFAULT_RELAY_NAMES, behind))
 
-    handed = await handoff_round(
-        standin, cluster.stores[standin], cluster.peers(standin), clock=cluster.clock
-    )
-    assert handed == 1
-    assert cluster.stores[primary].has(mailbox, record.envelope_id)
+    cluster.give_store(FIRST, MailboxStore(FIRST, DEFAULT_RELAY_NAMES, behind))
+    assert (await one_round(cluster, SECOND, FIRST)).given == 1
 
-    cluster.give_store(primary, MailboxStore(primary, DEFAULT_RELAY_NAMES, behind))
-    for other in primaries(mailbox, DEFAULT_RELAY_NAMES)[1:]:
-        await cluster.directory().gateway(other).store(record)
-    outcome = await resync(primary, cluster.stores[primary], cluster.peers(primary))
+    cluster.give_store(FIRST, MailboxStore(FIRST, DEFAULT_RELAY_NAMES, behind))
+    outcome = await resync(FIRST, cluster.stores[FIRST], cluster.peers(FIRST))
     assert outcome.records == 1
+
+
+# -- key bundles ------------------------------------------------------------
+
+
+def bundles(count: int) -> dict[UserId, bytes]:
+    states = [new_x3dh_state() for _ in range(count)]
+    return {user_id_of(s.bundle.identity_key): encode_bundle(s.bundle) for s in states}
+
+
+async def test_a_peer_gets_the_bundles_it_lacks_even_without_mail() -> None:
+    cluster = FakeCluster()
+    some = bundles(3)
+    known = dict(list(some.items())[:1])
+    cluster.stores[FIRST].absorb_bundles(some)
+    cluster.stores[SECOND].absorb_bundles(known)
+
+    report = await one_round(cluster, FIRST, SECOND)
+
+    assert dict(cluster.prekeys[SECOND]) == some
+    assert report == RoundReport(bundles=2)
+
+
+async def test_more_bundles_than_fit_in_one_message_all_arrive() -> None:
+    cluster = FakeCluster()
+    some = bundles(CHUNK_BUNDLES + 1)
+    cluster.stores[FIRST].absorb_bundles(some)
+    await one_round(cluster, FIRST, SECOND)
+    assert dict(cluster.prekeys[SECOND]) == some
+
+
+# -- counting what is not safe yet ------------------------------------------
+
+
+async def under_replicated(cluster: FakeCluster) -> dict[RelayName, int]:
+    return {
+        name: (await cluster.nodes[name].status()).under_replicated
+        for name in cluster._running()
+    }
+
+
+async def test_every_record_counts_until_its_other_copies_are_confirmed() -> None:
+    cluster = FakeCluster()
+    record = make_record(mailbox=MAILBOX)
+    for relay in (FIRST, SECOND, THIRD):
+        await cluster.directory().gateway(relay).store(record)
+    await cluster.probe_until_settled()
+    assert (await under_replicated(cluster))[FIRST] == 1
+
+    await cluster.repair()
+    assert set((await under_replicated(cluster)).values()) == {0}
+
+    cluster.kill(THIRD)
+    await cluster.probe_until_settled()
+    assert (await under_replicated(cluster))[FIRST] == 1
+    await cluster.repair()
+    assert set((await under_replicated(cluster)).values()) == {0}
+    assert FOURTH in holders(cluster, record)
+
+
+async def test_a_record_that_arrives_during_the_question_is_not_confirmed() -> None:
+    """Rule 10: `equal` covers what the summary covered."""
+    cluster = FakeCluster()
+    before, meanwhile = records(2)
+    for relay in (FIRST, SECOND, THIRD):
+        cluster.stores[relay].absorb([before])
+    real = cluster.peers(FIRST)
+
+    class Slow:
+        push, fetch_ids = real.push, real.fetch_ids
+
+        async def digest(
+            self, peer: RelayName, query: DigestQuery
+        ) -> PeerReply[DigestAnswer]:
+            reply = await real.digest(peer, query)
+            cluster.stores[FIRST].absorb([meanwhile])
+            return reply
+
+    repair = repair_of(cluster, FIRST, Slow())  # type: ignore[arg-type]
+    for peer in (SECOND, THIRD):
+        await repair.round(peer, OTHERS - {FIRST})
+    # The second round did cover it, so only the first target has not confirmed it.
+    assert repair.under_replicated(OTHERS - {FIRST}, cluster.epochs) == 1
+
+
+async def test_a_relay_that_reaches_fewer_than_two_others_counts_everything() -> None:
+    """There is nowhere to put three copies, and that needs no confirmation."""
+    cluster = FakeCluster()
+    cluster.stores[FIRST].absorb(records(4))
+    repair = repair_of(cluster, FIRST)
+    assert repair.under_replicated(frozenset(), {}) == 4
+    assert repair.under_replicated(frozenset({SECOND}), cluster.epochs) == 4
+
+
+# -- the whole cluster ------------------------------------------------------
+
+
+async def converge(cluster: FakeCluster, sweeps: int = 3) -> None:
+    await cluster.probe_until_settled()
+    for _ in range(sweeps):
+        await cluster.repair()
+
+
+def across(count: int) -> list[Record]:
+    """One record in each of many mailboxes, so every relay has a share."""
+    return [make_record(mailbox=f"{n:064x}", body=b"%d" % n) for n in range(count)]
+
+
+async def store_all(cluster: FakeCluster, some: Sequence[Record]) -> None:
+    for record in some:
+        for relay in primaries(record.mailbox_id, DEFAULT_RELAY_NAMES):
+            await cluster.directory().gateway(relay).store(record)
+
+
+@pytest.mark.parametrize("victim", DEFAULT_RELAY_NAMES)
+async def test_the_share_of_a_relay_that_dies_is_copied_again(victim: RelayName) -> None:
+    """The one test that fails if repair does nothing at all: no reader misses a
+    message while two more relays are up, so the client's tests do not notice."""
+    cluster = FakeCluster()
+    some = across(40)
+    await store_all(cluster, some)
+    assert any(victim in holders(cluster, record) for record in some)
+
+    cluster.kill(victim)
+    await converge(cluster)
+
+    for record in some:
+        assert len(holders(cluster, record) - {victim}) >= 3
+
+
+async def test_three_failures_one_after_another_lose_nothing_with_repair_between() -> (
+    None
+):
+    """Three wipes would lose any record that kept only its first three copies."""
+    cluster = FakeCluster()
+    some = across(40)
+    await store_all(cluster, some)
+    for victim in DEFAULT_RELAY_NAMES[:4]:
+        cluster.restart(victim)
+        cluster.kill(victim)
+        await converge(cluster)
+
+    alive = set(DEFAULT_RELAY_NAMES[4:])
+    for record in some:
+        assert holders(cluster, record) >= alive
+
+
+async def test_two_failures_cannot_lose_a_confirmed_message_across_repair() -> None:
+    """The guarantee the project is graded on, through a full repair cycle: a message
+    is confirmed while one primary is down, the two others are wiped, and the copy of
+    the stand-in is the only one left when the first comes back."""
+    cluster = FakeCluster()
+    record = make_record(mailbox=MAILBOX)
+    for holder in (SECOND, THIRD, FOURTH):
+        cluster.stores[holder].absorb([record])
+    for victim in (SECOND, THIRD):
+        cluster.restart(victim)
+        cluster.kill(victim)
+    cluster.restart(FIRST)
+    await cluster.sync(FIRST)
+
+    await converge(cluster)
+
+    assert {FIRST, FOURTH} <= holders(cluster, record)
+    assert len(holders(cluster, record)) >= 3
+
+
+async def test_two_sides_of_a_split_end_with_the_mail_of_both() -> None:
+    cluster = FakeCluster()
+    left, right = (
+        (FIRST, SECOND, THIRD),
+        preference_list(MAILBOX, DEFAULT_RELAY_NAMES)[3:],
+    )
+    cluster.partition(left, right)
+    one, two = records(2)
+    for relay in left:
+        cluster.stores[relay].absorb([one])
+    for relay in right[:3]:
+        cluster.stores[relay].absorb([two])
+    await converge(cluster)
+    assert ids(cluster, FIRST) == {one.envelope_id}
+
+    cluster.heal()
+    await converge(cluster)
+    for relay in left:
+        assert ids(cluster, relay) == {one.envelope_id, two.envelope_id}

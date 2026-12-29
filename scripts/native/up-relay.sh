@@ -25,6 +25,7 @@ done
 
 "$(dirname "${BASH_SOURCE[0]}")/net-up.sh"
 require_image
+fault_options
 
 for index in "${indices[@]}"; do
   name="$(relay_name "${index}")"
@@ -41,6 +42,7 @@ for index in "${indices[@]}"; do
     --label "${LABEL}" \
     --network "${NETWORK}" \
     --ip "$(relay_ip "${index}" 1)" \
+    "${FAULT_OPTIONS[@]}" \
     --env "LINKCHAT_RELAYS=$(roster)" \
     --env "LINKCHAT_NODE_NAME=${name}" \
     --env "LINKCHAT_RELAY_PORT=${RELAY_PORT}" \

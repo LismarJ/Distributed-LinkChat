@@ -34,8 +34,12 @@ On Windows, run the `.sh` scripts from Git Bash.
 | `scripts/native/status.sh` | Shows the state of every relay. With a number, as that relay sees it |
 | `scripts/native/up-relay.sh` | Starts the seven relays in Docker, or only those listed |
 | `scripts/native/up-client.sh 0 1` | Starts clients 0 and 1 in Docker, on http://localhost:8100 and 8101 |
+| `scripts/native/partition.sh 0 1 linkchat-client-1` | Splits the network: those nodes on one side, the others on the other. `--network` does it with Docker networks |
+| `scripts/native/heal.sh` | Ends every partition and injected fault |
 | `scripts/native/kill-nodes.sh 1 3` | Kills containers at the same time: relays by number, or any by name |
 | `scripts/native/kill-process.sh 1 3` | The same, but kills only the program in each one |
+| `scripts/native/scenario.sh two-nodes` | Breaks a system of its own and checks that nothing was lost. `all` runs every scenario, and no name lists them. Each run leaves its log in `docs/experiments/runs/` |
+| `uv run python scripts/workload.py URL URL` | Measures how long messages take between clients that are running. Options: `--messages`, `--rate` |
 | `scripts/native/down.sh` | Removes those containers. The clients keep their data |
 | `npm run dev` (in `frontend/`) | The UI with live reload. It needs a client to talk to, such as `dev_ui.py` |
 | `npm run typecheck` (in `frontend/`) | Checks the types of the UI |

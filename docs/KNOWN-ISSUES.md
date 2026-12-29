@@ -38,14 +38,13 @@ runs Linux. We have not looked for the cause.
 
 | # | Missing | What it means today | Step |
 |---|---|---|---|
-| K11 | Repair between running relays | A relay that misses a copy while it is running gets it back only if it restarts. The relays already answer `digest`, `push` and `fetch_ids`, but none asks | S5 |
 | K12 | TLS | A program that says it is a relay is believed. Tested: a stranger downloaded envelopes that way. Their content is encrypted, but the mailbox ids are visible. Relays answer `push` since 26 December, so a stranger can also store that way, without the limits for clients: up to 8 000 records per mailbox instead of 1 000, and with any expiry, even after seven days | S2b, the first step to be cut if time runs out |
 | K14 | Telling the user when a relay has another list of relays | Report 4 §3.6 says that the client warns the user. It only writes `roster.mismatch` in its log, while the relay panel is open | None (question F6 of the freeze) |
 | K15 | Deleting junk that nobody can open | A mailbox full of junk accepts nothing new until the junk expires | Not decided (candidate X3) |
 
 ## 3. Not tested since Ray was removed
 
-- **Docker:** a real network split between containers has not been tried (S6).
+- **Docker:** a real network split was tried on Linux only, not on Docker Desktop (S6).
 - **The browser UI:** used by hand only to exchange messages, on Linux.
 - **A hostile web page** (K20): the client refuses a false `Host`, but we sent it with a program
   and not from a real browser.
@@ -65,6 +64,7 @@ These follow from the design. The document in the last column explains each one.
 | Relays learn who talks to whom, but not what they say | Report 4 §1.5 |
 | Outsiders can fill mailboxes and relays, or keep relays busy | Report 4 §5.7 |
 | A relay that lies can confirm a message and discard it | Report 4 §5.7 |
+| With more than two failures, messages can arrive before older ones that nobody can reach yet. After a jump of more than 1 000 messages, some of the older ones can no longer be opened | Report 4 §3.4 |
 | Anyone who knows the two user ids can download the encrypted messages of a mailbox | [ADR-0018](decisions/0018-signed-acknowledgements.md) |
 | The first message of a conversation is protected less than the rest if a key is stolen | [ADR-0015](decisions/0015-how-the-cryptography-is-used.md) |
 | A container on the same Docker network can open a client's page, which asks for no password, and read its messages. From outside the machine nobody can | [Interface freeze](design/phase-2-interface-freeze.md) §6.1 |
@@ -101,7 +101,7 @@ K2 as well. Remember it when phase 3 compares the two versions.
 | K13: `python -m linkchat.native inspect` did not exist | `39eabb3`: `native/inspection.py`, and `scripts/native/status.sh` |
 | K16: the S4 branch used code that S1 removed | `b6297e7` |
 | K3: a full relay did not refill in 5 seconds (13.6 s for 10 000 mailboxes) | `7628b5b`: 0.09 s. Each mailbox is placed once and pages go in order |
-| K7: `status` took 79 ms with 10 000 mailboxes | `7628b5b`: 3.6 ms, and 70 ms the first time |
+| K7: `status` took 79 ms with 10 000 mailboxes | `7628b5b`: 3.6 ms, and 70 ms the first time. Since S5 about 45 ms on a full relay, because it also counts what is not on three relays yet |
 | K6: a held message could appear late, because its timer ended a little early | `3f21fde`: the client looks again and waits the rest |
 | K27: after a restart, a client never announced a message that was held before | `3f21fde` |
 | K28: collecting 1 000 waiting messages took 38.8 s, because every message ordered the whole conversation again | `3f21fde`: 0.6 s |
@@ -109,6 +109,9 @@ K2 as well. Remember it when phase 3 compares the two versions.
 | K23: an empty `LINKCHAT_HOST` opened the client's page to the whole network | `4c1f225`: no variable can be set and empty |
 | K26a and b: a wrong port or interval gave an error that did not name the variable, and a folder in use one that did not name the folder | `4c1f225`: `native/settings.py` reads every setting |
 | K31: with a damaged history, the client printed what it had read, which could include private keys | `b26c72e`: one line with the kind of error, and exit code 2 |
+| K11: a relay that missed a copy while running got it back only by restarting | S5: relays compare what they hold and copy what is missing (`core/repair.py`) |
+| K30: a seed of the random tests did not repeat its run, because the keys were random | S5: the seed gives the keys too (`rng` in `tests/conftest.py`) |
+| K32: with more than about 2 000 messages waiting from one person, some `sent` ones could never be opened. In a test, 744 of 2 100 | `15625e0`: the client opens nothing while a relay may still have something older, so it jumps over no keys. Collecting them also went from more than 50 seconds to 2 |
 | K29: the random tests ran a copy of the relay, so a real relay that kept nothing passed them | `9c7da4b`: they run the real one ([ADR-0034](decisions/0034-one-home-for-each-rule.md)) |
 | K20: a hostile web page could read and send the user's chats, because the client's page accepted any `Host` | `e1e9455`: it answers only to `localhost`, `127.0.0.1` and `LINKCHAT_HOST`. Any other name gets 400 |
 | K21: a client that started before the relays published its keys again only after 60 seconds | `e1e9455`: it tries every second until three relays have them |

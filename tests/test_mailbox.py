@@ -211,7 +211,7 @@ def test_capacity_frees_up_after_expiry(clock: FakeClock) -> None:
     )
 
 
-# -- resync and handoff ------------------------------------------------------
+# -- what a peer sends and gets ------------------------------------------------------
 
 
 def test_share_for_gives_a_peer_what_it_should_hold(clock: FakeClock) -> None:
@@ -271,45 +271,34 @@ def test_absorbing_the_same_batch_twice_changes_nothing(clock: FakeClock) -> Non
     assert len(store) == 1
 
 
-def test_hinted_records_are_tracked_by_the_primary_they_cover_for(
-    clock: FakeClock,
-) -> None:
-    covering = stand_ins(MAILBOX, DEFAULT_RELAY_NAMES)[0]
-    absent = primaries(MAILBOX, DEFAULT_RELAY_NAMES)[0]
-    store = MailboxStore(covering, DEFAULT_RELAY_NAMES, clock)
-
-    record = make_record(hint=absent)
-    assert store.store(record) is StoreOutcome.STORED
-    assert store.hinted_primaries() == {absent}
-    assert [r.envelope_id for r in store.hinted_for(absent)] == [record.envelope_id]
-    assert store.counts().hinted_records == 1
-
-
-def test_a_stand_in_drops_its_copy_once_the_primary_has_it(clock: FakeClock) -> None:
-    """No tombstone here: the record moved, it was not acknowledged."""
-    covering = stand_ins(MAILBOX, DEFAULT_RELAY_NAMES)[0]
-    store = MailboxStore(covering, DEFAULT_RELAY_NAMES, clock)
-    record = make_record(hint=primaries(MAILBOX, DEFAULT_RELAY_NAMES)[0])
-    store.store(record)
-
-    assert store.forget_record(MAILBOX, record.envelope_id) is True
-    assert store.fetch(MAILBOX) == []
-    assert store.hinted_primaries() == set()
-
-
-def test_forgetting_something_we_do_not_have_is_a_no_op(clock: FakeClock) -> None:
-    store = a_store(clock)
-    assert store.forget_record(MAILBOX, make_record().envelope_id) is False
-
-
 def test_a_stand_in_serves_the_record_while_it_holds_it(clock: FakeClock) -> None:
     """A reader must find a record even when a primary was unreachable."""
     covering = stand_ins(MAILBOX, DEFAULT_RELAY_NAMES)[0]
     store = MailboxStore(covering, DEFAULT_RELAY_NAMES, clock)
-    record = make_record(hint=primaries(MAILBOX, DEFAULT_RELAY_NAMES)[0])
+    record = make_record()
     store.store(record)
 
     assert [r.envelope_id for r in store.fetch(MAILBOX)] == [record.envelope_id]
+
+
+def test_what_is_held_is_a_copy_without_what_has_expired(clock: FakeClock) -> None:
+    store = a_store(clock)
+    lasting = make_record(body=b"lasts", expires_at=clock.now() + 600)
+    store.absorb(
+        [
+            lasting,
+            make_record(body=b"brief", expires_at=clock.now() + 60),
+            make_record(mailbox="other", expires_at=clock.now() + 60),
+        ]
+    )
+    clock.advance(61)
+
+    held = store.held()
+    assert held == {MAILBOX: [lasting.envelope_id]}
+
+    store.ack(MAILBOX, [lasting.envelope_id])
+    assert held == {MAILBOX: [lasting.envelope_id]}
+    assert store.held() == {}
 
 
 # -- reporting ---------------------------------------------------------------

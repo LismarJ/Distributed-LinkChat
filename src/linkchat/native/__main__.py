@@ -73,6 +73,7 @@ def _relay(settings: RelaySettings) -> RelayNode:
         connect_peers(settings.name, settings.roster, faults=settings.faults),
         probe_interval_s=settings.probe_interval_s,
         sync_deadline_s=settings.sync_deadline_s,
+        repair_interval_s=settings.repair_interval_s,
         misses_to_unreachable=settings.misses_to_unreachable,
         hits_to_reachable=settings.hits_to_reachable,
     )

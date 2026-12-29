@@ -22,12 +22,18 @@ FROM python:3.12-slim
 RUN useradd --system --no-create-home linkchat \
  && install --directory --owner linkchat /data
 
+# This image brings Python's own library uncompiled. Without this, every process would
+# compile it again when it starts, and a relay would take seconds more to come back.
+RUN python -m compileall -q -j 0 -x '/(test|idlelib|site-packages|ensurepip)/' \
+    /usr/local/lib/python3.12
+
 WORKDIR /app
 COPY --from=libraries /app/.venv ./.venv
 COPY docker/entrypoint.sh ./
 # Last, and found through PYTHONPATH instead of installed: after a change in our code
 # a build copies this folder and downloads nothing.
 COPY src ./src
+RUN python -m compileall -q src
 
 ENV PATH="/app/.venv/bin:${PATH}" \
     PYTHONPATH=/app/src \

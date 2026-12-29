@@ -137,8 +137,7 @@ async def test_finds_a_copy_held_only_by_a_stand_in(cluster, history, receiver) 
     record = message(cluster, 1)
     order = preference_list(INBOX, DEFAULT_RELAY_NAMES)
     standin = order[3]
-    put(cluster, dataclasses.replace(record, hint=order[0]), standin)
-    put(cluster, record, order[1], order[2])
+    put(cluster, record, order[1], order[2], standin)
     cluster.kill(order[1], order[2])  # only the stand-in still holds it
 
     assert await receiver.receive_once(PEER) == 1
@@ -406,3 +405,58 @@ async def test_run_asks_again_at_once_after_a_full_answer(cluster, history) -> N
     task.cancel()
 
     assert len(texts(history)) == CHUNK_RECORDS + 2
+
+
+# -- a backlog that no relay holds whole --------------------------------------------
+
+
+def backlog(cluster: FakeCluster, count: int) -> list[Record]:
+    """Written one after another, so each expires a little after the one before."""
+    start = cluster.clock.now() + 3600
+    return [
+        dataclasses.replace(message(cluster, n), expires_at=start + n)
+        for n in range(1, count + 1)
+    ]
+
+
+async def test_nothing_is_opened_while_a_relay_still_has_something_older(
+    cluster, history, receiver
+) -> None:
+    """The first relays fill up, and what follows goes to others. Opening that first
+    skips the keys of all that is before, and the ratchet keeps only so many."""
+    records = backlog(cluster, 2 * CHUNK_RECORDS + 20)
+    full, stand_in, *_ = DEFAULT_RELAY_NAMES
+    for number, record in enumerate(records):
+        put(cluster, record, full if number < CHUNK_RECORDS + 10 else stand_in)
+
+    order = [f"hola-{n}" for n in range(1, len(records) + 1)]
+    for expected in (CHUNK_RECORDS, CHUNK_RECORDS + 10 + CHUNK_RECORDS, len(records)):
+        await receiver.receive_once(PEER)
+        assert sorted(texts(history)) == sorted(order[:expected])
+    assert await receiver.receive_once(PEER) == 0
+
+
+async def test_junk_that_fills_a_relay_does_not_hold_back_the_rest(
+    cluster, history
+) -> None:
+    def junk_does_not_open(peer: UserId, envelope: bytes) -> Payload:
+        payload = open_plain(peer, envelope)
+        if payload.text.startswith("junk"):
+            raise ValueError("junk")
+        return payload
+
+    receiver = Receiver(
+        history,
+        cluster.directory(),
+        cluster.clock,
+        plain_accept(history, junk_does_not_open),
+        sign_ack=functools.partial(sign_ack, READER),
+    )
+    filled, other, *_ = DEFAULT_RELAY_NAMES
+    for n in range(CHUNK_RECORDS + 10):
+        put(cluster, message(cluster, n, "junk"), filled)
+    [good] = backlog(cluster, 1)
+    put(cluster, good, other)
+
+    assert await receiver.receive_once(PEER) == 1
+    assert texts(history) == ["hola-1"]

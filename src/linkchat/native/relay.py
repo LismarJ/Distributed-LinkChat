@@ -31,7 +31,7 @@ from linkchat.core.ports import (
     RelaySyncing,
     StoreOutcome,
 )
-from linkchat.core.repair import SYNC_DEADLINE_S, resync
+from linkchat.core.repair import SYNC_DEADLINE_S, Repair, resync
 from linkchat.core.roster import Roster
 from linkchat.core.types import (
     Credential,
@@ -49,8 +49,11 @@ from .reachability import (
     Reachability,
     probe,
 )
+from .visits import Visits
 
 TTL_SWEEP_INTERVAL_S = 1.0
+REPAIR_INTERVAL_S = 2.0
+"""Between two visits, so all six peers take about twelve seconds."""
 
 log = logging.getLogger(__name__)
 
@@ -67,8 +70,10 @@ class RelayNode:
         clock: Clock | None = None,
         probe_interval_s: float = PROBE_INTERVAL_S,
         sync_deadline_s: float = SYNC_DEADLINE_S,
+        repair_interval_s: float = REPAIR_INTERVAL_S,
         misses_to_unreachable: int = MISSES_TO_UNREACHABLE,
         hits_to_reachable: int = HITS_TO_REACHABLE,
+        store: MailboxStore | None = None,
     ) -> None:
         self.name = name
         self.epoch = Epoch(secrets.randbits(64))
@@ -77,17 +82,25 @@ class RelayNode:
         self._probe_interval_s = probe_interval_s
         self._sync_deadline_s = sync_deadline_s
         self._clock = clock or SystemClock()
-        self._store = MailboxStore(name, roster.names, self._clock)
+        # An empty store is false, so `or` would replace the one we were given.
+        if store is None:
+            store = MailboxStore(name, roster.names, self._clock)
+        self._store = store
+        self._repair = Repair(name, roster.names, self._store, peers)
         self._state = RelayState.SYNCING
         self._loops_last_ok: dict[str, float] = {}
         self.view = Reachability(
-            peers.peer_names, misses=misses_to_unreachable, hits=hits_to_reachable
+            peers.peer_names,
+            misses=misses_to_unreachable,
+            hits=hits_to_reachable,
+            on_change=lambda _: self._visits.hurry(),
         )
+        self._visits = Visits(self.view.reachable, repair_interval_s)
 
     # -- the background work --------------------------------------------------
 
     async def run(self) -> None:
-        """Sync, probe and sweep until cancelled.
+        """Sync, probe, repair and sweep until cancelled.
 
         Raises when a loop has failed `MAX_LOOP_FAILURES` times in a row: the process
         should end and be started again rather than look alive with a duty dead.
@@ -98,6 +111,15 @@ class RelayNode:
                 supervise(
                     "prober",
                     self._probe_round,
+                    0,
+                    clock=self._clock,
+                    last_ok=self._loops_last_ok,
+                )
+            )
+            group.create_task(
+                supervise(
+                    "repair",
+                    self._repair_round,
                     0,
                     clock=self._clock,
                     last_ok=self._loops_last_ok,
@@ -140,6 +162,24 @@ class RelayNode:
         )
         if isinstance(probed, BaseException):
             raise probed
+
+    async def _repair_round(self) -> None:
+        if (peer := await self._visits.next()) is not None:
+            await self._visit(peer)
+
+    async def _visit(self, peer: RelayName) -> None:
+        """Compare with `peer` and copy what is missing. One that fails is no error."""
+        report = await self._repair.round(peer, self.view.up)
+        fields = {
+            "peer": peer,
+            "compared": report.compared,
+            "differing": report.differing,
+            "taken": report.taken,
+        }
+        log.info("ae.round", extra={"fields": fields})
+        if report.given or report.bundles:
+            fields = {"peer": peer, "records": report.given, "bundles": report.bundles}
+            log.info("ae.push", extra={"fields": fields})
 
     async def _sweep(self) -> None:
         if removed := self._store.expire():
@@ -197,8 +237,9 @@ class RelayNode:
             roster_fingerprint=self._roster.fingerprint,
             reachable=dict(self.view.reachable),
             peer_epochs=dict(self.view.epochs),
-            # No relay has confirmed a copy to us yet (S5), so every record counts.
-            under_replicated=counts.records,
+            under_replicated=self._repair.under_replicated(
+                self.view.up, self.view.epochs
+            ),
         )
 
     # -- other relays ---------------------------------------------------------

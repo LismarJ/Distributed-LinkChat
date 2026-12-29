@@ -6,9 +6,9 @@
 
 LinkChat is one-to-one messaging for people whose devices may be switched off, with no server that keeps their conversations. This report explains how it works once Ray is removed: which processes exist, what each one is responsible for, how they cooperate, and why any two of them can fail together, or the network can split, without losing a message that was reported as sent.
 
-**Status of the implementation, 26 December 2026.** This report describes the whole design, and part of it is built. Ray is removed. The client core (cryptography, outbox, ordering, history) and the HTTP interface carry over from part 1, and the client now reads from every relay. The transport with its fault injection (3.7, 3.17) is written, and so is the relay (3.9 to 3.13, 3.15, 3.16): seven relays run as separate processes, notice when one is killed and restarted, and refill it. The client is connected to them, and a relay checks that an envelope's id matches its bytes (3.11).
+**Status of the implementation, 26 December 2026.** This report describes the whole design, and part of it is built. Ray is removed. The client core (cryptography, outbox, ordering, history) and the HTTP interface carry over from part 1, and the client now reads from every relay. The transport with its fault injection (3.7, 3.17) is written, and so is the relay (3.9 to 3.16): seven relays run as separate processes, notice when one is killed, copy its share onto others, and refill it if it comes back. The client is connected to them, and a relay checks that an envelope's id matches its bytes (3.11).
 
-Not built yet: repair (3.14), of which the relays already answer the three operations and none starts a visit; TLS (3.8); the partitions in the randomised tests and the test of those tests with repair stopped at two copies (5.6), which need repair; and the scenarios on real containers (5.6), which are in progress. Unless a time is marked as *measured*, it is a design value.
+Not built yet: TLS (3.8) and the scenarios on real containers (5.6), which are in progress. Unless a time is marked as *measured*, it is a design value.
 
 **Companion documents.** Each decision has a record with its alternatives and sources in [`../decisions/`](../decisions/), numbered 0020 to 0034 for this part. The exact messages between processes are in the [interface document](../design/phase-2-interface-freeze.md).
 
@@ -244,10 +244,12 @@ A relay answers once the message is in its memory, before any disk. That is safe
 **How it decides.** Once a second it runs a round of three steps:
 
 1. **Ask every relay** for the mailbox, at once. Each answers immediately with at most 128 messages, the oldest first. Any copy whose bytes do not match its id is discarded, and the rest are merged by id.
-2. **Commit** each new message to the local database, decrypted. Ids seen before are skipped.
+2. **Commit** each new message to the local database, decrypted. Ids seen before are skipped. If a relay sent a full 128, it may hold more, and all of that is newer than what it sent. So anything newer waits for the next round.
 3. **Acknowledge** to every relay that answered, with one signature covering all the ids, including those already seen, since an earlier acknowledgement may have been lost.
 
 If a relay sent a full 128 and the round brought something new, the next round starts at once. A long backlog therefore arrives without pauses.
+
+**Why newer messages wait.** When a mailbox holds more than 1 000 messages, the first ones are on some relays and the later ones on others, so one round brings the beginning and the middle together. To open a message out of turn, the client must keep the key of every message it jumps over, and it keeps at most 1 000. Jumping further would throw away keys of messages that are `sent` and still on the relays, and nobody could ever open them.
 
 **Envelopes that cannot be opened.** The receiver never acknowledges what it could not read, so such an envelope stays on the relays. Left alone, 128 of them would fill every answer and hide the good messages behind them. This is the *poison message* problem of message queues. The receiver therefore keeps a list of them and sends it with each request, and relays leave them out. Some of them may only have arrived before another that they depend on, so the list is emptied from time to time and they are all tried again. This happens when the receiver has reached the end of the mailbox, and at most every 20 seconds. Waiting for the end matters: otherwise the oldest unreadable envelopes would return before it got past the others, and the messages behind them would never arrive.
 
@@ -483,13 +485,17 @@ Each relay keeps its own verdicts and does not share them.
 
 This component replaces Ray's supervision. The technique is *anti-entropy*: relays compare what they hold in pairs, and copy what is missing.
 
-**How it copies.** Every two seconds a relay picks the next reachable relay in turn, so it visits all of them in about twelve seconds. When the prober reports a change, it immediately visits any relay that has just entered one of its target sets. In one visit from relay X to relay P:
+**How it copies.** Every two seconds a relay picks the next reachable relay in turn, so it visits all of them in about twelve seconds. When the prober reports a change (a relay lost, back, or restarted), it visits all of them at once, without pauses. In one visit from relay X to relay P:
 
 1. X takes the mailboxes it holds something for and for which P is in the target set, and sends a hash summarising the ids in each one.
 2. P compares these with its own. It names the mailboxes that match, and lists its ids for each one that differs.
 3. X sends P the envelopes P lacks. It also requests those it lacks itself, if it belongs to the target set.
 
-If the hashes match, nothing else is sent, so an idle system exchanges only summaries.
+If the hashes match, nothing else is sent, so an idle system exchanges only summaries. Key bundles travel in the same visit: X lists the users whose bundle it has, P names those it lacks, and X sends them.
+
+**How it knows that it has finished.** Each relay remembers what the others confirmed, and in which run (epoch) of theirs. A message is safe when the first three reachable relays of its list hold it, counting only confirmations of their present run. `status` reports how many are not safe yet. Nothing else uses that number: a mistake in it would mislead an observer and lose nothing. It lags behind the copies. A relay that has just received one counts it after its own next visits, up to twelve seconds later.
+
+**What it costs.** On a full relay (50 000 envelopes in 10 000 mailboxes) a visit in which nothing differs takes 50 to 110 ms of processing (measured, without a network). That is 2 to 5% of the time between two visits.
 
 **What it never does.** It never removes a copy. After a relay returns or a partition heals, some relays hold copies that are no longer needed. They stay until the recipient acknowledges the message or it expires. That costs memory for at most seven days. In exchange, no relay ever has to judge whether a copy is surplus from a view of the network that may be out of date, and no two relays can each delete a copy because the other has one.
 
@@ -531,7 +537,7 @@ Merging is a union of sets. Two sides of a partition can hold *different* messag
 
 Log events have fixed names (`probe.unreachable`, `probe.epoch_changed`, `sync.done`, `ae.push` and others), so a test can check the sequence of events after a failure.
 
-`status` must be cheap, because every open relay panel asks for it every two seconds and the relay answers nobody else meanwhile. A relay with 10 000 mailboxes takes 3.6 ms, and about 70 ms the first time (measured).
+`status` must be cheap, because every open relay panel asks for it every two seconds and the relay answers nobody else meanwhile. A full relay, with 50 000 envelopes in 10 000 mailboxes, takes about 45 ms, nearly all of it to count the messages that are not on three relays yet (measured).
 
 **Why this design.** A central collector would be one more component to run and to lose. Logs never contain a mailbox id: a permanent record of which mailboxes were active would undo the care taken to forget messages.
 
@@ -726,11 +732,14 @@ On a side with two relays, someone may *receive* a message that its sender still
 | `relay-and-client` | A primary relay and the sender's client killed together during a burst; repeated with the recipient's client |
 | `task-failure` | A relay's repair task made to fail repeatedly while another relay is killed |
 | `unauthorized` | A container without a certificate calls `push` and tries to answer as a relay |
-| `long-backlog` | 1 000 messages sent to a user who is offline, then collected |
+| `long-backlog` | 1 000 messages sent to a user who is offline, then collected with two of their relays dead |
+| `two-and-then-two` | Two relays killed; the others repair; two more killed. The three that took the messages are then dead |
 | `minority-partition`, `symmetric-partition` | The network split 2 to 5 and 3 to 4, with a user on each side, then healed |
+| `heal-and-reconcile` | Messages sent on a side with only one of their three relays. After the heal, the other two must get them by themselves |
 | `two-down-then-split` | Two relays killed, then the remaining five split 3 to 2, then healed |
 | `churn-same-names` | Relays repeatedly killed and replaced while messages flow |
-| `slow-and-lossy`, `duplicate-and-replay`, `overload` | Delayed, lost and repeated calls; mailboxes filled to their limit |
+| `slow-and-lossy`, `duplicate-and-replay`, `overload` | Delayed, lost and repeated calls, and old messages stored again by a stranger; 3 100 messages for one user, more than all the relays accept |
+| `mailbox-spam` | A stranger fills a mailbox with junk on every relay. Messages wait, and arrive when the junk expires |
 | `wipe-all-relays` | Every relay replaced at once; both histories must be intact |
 
 After each one, a script checks that:
@@ -742,9 +751,9 @@ After each one, a script checks that:
 
 **How the network is split.** In `symmetric-partition` the split is a real one: the containers of one side are moved to a second Docker network. Each relay has a fixed address on both networks, listens on both, and the roster lists the two, so relays on the same side still find each other. The other partition scenarios block links with the fault file (3.17), and the report of each run says so. It also records which pairs could talk, taken from what each relay said it could reach.
 
-**Randomised testing.** Seven real relays and two real clients run in one process, and only the network between them is simulated. They exchange thousands of messages, with random pairs of failures, partitions of several shapes, one-way links and restarts. After the network heals, every `sent` message must have been shown exactly once, and every message that nobody has read must be on three relays. Each run is determined by a seed, so a failure can be replayed.
+**Randomised testing.** Seven real relays and two real clients run in one process, and only the network between them is simulated. They exchange thousands of messages, with random pairs of failures, partitions of several shapes, one-way links and restarts. After the network heals, every `sent` message must have been shown exactly once, and every message that nobody has read must be on three relays. Each run is determined by a seed, which also gives the keys, so a failure can be replayed.
 
-**A test of the test.** We deliberately make repair stop at two copies where it needs three, and require the randomised test to fail. In part 1 the same technique proved the test capable of finding a planted error. It also found a weakness in the tests of part 2. They used a simplified copy of the relay, so a real relay that kept nothing passed all of them. Now they run the real relay, and the same planted error makes every one of the 41 tests with random failures fail.
+**A test of the test.** We deliberately make repair stop at two copies where it needs three, and require the randomised test to fail. It does, in 39 of its 48 runs. If the test is not allowed to count copies, 11 still fail because a `sent` message is really gone: the test destroys two holders of the scarcest message as soon as the relays report that repair has finished. If the senders' limit is applied to repair, 43 of 48 fail. In part 1 the same technique proved the test capable of finding a planted error. It also found a weakness in the tests of part 2. They used a simplified copy of the relay, so a real relay that kept nothing passed all of them. Now they run the real relay, and the same planted error makes every one of the 41 tests with random failures fail.
 
 **Measurements.** Time to detect a failure, time to restore three copies, time to converge after a partition, and the distribution of sending times, compared with those of part 1.
 

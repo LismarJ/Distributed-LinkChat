@@ -306,7 +306,7 @@ it, or a way to make it visible.
  │ linkchat-client-0, linkchat-client-1   role "client"                          │
  │   -p 8100:8000 / -p 8101:8000 · -v client-N-data:/data · CA certificate only  │
  └────────────────────────────────────────────────────────────────────────────────┘
- network linkchat-side-b: exists only during a partition test (ADR-0029)
+ network linkchat-side-b: empty except during a partition test (ADR-0029)
 ```
 
 No container is special. Any can be killed. Any start order works, because a
@@ -326,7 +326,9 @@ and its callers do not repeat it.
    mailbox.py           MailboxStore: everything a relay holds, key bundles included.
                         What it accepts, serves, deletes, compares, and the pages another
                         relay gets
-   repair.py            resync, the refill of a relay that starts
+   repair.py            resync, the refill of a relay that starts; and Repair, one visit to
+                        another relay
+   repair_plan.py       what to compare, what to copy, and what counts as safe. Pure
    digests.py           the summary two relays compare, byte for byte
    replication.py       send_to_three
    ask.py               ask every relay the same thing at once, and keep the answers
@@ -349,6 +351,7 @@ and its callers do not repeat it.
    server.py            listens, checks each request, asks the relay
    relay.py             RelayNode: the store, the state and the loops
    reachability.py      the prober: who can be reached, and in which run (epoch)
+   visits.py            whom repair visits next, and when
    peers.py             RelayPeers over the transport, for relays
    directory.py         RelayDirectory over the transport, for clients
    faults.py            the fault file. Off unless a path is given
@@ -362,7 +365,7 @@ and its callers do not repeat it.
 
 Three things that this view said on 21 December and that are no longer true: the key bundles are
 in `MailboxStore` and not in a store of their own, there is no `tls.py` yet (step S2b), and
-`linkchat.ray_runtime` is deleted. Repair between running relays is step S5.
+`linkchat.ray_runtime` is deleted.
 
 ### 5.5 What replaces each job Ray did
 
@@ -1179,6 +1182,7 @@ process with one line that names the variable if a value is wrong. The variables
 | `MISSES_TO_UNREACHABLE` (**env**) | 3 | Absorbs a pause of a busy process | Detection ≈ 3 s |
 | `HITS_TO_REACHABLE` (**env**) | 2 | Stops a link that comes and goes from flipping target sets | Heal noticed ≈ 2 s |
 | `SYNC_DEADLINE_S` (**env**) | 5.0 | A relay alone must not wait | Unavailability after start |
+| `REPAIR_INTERVAL_S` (**env**) | 2.0, one peer each time | Each pair meets every ~12 s at N = 7, and at once after a change | Traffic vs. repair time |
 | `POLL_INTERVAL_S` (**env**, client) | 1.0 | A new message shows within about a second | Load vs. delay |
 | `QUARANTINE_S` (client) | 3.0 | About one detection period | — |
 | `MAX_FRAME_BYTES` | 1 MiB | Bounds memory per connection | Chunking |
@@ -1219,7 +1223,7 @@ fails if one changes. This table says what each port is for and what changed sin
 |---|---|---|
 | `RelayDirectory` | A client that needs a relay | `relay_names` is the roster, not a constant |
 | `RelayGateway` | What a client can ask of one relay: `store`, `fetch`, `ack`, `publish_prekeys`, `get_prekeys`, `status` | `wait_for_mail` is gone: a client asks once a second (ADR-0033). `fetch` takes the ids to skip, and **no credential**: no relay ever checked one, and it was never sent. `status` adds the epoch, the fingerprint, what the relay can reach and `under_replicated` |
-| `RelayPeers` | What a relay can ask of another: `probe`, `pull_page`, `digest`, `push`, `fetch_ids` | `pull` has pages. The last three are for repair. `handoff` is what is left of phase 1 and goes in step S5, with `Record.hint` |
+| `RelayPeers` | What a relay can ask of another: `probe`, `pull_page`, `digest`, `push`, `fetch_ids` | `pull` has pages. The last three are for repair. `handoff` is gone, and so is `Record.hint` |
 | `Clock` | The time | Nothing. Tests move it by hand |
 | Errors | Every one is a `RelayError` | New: `RosterMismatch`, `BadRequest`, `RelayBusy`, `Unauthenticated` |
 
@@ -1284,6 +1288,7 @@ Unchanged ([`../design/behavioral-contract.md`](../design/behavioral-contract.md
 |---|---|---|
 | Relay memory: `MailboxStore` | Envelopes by mailbox, with their expiry, and one key bundle per user | An envelope until it is acknowledged or expires. All of it is lost on restart, by design |
 | Relay memory: `Reachability` | Per peer: reachable or not, answers in a row against that, last epoch | Process lifetime |
+| Relay memory: `ConfirmationBook` | Which peer confirmed which envelope, and in which run. Only for `under_replicated` | What the relay no longer holds goes at each visit; what a peer confirmed goes when it restarts |
 | Relay disk | **Nothing** | — |
 | Any process: placement of the last 65 536 mailboxes | Calculated from the id and the roster, so it is never out of date | Process lifetime |
 | Client SQLite: `History` | Identity, ratchet sessions, outbox, seen messages, history | Permanent. The only store of record |
@@ -1472,7 +1477,7 @@ the ADR (blueprint step S0).
 |---|---|---|
 | Unit | One module through its interface: placement, the store, the order of a conversation, frames, the prober, settings | ms |
 | Cluster in one process | `tests/fakes/transport.py`. **Seven real `RelayNode`s**; only the network between them is fake. It loses, delays and repeats calls, cuts single links, kills relays and restarts them empty. Time moves only when the test says so | ms |
-| Seeded fuzz | Real clients on that cluster, with random pairs of failures. Every `sent` message must be shown exactly once. The same with random partitions comes in S5 | seconds |
+| Seeded fuzz | Real clients on that cluster. One test has random pairs of failures. The other has partitions of four shapes, and two more failures as soon as repair says that it has finished. Every `sent` message must be shown exactly once | seconds |
 | Real sockets | Servers and relays on localhost, with the fault file of the transport | seconds |
 | Containers | `scripts/native/` against Docker, with real network partitions | minutes (S6) |
 
@@ -1481,8 +1486,8 @@ relay written for the tests. A relay that kept nothing passed all 40 rounds of t
 fuzz never ran it. The same bug now makes all 41 fail.
 
 The phase 1 fuzz harness caught a planted bug at seed 21. The one with
-partitions gets the same check in S5: make repair stop at two copies, and
-confirm that the harness fails.
+partitions gets the same check: with repair made to stop at two copies,
+39 of 48 seeds fail.
 
 The partition shapes are taken from Jepsen's nemesis library, which partitions
 by `iptables` rules: halves, a single isolated node, a "bridge" node that sees
@@ -1504,6 +1509,9 @@ symmetric network moves can do.
 | `symmetric-partition` | F6 | 3/4 split with one client per side: both sides `sent`; after the heal each receives the other's |
 | `heal-and-reconcile` | F7 | After either partition: three copies of every record, tombstones everywhere, counts in `status` |
 | `two-down-then-split` | F5 + F1 | The council's red-flag scenario (§10.3) |
+| `two-and-then-two` | F1 | Two relays die, the others repair, and two more die: the message is delivered from copies that only the repair made |
+| `task-failure` | — | The repair of a relay always fails while another relay dies: it ends by itself, and nothing is lost |
+| `long-backlog` | F16 | 1 000 messages wait for an offline user, who collects them with two relays dead |
 | `duplicate-and-replay` | F9, F21 | The transport table duplicates calls; nothing is shown twice |
 | `slow-and-lossy` | F3, F4 | The transport table adds delay and loss on chosen links |
 | `overload` | F16, F17 | Quotas reached; messages stay `pending`; backoff observed |
@@ -1549,7 +1557,8 @@ measured.
 | `core/roster.py` | New. Replaces the constants `RELAY_COUNT` and `RELAY_NAMES` |
 | `core/ring.py` | Takes the names of the relays. New `target_set`. Remembers each placement |
 | `core/mailbox.py` | Takes the names and a clock. Checks the hash and the size of what arrives. Gains the key bundles, the comparison for repair, and the pages for another relay. Loses tombstones |
-| `core/repair.py` | `resync` has a deadline and never ends the relay. Repair between running relays replaces `handoff_round` in step S5 |
+| `core/repair.py` | `resync` has a deadline and never ends the relay. `Repair` replaces `handoff_round` |
+| `core/repair_plan.py` | New: the decisions of repair, without calls or clock |
 | `core/replication.py` | Takes the roster from the directory. Counts only relays that kept the message |
 | `core/ask.py` | New. Three modules had their own copy of "ask every relay at once" |
 | `core/digests.py`, `core/loops.py` | New. The second was part of the Ray actor |

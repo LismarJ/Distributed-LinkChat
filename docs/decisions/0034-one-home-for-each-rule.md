@@ -36,8 +36,9 @@ much as the module itself. They found the same places, and most of them hid a de
 | 8 | Reading a mailbox needs no credential | `RelayGateway.fetch` takes a mailbox and what to skip, as the wire always did |
 
 **The repair of step S5 follows the same rule.** Rules 9 to 13 of the freeze say how to count
-confirmations. One module will hide them, and its callers will see two operations: do one round
-with a relay, and say how many records are under-replicated.
+confirmations. `Repair` in `core/repair.py` hides them, and its callers see two operations: do one
+round with a relay, and say how many records are under-replicated. What to compare and what to copy
+is decided in `core/repair_plan.py`, which makes no calls and can be tested one decision at a time.
 
 ## Alternatives
 

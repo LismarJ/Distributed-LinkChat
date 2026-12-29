@@ -55,7 +55,7 @@ ones still missing.
 | Q2 | The methodology's five report section headings | — | **Answered**: [`methodology-phase-2-report-template.md`](methodology-phase-2-report-template.md); the report is drafted as [Report 4](../reports/Report4-Phase-2-Architecture-Report.md) |
 | Q3 | The deadlines, and the submission mechanism | Whether the submission is a GitHub issue again | **Answered:** the report by the end of 1 January; the first oral defence on 1 February 2027. The report may be in English. The mechanism for part 2 is still to be confirmed (part 1's was a GitHub issue) |
 | Q14 | Who is available, and how much, between 2 and 31 January (other exams?) | The January half of §4 | **Open**, team |
-| Q7 | Whether a client keeps its published port after a network move | S6's partition demo | S6, first hour |
+| Q7 | Whether a client keeps its published port after a network move | S6's partition demo | S6: yes on Linux. Not tried on Docker Desktop |
 | Q9 | Memory per relay without Ray | Relay count | S4: 28 MiB with a few messages, and 42 MiB per client |
 | Q10 | Which commit is the phase 1 submission | — | **Decided: `3887ae9`**, the last commit on `main` on 1 December (10:46 −04:00). Everything after it is from 21 December and changes only docs; today's merge re-applies the 30 November UI work, so its code is identical to `3887ae9`'s |
 
@@ -83,6 +83,11 @@ other's mechanisms for the individual phase 3 defence.
 `target_set`, the anti-entropy plan and the read path are
 written by the developer who will defend them. Agents may write tests,
 plumbing and scripts.
+
+*One exception, decided by Dev A on 2026-12-26:* an agent wrote the anti-entropy plan
+(`core/repair_plan.py`, about 60 lines) and `Repair`, which uses it. Dev A defends them, so read both
+before the review. The tests of the plan, one decision each, are the shortest way in
+(`tests/test_repair_plan.py`).
 
 **Model tier for agent help.** *Strongest* for S1 and S5, where the subtle
 correctness lives, and for S7's analysis; *default* elsewhere.
@@ -185,8 +190,8 @@ What this changes:
 | S2b (TLS) | B | 1.0 | 26 Dec | — |
 | S5f | B | 0.5 | 27 Dec morning | Written: `test/p2-s5f-fake-partitions`, not merged. The refactor contains it |
 | Refactor ([ADR-0034](../decisions/0034-one-home-for-each-rule.md)) | A | Not planned | 26 Dec | Written: `refactor/p2-deep-modules`, not merged |
-| S5 | A | 3.0 | 27–29 Dec | — |
-| S6 | B | 2.0 | 28–29 Dec | Started: `feat/p2-s6-scenarios` |
+| S5 | A | 3.0 | 27–29 Dec | Written: `feat/p2-s5-repair`, on top of the refactor. Not merged |
+| S6 | B | 2.0 | 28–29 Dec | Written: `feat/p2-s6-scenarios`. Only `unauthorized` is missing, and it waits for S2b |
 | S7 | A 1.5, B 1.0 | — | 30 Dec, and 31 Dec morning for Dev A | — |
 | S9 (Ray baseline) | B | 0.5 | 31 Dec morning | — |
 | S8 | Both | 1.0 each | 31 Dec afternoon, 1 Jan morning | — |
@@ -703,6 +708,18 @@ arrive earlier (S1), and this step ports `test_fuzz_two_failures.py`, which call
 retired `handoff_round`.
 **Changed by [ADR-0033](../decisions/0033-simplify-the-phase-2-design.md) (2026-12-22):** repair only
 copies. There is no drop rule, no proof about it and no tombstone.
+**Written, 2026-12-26.** What differs from the tasks below:
+- the pure functions are in `core/repair_plan.py`. `core/repair.py` makes the calls and hides rules
+  9 to 13 of the freeze ([ADR-0034](../decisions/0034-one-home-for-each-rule.md));
+- whom to visit next is a module of its own, `native/visits.py`;
+- `test_fuzz_two_failures.py` had to change, because it called `handoff_round`;
+- the fuzz strikes twice as soon as repair reports that it has finished, at two holders of the
+  scarcest message. With random victims, repair that stopped at two copies lost nothing in 48 seeds;
+- a seed now repeats its run. Until then the keys were random, so the relays that held a message
+  changed every time, in the phase 1 fuzz too;
+- **planted bugs:** with repair that stops at two copies, 39 of 48 seeds fail (first: 0, 2, 3).
+  If the test may not count copies, 11 fail by a message that is gone (first: 2, 6, 17). With
+  the sender's limit applied to repair, 43 of 48 fail (first: 0, 1, 2).
 
 **Context.** This step is the durability guarantee
 ([ADR-0024](../decisions/0024-repair-converges-to-the-target-set.md), Report 4
@@ -783,7 +800,7 @@ The scenario list, with the methodology's F-ids, is SDD §12.2.
    the SDD. If the port is lost, partition clients through the transport
    table instead, and say so in the report.
 2. `scripts/native/partition.sh <group…>` writes the fault file for a split, and
-   `heal.sh` empties it. With `--network` it moves the containers instead:
+   `heal.sh` writes `[]` in it. With `--network` it moves the containers instead:
    - create `linkchat-side-b` if needed;
    - connect each named container to it and disconnect it from
      `linkchat-net`;
@@ -792,6 +809,10 @@ The scenario list, with the methodology's F-ids, is SDD §12.2.
    Every scenario records **which pairs could talk**, from `reachable` in each
    relay's status, and whether the split was real or came from the file.
 4. `scripts/native/scenario.sh <name|all>`: every scenario in SDD §12.2.
+   - It starts a system of its own (`LINKCHAT_PREFIX`), so that it never touches
+     anyone's conversations. The scenarios are in `scenarios.py`; the system they
+     use and the checks are in `testbed.py`.
+   - The relays it kills are the ones that keep the messages under test.
    - Include `restart-fast`, `two-down-then-split`, and `unauthorized` (once
      S2b exists; otherwise it moves to the fake transport).
    - Include **`churn-same-names` (F18)**: while one client sends
@@ -805,6 +826,8 @@ The scenario list, with the methodology's F-ids, is SDD §12.2.
      mailbox to its quota on every relay. Without X3 it checks only that
      nothing is lost; with X3, that delivery resumes.
    - Include `churn-new-relay` only if X1 is built.
+   - Include **`two-and-then-two`**, the promise of S5: two relays die, the others
+     repair, two more die, and nothing is lost.
    - Each scenario compares both clients' histories message by message (no
      duplicates, same order) and checks the relay counters.
 5. `scripts/workload.py`: drives N clients' HTTP APIs concurrently.

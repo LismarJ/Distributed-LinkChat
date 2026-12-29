@@ -79,15 +79,6 @@ class Peers:
         response = await self._transport.call(peer, Op.FETCH_IDS, body)
         return PeerReply(response.epoch, response.body)
 
-    # Phase 1 only. It goes with the port's own.
-
-    async def handoff(
-        self,
-        peer: RelayName,
-        records: Sequence[Record],
-    ) -> None:
-        raise NotImplementedError("use push")
-
 
 def connect_peers(
     name: RelayName,

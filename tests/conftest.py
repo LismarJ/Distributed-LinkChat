@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import random
+import secrets
+
 import pytest
 
 from linkchat.core.client.mailbox_ids import mailbox_for
@@ -19,12 +22,25 @@ def clock() -> FakeClock:
     return FakeClock()
 
 
+@pytest.fixture
+def rng(seed: int, monkeypatch: pytest.MonkeyPatch) -> random.Random:
+    """All the randomness of a test that is parametrized by `seed`.
+
+    The keys come from the seed too. They decide the mailbox ids and so the relays that
+    hold each message: with real ones, a seed that fails would pass the next time.
+    """
+    keys = random.Random(f"keys of {seed}")
+    monkeypatch.setattr(secrets, "token_bytes", lambda size=32: keys.randbytes(size))
+    monkeypatch.setattr(secrets, "randbits", keys.getrandbits)
+    monkeypatch.setattr(secrets, "choice", keys.choice)
+    return random.Random(seed)
+
+
 def make_record(
     *,
     mailbox: str = "mailbox-1",
     body: bytes = b"ciphertext",
     expires_at: float = 1_000_060.0,
-    hint: str | None = None,
 ) -> Record:
     """A record whose id really is the hash of its content.
 
@@ -38,7 +54,6 @@ def make_record(
         envelope_id=envelope_id(envelope),
         envelope=envelope,
         expires_at=expires_at,
-        hint=hint,  # type: ignore[arg-type]
     )
 
 

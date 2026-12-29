@@ -16,7 +16,8 @@ from __future__ import annotations
 import asyncio
 import itertools
 import logging
-from collections.abc import Awaitable, Callable, Sequence
+import math
+from collections.abc import Awaitable, Callable, Iterable, Sequence
 
 from linkchat.core.ask import ask_every_relay
 from linkchat.core.client.history import History
@@ -116,20 +117,14 @@ class Receiver:
                 merged[eid] = record
         skipped.update(forged - merged.keys())
 
-        new = 0
-        to_ack: list[EnvelopeId] = []
-        for record in sorted(merged.values(), key=_chain_position):
-            eid = record.envelope_id
-            try:
-                fresh = await self._accept(peer, eid, record.envelope, self._clock.now())
-            except Exception as exc:  # unreadable: no ack, it stays until its TTL
-                self._note_unreadable(eid, "it does not open", exc)
-                skipped.add(eid)
-                continue
-            if fresh:
-                new += 1
-                self._on_new(peer, eid)
-            to_ack.append(eid)  # seen ones too: an earlier ack may have been lost
+        # One opened before others skips their keys, and the ratchet keeps only so many.
+        # So nothing is opened while a relay may still have something older to give.
+        limit = _complete_until(answered.values())
+        old_enough = [r for r in merged.values() if _age_key(r) <= limit]
+        too_new = [r for r in merged.values() if _age_key(r) > limit]
+        new, to_ack = await self._open(peer, old_enough, skipped)
+        if not to_ack:  # junk filled that relay, and must not hold back the rest
+            new, to_ack = await self._open(peer, too_new, skipped)
 
         if to_ack:
             await self._ack(peer, list(answered), mailbox, to_ack)
@@ -143,6 +138,26 @@ class Receiver:
             skipped.clear()
             self._skip_emptied[peer] = self._clock.monotonic()
         return new, False
+
+    async def _open(
+        self, peer: UserId, records: Sequence[Record], skipped: set[EnvelopeId]
+    ) -> tuple[int, list[EnvelopeId]]:
+        """Open and commit them, in the order of the sender. (new ones, what to ack)."""
+        new = 0
+        to_ack: list[EnvelopeId] = []
+        for record in sorted(records, key=_chain_position):
+            eid = record.envelope_id
+            try:
+                fresh = await self._accept(peer, eid, record.envelope, self._clock.now())
+            except Exception as exc:  # unreadable: no ack, it stays until its TTL
+                self._note_unreadable(eid, "it does not open", exc)
+                skipped.add(eid)
+                continue
+            if fresh:
+                new += 1
+                self._on_new(peer, eid)
+            to_ack.append(eid)  # seen ones too: an earlier ack may have been lost
+        return new, to_ack
 
     async def _read(
         self, mailbox: MailboxId, skipped: set[EnvelopeId]
@@ -182,6 +197,21 @@ class Receiver:
         done = await ask_every_relay(self._directory, acknowledge, among=relays)
         if len(done) < len(relays):
             log.info("%d relays missed an ack", len(relays) - len(done))
+
+
+def _age_key(record: Record) -> tuple[float, EnvelopeId]:
+    """The order in which a relay gives what it holds: `RelayGateway.fetch`."""
+    return (record.expires_at, record.envelope_id)
+
+
+def _complete_until(answers: Iterable[Sequence[Record]]) -> tuple[float, EnvelopeId]:
+    """The last place in that order up to which every relay gave all it has.
+
+    A full answer is only the oldest part, and what is behind it is newer than its end.
+    """
+    full = [records for records in answers if len(records) >= CHUNK_RECORDS]
+    nothing_behind = (math.inf, EnvelopeId(""))
+    return min((max(map(_age_key, r)) for r in full), default=nothing_behind)
 
 
 def _chain_position(record: Record) -> int:

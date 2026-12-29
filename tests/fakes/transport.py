@@ -14,7 +14,7 @@ is fake, and only there can a test inject faults:
   not to a relay, so every call carries the name of its caller.
 
 The relays' background loops do not run by themselves, so that a test decides when each
-thing happens. `probe_until_settled` and `sync` are those loops, on demand.
+thing happens. `probe_until_settled`, `sync` and `repair` are those loops, on demand.
 
 The real sockets and the wire format are tested in `test_native_*.py`.
 """
@@ -36,7 +36,6 @@ from linkchat.core.ports import (
     Clock,
     DigestAnswer,
     DigestQuery,
-    MailboxFull,
     PeerReply,
     PullPage,
     PushBatch,
@@ -109,9 +108,10 @@ class FakeCluster:
             self._start(name)
             self.set_ready(name)
 
-    def _start(self, name: RelayName) -> None:
-        roster = Roster.default()
-        self.nodes[name] = RelayNode(name, roster, self.peers(name), clock=self.clock)
+    def _start(self, name: RelayName, store: MailboxStore | None = None) -> None:
+        self.nodes[name] = RelayNode(
+            name, Roster.default(), self.peers(name), clock=self.clock, store=store
+        )
 
     # -- looking inside, and arranging what is there ------------------------
 
@@ -129,8 +129,11 @@ class FakeCluster:
         return {name: node.epoch for name, node in self.nodes.items()}
 
     def give_store(self, name: RelayName, store: MailboxStore) -> None:
-        """Another store for this relay: with other limits, or a clock of its own."""
-        self.nodes[name]._store = store
+        """Start this relay again on another store: with other limits, or a clock of
+        its own. It is as ready as it was."""
+        state = self.nodes[name]._state
+        self._start(name, store)
+        self.nodes[name]._state = state
 
     # -- scripting a scenario ----------------------------------------------
 
@@ -163,9 +166,20 @@ class FakeCluster:
     async def probe_until_settled(self) -> None:
         """Probe until every live relay's view of the others is the truth."""
         for _ in range(max(HITS_TO_REACHABLE, MISSES_TO_UNREACHABLE)):
-            for name, node in self.nodes.items():
-                if name not in self.faults.killed | self.faults.gone:
-                    await probe(self.peers(name), node.view)
+            await self.probe_once()
+
+    async def probe_once(self) -> None:
+        for name in self._running():
+            await probe(self.peers(name), self.nodes[name].view)
+
+    async def repair(self) -> None:
+        """Every live relay visits, once, every peer that it believes it can reach."""
+        for name in self._running():
+            for peer in sorted(self.nodes[name].view.up):
+                await self.nodes[name]._visit(peer)
+
+    def _running(self) -> list[RelayName]:
+        return [n for n in self.nodes if n not in self.faults.killed | self.faults.gone]
 
     # -- partitions: each call replaces the shape before it, but `cut` adds --
 
@@ -309,17 +323,6 @@ class _FakePeers(RelayPeers):
     async def _reach(self, peer: RelayName, op: Op) -> RelayNode:
         await self._cluster._transport(self._this, peer, op)
         return self._cluster.nodes[peer]
-
-    async def handoff(
-        self,
-        peer: RelayName,
-        records: Sequence[Record],
-    ) -> None:
-        outcomes = (await self._reach(peer, Op.PUSH))._store.absorb(records)
-        if refused := sum(
-            o in (StoreOutcome.FULL, StoreOutcome.INVALID) for o in outcomes
-        ):
-            raise MailboxFull(f"{peer} refused {refused} handed-over records")
 
     async def probe(self, peer: RelayName) -> Epoch:
         return (await self._reach(peer, Op.PROBE)).epoch
