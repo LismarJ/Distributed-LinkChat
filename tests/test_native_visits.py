@@ -22,20 +22,30 @@ async def visited(visits: Visits, times: int) -> list[RelayName | None]:
         return [await visits.next() for _ in range(times)]
 
 
-def a_relay_that_sees_one_peer() -> tuple[RelayNode, RelayName]:
+def a_patient_relay(cluster: FakeCluster) -> RelayNode:
     """With a pause between visits far longer than a test waits."""
-    first, peer = DEFAULT_RELAY_NAMES[:2]
-    cluster = FakeCluster()
-    node = RelayNode(
-        first, Roster.default(), cluster.peers(first), repair_interval_s=NEVER_S
+    first = DEFAULT_RELAY_NAMES[0]
+    return RelayNode(
+        first,
+        Roster.default(),
+        cluster.peers(first),
+        clock=cluster.clock,
+        repair_interval_s=NEVER_S,
     )
+
+
+async def a_relay_that_sees_one_peer() -> tuple[RelayNode, RelayName, FakeCluster]:
+    cluster = FakeCluster()
+    peer = DEFAULT_RELAY_NAMES[1]
+    cluster.kill(*DEFAULT_RELAY_NAMES[2:])
+    node = a_patient_relay(cluster)
     for _ in range(2):
-        node.view.hit(peer, Epoch(1))
-    return node, peer
+        await node._probe_round()
+    return node, peer, cluster
 
 
 async def test_a_relay_waits_after_it_has_visited_everyone() -> None:
-    node, _ = a_relay_that_sees_one_peer()
+    node, _, _ = await a_relay_that_sees_one_peer()
     async with asyncio.timeout(AT_ONCE_S):
         await node._repair_round()  # it came into view: at once
 
@@ -48,14 +58,42 @@ async def test_a_relay_waits_after_it_has_visited_everyone() -> None:
 
 async def test_a_peer_that_restarted_is_visited_at_once() -> None:
     """It is empty, and may have to hold what we have."""
-    node, peer = a_relay_that_sees_one_peer()
+    node, peer, cluster = await a_relay_that_sees_one_peer()
     async with asyncio.timeout(AT_ONCE_S):
         await node._repair_round()
 
-    node.view.hit(peer, Epoch(2))
+    cluster.restart(peer)
+    await node._probe_round()
 
     async with asyncio.timeout(AT_ONCE_S):
         await node._repair_round()
+
+
+async def test_no_visit_begins_until_the_whole_probe_round_has_answered() -> None:
+    """A relay that starts would otherwise repair with one peer in view, and copy its
+    mail to a relay that should not hold it."""
+    node = a_patient_relay(FakeCluster())
+    held = asyncio.Event()
+    real, last = node._peers.probe, DEFAULT_RELAY_NAMES[-1]
+
+    async def one_is_slow(peer: RelayName) -> Epoch:
+        if peer == last:
+            await held.wait()
+        return await real(peer)
+
+    node._peers.probe = one_is_slow  # type: ignore[method-assign]
+    held.set()
+    await node._probe_round()  # one answer each: nobody can be reached yet
+    held.clear()
+    visiting = asyncio.ensure_future(node._repair_round())
+    probing = asyncio.ensure_future(node._probe_round())
+    await asyncio.sleep(0.02)
+
+    assert not visiting.done()
+    held.set()
+    async with asyncio.timeout(AT_ONCE_S):
+        await probing
+        await visiting
 
 
 async def test_every_peer_has_its_turn() -> None:

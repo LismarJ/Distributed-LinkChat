@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import logging
+
+import pytest
+
 from linkchat.core.roster import DEFAULT_RELAY_NAMES
 from linkchat.core.types import Epoch, RelayName
 from linkchat.native.reachability import Reachability, probe
@@ -54,6 +58,45 @@ def test_a_new_epoch_is_a_change_even_if_no_probe_was_missed() -> None:
     assert view.epochs == {PEER: Epoch(2)}
     assert view.reachable == {PEER: True}
     assert changes == [PEER]
+
+
+def reasons(caplog: pytest.LogCaptureFixture) -> list[dict[str, str]]:
+    return [r.__dict__["fields"] for r in caplog.records if r.message == "probe.failed"]
+
+
+def test_why_a_peer_does_not_answer_is_logged_once_for_each_reason(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A relay with a wrong name or certificate is never reachable. Without this line,
+    neither side says anything."""
+    caplog.set_level(logging.INFO)
+    view, _ = watched()
+    for why in ("Unauthenticated", "Unauthenticated", "RelayUnreachable"):
+        view.miss(PEER, why)
+    view.hit(PEER, Epoch(1))
+    view.miss(PEER, "RelayUnreachable")
+
+    assert reasons(caplog) == [
+        {"peer": PEER, "error": "Unauthenticated"},
+        {"peer": PEER, "error": "RelayUnreachable"},
+    ]
+
+    view.hit(PEER, Epoch(1))
+    view.hit(PEER, Epoch(1))  # it can be reached: what comes next is news again
+    view.miss(PEER, "RelayUnreachable")
+    assert len(reasons(caplog)) == 3
+
+
+async def test_a_probe_says_why_it_failed(caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.INFO)
+    cluster = FakeCluster()
+    me, dead = DEFAULT_RELAY_NAMES[:2]
+    cluster.kill(dead)
+    peers = cluster.peers(me)
+
+    await probe(peers, Reachability(peers.peer_names))
+
+    assert reasons(caplog) == [{"peer": dead, "error": "RelayUnreachable"}]
 
 
 async def test_a_peer_that_does_not_answer_is_a_miss_and_never_an_error() -> None:

@@ -304,6 +304,27 @@ def test_the_relay_is_built_with_every_timing_that_is_set() -> None:
     assert node.view._needed == {True: 5, False: 4}
 
 
+async def test_why_a_relay_stops_is_logged_even_if_closing_fails(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    async def broken(*_: object, **__: object) -> None:
+        raise KeyError("a bug")
+
+    close = Server.close
+
+    async def failing_close(server: Server) -> None:
+        await close(server)
+        raise RuntimeError("cannot close")
+
+    monkeypatch.setattr("linkchat.native.relay.resync", broken)
+    monkeypatch.setattr(Server, "close", failing_close)
+
+    with pytest.raises(RuntimeError):
+        await _serve(alone(), ROSTER, 0)
+
+    assert [r for r in caplog.records if r.message == "loop.failed"]
+
+
 # -- seven relays -----------------------------------------------------------
 
 
