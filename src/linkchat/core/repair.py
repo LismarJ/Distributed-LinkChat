@@ -118,6 +118,10 @@ class RoundReport:
     bundles: int = 0
     """Key bundles sent to it."""
 
+    failed: str | None = None
+    """The kind of error that ended the round early. The name of a class, so it holds
+    no id."""
+
 
 class Repair:
     """Comparing with one peer at a time, and copying what is missing.
@@ -151,8 +155,10 @@ class Repair:
         report = RoundReport()
         held = self._store.held()
         self._book.keep_only(held)
-        with suppress(RelayError):
+        try:
             await self._round(peer, reachable | {self._this}, held, report)
+        except RelayError as error:
+            report.failed = type(error).__name__
         return report
 
     def under_replicated(
@@ -190,7 +196,8 @@ class Repair:
                 m for m in asked if m not in answer.equal and m not in answer.differing
             ]
             if asked and len(absent) == len(asked):
-                return  # It compares at least one, so this peer does not answer us.
+                report.failed = "ComparedNothing"  # it compares at least one, always
+                return
             report.compared += len(asked) - len(absent)
             mailboxes = absent + mailboxes[DIGEST_BATCH:]
             users = users[DIGEST_BATCH:]

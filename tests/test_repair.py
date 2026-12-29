@@ -256,6 +256,7 @@ async def test_a_visit_that_fails_is_logged_as_a_warning(
     """Otherwise a relay that never repairs anything looks like one with nothing to do."""
     caplog.set_level(logging.INFO)
     cluster = FakeCluster()
+    cluster.stores[FIRST].absorb(records(1))  # with nothing held, a visit asks nothing
     cluster.kill(SECOND)
     await cluster.nodes[FIRST]._visit(SECOND)
     cluster.revive(SECOND)

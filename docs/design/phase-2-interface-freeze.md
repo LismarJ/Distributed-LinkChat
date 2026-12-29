@@ -373,7 +373,7 @@ log.info("ae.push", extra={"fields": {"peer": peer, "records": 12}})
 | `roster.mismatch` | `peer`, `theirs` |
 | `sync.start` | — |
 | `sync.done` | `peers_answered`, `records`, `seconds` |
-| `ae.round` | `peer`, `compared` and `differing` (mailboxes), `taken` (envelopes it lacked and got). One line per visit, so one every two seconds |
+| `ae.round` | `peer`, `compared` and `differing` (mailboxes), `taken` (envelopes it lacked and got). One line per visit, so one every two seconds. A visit that failed is a `warning` and also has `failed`, the kind of error |
 | `ae.push` | `peer`, `records`, `bundles`. Only if the other relay took something |
 | `store` | `envelope`, `outcome` |
 | `store.bad_id` | `envelope` |

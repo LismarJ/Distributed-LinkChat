@@ -176,7 +176,10 @@ class RelayNode:
             "differing": report.differing,
             "taken": report.taken,
         }
-        log.info("ae.round", extra={"fields": fields})
+        level = logging.INFO
+        if report.failed:
+            level, fields["failed"] = logging.WARNING, report.failed
+        log.log(level, "ae.round", extra={"fields": fields})
         if report.given or report.bundles:
             fields = {"peer": peer, "records": report.given, "bundles": report.bundles}
             log.info("ae.push", extra={"fields": fields})
