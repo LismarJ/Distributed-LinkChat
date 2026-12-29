@@ -19,6 +19,7 @@ venv/
 
 node_modules/
 data/
+certs/
 *.sqlite*
 *.db
 .env

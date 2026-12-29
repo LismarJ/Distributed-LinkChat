@@ -24,6 +24,7 @@ for index in "${indices[@]}"; do
 done
 
 "$(dirname "${BASH_SOURCE[0]}")/net-up.sh"
+"$(dirname "${BASH_SOURCE[0]}")/certs.sh"
 require_image
 fault_options
 
@@ -34,15 +35,20 @@ for index in "${indices[@]}"; do
     continue
   fi
   docker rm --force "${name}" >/dev/null 2>&1 || true
+  certs_options "${name}"
   # --init: a small first process that passes signals on, so that stopping the
   # container stops the relay properly.
+  # --user: only the user who made its key can read it. A relay writes no file, so it
+  # needs nothing from the user of the image.
   docker run --detach --init \
     --name "${name}" \
     --hostname "${name}" \
     --label "${LABEL}" \
     --network "${NETWORK}" \
     --ip "$(relay_ip "${index}" 1)" \
+    --user "$(id -u):$(id -g)" \
     "${FAULT_OPTIONS[@]}" \
+    "${CERTS_OPTIONS[@]}" \
     --env "LINKCHAT_RELAYS=$(roster)" \
     --env "LINKCHAT_NODE_NAME=${name}" \
     --env "LINKCHAT_RELAY_PORT=${RELAY_PORT}" \

@@ -18,6 +18,7 @@ if [ -f "${FAULTS_FILE}" ] && [ "$(cat "${FAULTS_FILE}")" != "[]" ]; then
 fi
 
 "${HERE}/net-up.sh"
+"${HERE}/certs.sh" # before several of them try to
 require_image
 
 nodes=()
@@ -27,7 +28,7 @@ for ((index = 0; index < CLIENTS; index++)); do nodes+=("client ${index}"); done
 fault_options # makes the fault file, before several of them try to
 starting=()
 while read -r role index; do
-  "${HERE}/up-${role}.sh" "${index}" </dev/null | grep -v '^network ' &
+  "${HERE}/up-${role}.sh" "${index}" </dev/null | grep -v '^network \|^certificates ' &
   starting+=($!)
 done < <(printf '%s\n' "${nodes[@]}" | shuf)
 for process in "${starting[@]}"; do wait "${process}"; done

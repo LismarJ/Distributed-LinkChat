@@ -10,6 +10,7 @@ under test. Killing any other two would prove nothing.
 from __future__ import annotations
 
 import datetime
+import json
 import os
 import signal
 import subprocess
@@ -25,6 +26,7 @@ from testbed import (
     ScenarioFailed,
     Testbed,
     User,
+    relay_name,
     view_problem,
 )
 
@@ -388,6 +390,43 @@ def mailbox_spam(bed: Testbed) -> None:
     bed.finish()
 
 
+def unauthorized(bed: Testbed) -> None:
+    """A stranger calls as a relay, and then answers in the place of a dead one."""
+    bed.forge_certificates()
+    relay = bed.alice.primaries()[0]
+    bed.kill_nodes(bed.bob)
+    bed.send(bed.alice, 5)
+    bed.wait_sent(bed.alice)
+    answers = json.loads(bed.stranger("pass-for", relay_name(relay)))
+    bed.say(f"it said that it was relay {relay}: {answers}")
+    # Two calls to six relays each way. The forged one does not even open a connection.
+    if answers != {"no certificate: Unauthenticated": 12, "forged: RelayUnreachable": 12}:
+        raise ScenarioFailed("a relay let it in, or refused for another reason")
+
+    bed.kill_nodes(relay)
+    bed.start_impostor(relay)
+    bed.wait(
+        "the impostor",
+        lambda: None if bed.inspect(relay, [relay])[relay] else "it does not run",
+    )
+    time.sleep(NOTICED_S)
+    bed.send(bed.alice, 10)
+    bed.wait_sent(bed.alice)
+    if bed.inspect(bed.alice, [relay])[relay] is not None:
+        raise ScenarioFailed("alice's client believes the impostor")
+    if taken := bed.events(relay, "store"):
+        raise ScenarioFailed(f"the impostor was given {len(taken)} messages")
+    seen = bed.inspect(relay, [relay])[relay]
+    if not seen or seen["records"]:
+        raise ScenarioFailed("the impostor should run, and hold nothing")
+    bed.say("the impostor runs, and nobody gave it a message or took one from it")
+
+    bed.kill_nodes(relay)
+    bed.start_relays(relay)
+    bed.start_user(bed.bob)
+    bed.finish()
+
+
 MAILBOX_RECORDS = 1000
 """The most that a relay takes for one mailbox: `core/mailbox.py`."""
 
@@ -478,6 +517,7 @@ SCENARIOS: dict[str, Scenario] = {
         slow_and_lossy,
         duplicate_and_replay,
         mailbox_spam,
+        unauthorized,
         long_backlog,
         overload,
     )
