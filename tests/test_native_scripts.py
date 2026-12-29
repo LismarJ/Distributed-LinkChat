@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import itertools
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -36,6 +37,19 @@ def run(command: str, **env: str) -> str:
         check=True,
     )
     return result.stdout.strip()
+
+
+def test_the_certificates_are_made_when_called_by_an_absolute_path(
+    tmp_path: Path,
+) -> None:
+    """`pwd` in Git Bash prints /c/..., which Python on Windows cannot open."""
+    assert BASH
+    subprocess.run(
+        [BASH, "-c", 'exec bash "$(cd "$1" && pwd)/certs.sh"', "bash", str(SCRIPTS)],
+        env={**os.environ, "LINKCHAT_CERTS_ROOT": tmp_path.as_posix()},
+        check=True,
+    )
+    assert (tmp_path / "clients" / "ca.pem").is_file()
 
 
 def test_the_scripts_list_the_relays_the_code_expects() -> None:
