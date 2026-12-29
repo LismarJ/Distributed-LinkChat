@@ -1,4 +1,4 @@
-"""The three decisions of repair, one by one (`core/repair_plan.py`, blueprint S5).
+"""The three decisions of repair, one by one (`core/repair_plan.py`).
 
 `test_fuzz_partitions.py` says whether the three are enough together.
 """

@@ -35,8 +35,9 @@ its proof.
 **The mailbox limit applies to senders, not to repair.** A sender is refused at 1 000
 envelopes per mailbox. A relay that receives a copy from another relay refuses it
 only when it is completely full (50 000), or when the mailbox reaches 8 000. Seven
-relays that took different mail during a partition merge into at most 7 000. A relay
-that is refused keeps its copy and tries again.
+relays that took different mail during a partition merge into 7 000, and a stand-in that
+restarts meanwhile can take 1 000 more. A relay that is refused keeps its copy and tries
+again, and repair offers the copy to the next relay that has room.
 
 ### 3a. Only the recipient deletes
 

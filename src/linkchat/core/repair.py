@@ -12,8 +12,9 @@ tests' cluster and over the real network:
   heals: a record belongs on the first three relays of its preference list that can be
   reached and have room for it.
 
-Neither ever deletes a copy (ADR-0033). What to compare, what to copy and what counts
-as confirmed is decided in `repair_plan.py`.
+Neither ever deletes a copy (ADR-0033). `repair_plan.py` decides whom to compare with,
+what to copy and what counts as safe. Which answers of a peer confirm a copy is read
+here (freeze, section 4, rules 9 to 13).
 """
 
 from __future__ import annotations
@@ -103,7 +104,7 @@ async def resync(
 
 @dataclass(slots=True)
 class RoundReport:
-    """What one round did. A peer that goes silent half way leaves the rest at zero."""
+    """What one round did. A round that ends early counts what was done until then."""
 
     compared: int = 0
     """Mailboxes the peer compared with ours."""

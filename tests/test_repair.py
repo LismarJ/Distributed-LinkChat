@@ -653,8 +653,8 @@ async def store_all(cluster: FakeCluster, some: Sequence[Record]) -> None:
 
 @pytest.mark.parametrize("victim", DEFAULT_RELAY_NAMES)
 async def test_the_share_of_a_relay_that_dies_is_copied_again(victim: RelayName) -> None:
-    """The one test that fails if repair does nothing at all: no reader misses a
-    message while two more relays are up, so the client's tests do not notice."""
+    """No reader misses a message while two more relays are up, so this counts the
+    copies."""
     cluster = FakeCluster()
     some = across(40)
     await store_all(cluster, some)
@@ -667,10 +667,8 @@ async def test_the_share_of_a_relay_that_dies_is_copied_again(victim: RelayName)
         assert len(holders(cluster, record) - {victim}) >= 3
 
 
-async def test_three_failures_one_after_another_lose_nothing_with_repair_between() -> (
-    None
-):
-    """Three wipes would lose any record that kept only its first three copies."""
+async def test_four_failures_one_after_another_lose_nothing_with_repair_between() -> None:
+    """More wipes than copies: a record survives only if repair moves it on."""
     cluster = FakeCluster()
     some = across(40)
     await store_all(cluster, some)

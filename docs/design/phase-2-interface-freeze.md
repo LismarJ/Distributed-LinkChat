@@ -141,7 +141,8 @@ The first eight lose, hide or repeat messages if one side gets them wrong.
 8. **Never trim the table of seen messages.** Without tombstones it is all that stops a
    message from being shown twice.
 
-The rest affect only `under_replicated`, the counter that says when repair is done. All of them are
+The rest affect `under_replicated`, the counter that says when repair is done, and rule 11 also
+decides what is copied. All of them are
 inside `Repair` (`core/repair.py`), so no caller has to know them.
 
 9. **A confirmation belongs to (peer, epoch, mailbox, envelope id).** The same envelope

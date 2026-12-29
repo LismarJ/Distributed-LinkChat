@@ -1,8 +1,8 @@
 """What repair decides: whom to compare with, what to copy, and what counts as safe.
 
-The graded part of blueprint S5 (Report 4, section 3.14). No calls, no clock, no
-store: `repair.py` makes the calls and does what this says, and `ConfirmationBook`
-remembers what the peers answered.
+The rules of repair (Report 4, section 3.14). No calls, no clock, no store:
+`repair.py` makes the calls and does what this says, and `ConfirmationBook` remembers
+what the peers answered.
 `tests/test_repair_plan.py` pins the behaviour, and `tests/test_fuzz_partitions.py`
 says whether it is enough.
 """
@@ -79,7 +79,7 @@ def difference(
     """The diff of one mailbox. `theirs` is everything the peer holds of it.
 
     `we_belong` says whether this relay is in the mailbox's target set. If it is not,
-    it gives and asks for nothing: a copy here would be one more extra copy.
+    it still gives, but asks for nothing: a copy here would be one more extra copy.
 
     Nothing is ever deleted because of a difference (freeze, section 4, rule 2).
     """

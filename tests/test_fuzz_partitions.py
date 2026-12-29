@@ -1,4 +1,4 @@
-"""S5: random partitions and failures, with repair between them.
+"""Random partitions and failures, with repair between them.
 
 Two real clients write to each other while the network splits in the four shapes and
 relays lose what they hold. Each seed goes through a few storms. After each one the
@@ -129,6 +129,7 @@ class _Storm:
     def _wipe(self, name: RelayName) -> None:
         self._hit.add(name)
         self.cluster.restart(name)
+        _limit_senders(self.cluster, name)  # The new process has the default limit.
         self.cluster.kill(name)
 
     def _victims(self) -> list[RelayName]:
@@ -206,14 +207,18 @@ class _Storm:
 def _a_cluster() -> FakeCluster:
     cluster = FakeCluster()
     for name in DEFAULT_RELAY_NAMES:
-        store = MailboxStore(
-            name,
-            DEFAULT_RELAY_NAMES,
-            cluster.clock,
-            max_records_per_mailbox=SENDER_LIMIT,
-        )
-        cluster.give_store(name, store)
+        _limit_senders(cluster, name)
     return cluster
+
+
+def _limit_senders(cluster: FakeCluster, name: RelayName) -> None:
+    store = MailboxStore(
+        name,
+        DEFAULT_RELAY_NAMES,
+        cluster.clock,
+        max_records_per_mailbox=SENDER_LIMIT,
+    )
+    cluster.give_store(name, store)
 
 
 def _holders(

@@ -1,7 +1,8 @@
 """Which other relays this one can reach right now (ADR-0022, SDD section 7.3).
 
-The view is local and never passed on. Nothing deletes or counts a copy because of
-it, so a wrong verdict costs time and extra copies, never a message.
+The view is local and never passed on. Repair and `under_replicated` go by it, but
+nothing deletes a copy because of it, so a wrong verdict costs time and extra copies,
+never a message.
 """
 
 from __future__ import annotations
@@ -36,6 +37,7 @@ class Reachability:
         on_change: Callable[[RelayName], None] = lambda _: None,
     ) -> None:
         self.reachable = dict.fromkeys(peers, False)
+        """Changed in place, never replaced: `Visits` reads this same object."""
         self.epochs: dict[RelayName, Epoch] = {}
         """The last epoch of every peer that ever answered."""
         self._against = dict.fromkeys(peers, 0)
