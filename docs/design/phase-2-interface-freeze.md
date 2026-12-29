@@ -137,10 +137,9 @@ The first eight lose, hide or repeat messages if one side gets them wrong.
    added to the skip list, or a relay with a full answer took the `ack`.** Otherwise a lost
    `ack` would make the client spin. And **open nothing newer than the end of a full
    answer** in that round, unless nothing older opened: that relay may hold more, and the
-   client keeps the keys of at most 1 000 messages that it jumps over. Two limits
-   (ADR-0035): 128 copies of fewer messages are not a full answer for this, and after
-   `MAX_LISTED_IDS / CHUNK_RECORDS` full answers in a row do neither, because somebody is
-   filling that relay.
+   client keeps the keys of at most 1 000 messages that it jumps over. After
+   `MAX_LISTED_IDS / CHUNK_RECORDS` full answers in a row do neither: a whole mailbox takes
+   no more, so somebody is most likely filling that relay (ADR-0035).
 8. **Never trim the table of seen messages.** Without tombstones it is all that stops a
    message from being shown twice.
 

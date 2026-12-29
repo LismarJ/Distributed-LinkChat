@@ -87,8 +87,8 @@ skipped (no SIGTERM).
   review agent, over TCP on one machine.
 - **Fix:** ask again at once if every relay that sent a full answer also confirmed the `ack` (tried
   on a copy: 7 s becomes 0, and 82 tests pass). To bound the attack, stop holding after
-  `MAX_LISTED_IDS / CHUNK_RECORDS` full answers in a row, and count copies of one message once
-  (both tried later over TCP: a new message arrives in at most 2 seconds during the attack).
+  `MAX_LISTED_IDS / CHUNK_RECORDS` full answers in a row (tried later, and measured in
+  [ADR-0035](../../decisions/0035-relays-name-a-copy-by-its-expiry-too.md)).
 - **What does not work:** to stop holding when the round opened nothing new. It is one word, and it
   lost 34 of 500 messages for good in one test.
 - **Tests:** "a relay that offers 1,000 read messages does not delay a new one" and "read messages

@@ -35,15 +35,14 @@ stored them again and again held it back for as long as they wanted.
 A relay and a receiver refuse a record whose id does not match both. `WIRE_VERSION` goes to 2, because
 an old and a new process would refuse each other's records without knowing why.
 
-**2. Three rules for a full answer**, all inside the receiver:
+**2. Two rules for a full answer**, both inside the receiver:
 
 - An `ack` that a full relay took is progress, so the client asks again at once.
-- Copies of one message count once. With `record_id`, one saved envelope can be given any number of
-  expiries, and 400 of them held back a new message for more than 42 seconds.
 - After 63 rounds in a row with a full answer, the client stops holding and stops hurrying. A mailbox
-  holds at most 8 000 records, so whoever goes on is filling it.
+  holds at most 8 000 records, so what goes on longer is most likely somebody who keeps filling it.
 
-**The two decisions go together.** The first alone makes the second problem worse.
+**The two decisions go together.** The first alone makes the second problem worse: one saved envelope
+can now be given any number of expiries, and each is another record that was already read.
 
 ## Alternatives
 
@@ -58,22 +57,26 @@ an old and a new process would refuse each other's records without knowing why.
   wait in an outbox. We did not try it.
 - **Stop holding when a round opens nothing new.** One word in the code. In one test it lost 34 of
   500 messages for good.
+- **Count the copies of one message once, so that they do not make a full answer.** We built it, and the
+  review of this change found the flaw. Two copies of one message on each relay left 127 different
+  ones in the answer, the hold ended, and 744 `sent` messages of a backlog of 2 900 could never be
+  opened. Without that rule none is lost.
 
 ## Evidence
 
-On the fake network with real relays, and the last four rows over TCP on one Windows laptop, once
-each.
+On the fake network with real relays, and the last four rows over TCP, once each. There, one process on
+one Windows laptop ran the seven relays, both clients and the attacker, so the times are only a guide.
 
 | Question | Before | Now |
 |---|---|---|
 | Does a `sent` message survive the planted copy, after a retry and after repair? | No, no | Yes, yes |
 | A new message behind 1 000 read ones | 7 s | No wait |
-| New message while 128 read ones are stored without pause | Not in 42 s | 0.2 s |
+| New message while 128 read ones are stored without pause | Not in 42 s | 9.3 s, and the next one 1.1 s |
 | The same with 900 | Not in 25 s | 0.1 s |
-| The same with 128 expiries of one message | 0.3 s | 0.3 s |
-| The same with 400 expiries of one message | 1.4 s | 0.1 s |
+| The same with 128 expiries of one message | 0.3 s | 9.1 s, and the next one 1.1 s |
+| The same with 400 expiries of one message | 1.4 s | 75 s, and the next one 12 s |
 
-Each of the twelve conditions involved was removed in turn, and a test failed every time.
+Each of the eleven conditions involved was removed in turn, and a test failed every time.
 
 ## Consequences
 
@@ -83,9 +86,10 @@ Each of the twelve conditions involved was removed in turn, and a test failed ev
   already fill mailboxes ([Report 4](../reports/Report4-Phase-2-Architecture-Report.md) §5.7).
 - The id in a relay's log is no longer the one in the client's log or page. To follow one message
   through both, compute `record_id` from the envelope and its expiry.
-- **It does not fix [K33](../KNOWN-ISSUES.md), and makes it a little cheaper.** With a very long
-  backlog, 128 expiries of one saved envelope now do what 128 pieces of junk already did: in the
-  same small test, 34 of 500 messages were lost, and none before this change.
+- **An outsider who never stops can still delay new mail**, by up to 63 rounds, and needs only one
+  saved envelope for it. Last row of the evidence: slower than before for that one attack. We prefer a
+  delay to a loss.
+- It does not fix [K33](../KNOWN-ISSUES.md), and does not make it worse.
 
 ## Assumptions and open questions
 
