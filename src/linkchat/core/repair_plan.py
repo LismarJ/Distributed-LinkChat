@@ -13,6 +13,7 @@ from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field
 from typing import NamedTuple
 
+from .constants import WRITE_COPIES
 from .ring import target_set
 from .types import EnvelopeId, Epoch, MailboxId, RelayName
 
@@ -127,12 +128,14 @@ class ConfirmationBook:
         the record in the run that `epochs` says it is in now, however long ago. A
         restarted relay is empty, so what its last run confirmed is worth nothing.
 
-        `reachable` includes this relay and has at least three names.
+        `reachable` includes this relay. With fewer than three targets there is nowhere
+        to put three copies, so every record counts.
         """
         short = 0
         for mailbox_id, ids in held.items():
-            safe = set(ids)
-            for relay in target_set(mailbox_id, self._names, reachable):
+            targets = target_set(mailbox_id, self._names, reachable)
+            safe = set(ids) if len(targets) == WRITE_COPIES else set()
+            for relay in targets:
                 if relay != self._this_relay:
                     safe &= self._confirmed(relay, epochs.get(relay), mailbox_id)
             short += len(ids) - len(safe)

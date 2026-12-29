@@ -26,7 +26,7 @@ from dataclasses import dataclass
 from itertools import zip_longest
 from typing import NamedTuple, TypeVar
 
-from .constants import CHUNK_BUNDLES, CHUNK_RECORDS, DIGEST_BATCH, WRITE_COPIES
+from .constants import CHUNK_BUNDLES, CHUNK_RECORDS, DIGEST_BATCH
 from .digests import mailbox_digest
 from .mailbox import MailboxStore
 from .ports import (
@@ -161,11 +161,9 @@ class Repair:
     ) -> int:
         """`RelayStatus.under_replicated`: how many of our records are not known to be
         on three targets. `epochs` is the run each peer is in, as last seen."""
-        held = self._store.held()
-        everywhere = reachable | {self._this}
-        if len(everywhere) < WRITE_COPIES:
-            return sum(len(ids) for ids in held.values())
-        return self._book.under_replicated(held, everywhere, epochs)
+        return self._book.under_replicated(
+            self._store.held(), reachable | {self._this}, epochs
+        )
 
     # -- one round ----------------------------------------------------------
 
