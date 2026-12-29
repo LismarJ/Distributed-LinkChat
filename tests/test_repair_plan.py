@@ -86,6 +86,10 @@ def test_a_relay_that_is_not_a_target_does_not_count() -> None:
     assert a_book(SECOND, FOURTH).under_replicated(HELD, EVERYONE, EPOCHS) == 1
 
 
+def test_two_relays_can_never_hold_three_copies() -> None:
+    assert a_book(SECOND).under_replicated(HELD, {ME, SECOND}, EPOCHS) == 1
+
+
 def test_a_holder_that_is_not_a_target_needs_all_three() -> None:
     holder = ORDER[5]
     two = a_book(ME, SECOND, me=holder)
