@@ -11,6 +11,7 @@ import sys
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
+from typing import Any
 
 import certs
 import pytest
@@ -22,6 +23,7 @@ from linkchat.core.types import RelayName
 from linkchat.native import __main__ as program
 from linkchat.native import inspection, server, tls
 from linkchat.native.contracts import OPS, Op
+from linkchat.native.peers import connect_peers
 from linkchat.native.server import start_server
 from linkchat.native.settings import BadSetting, for_client, for_inspect, for_relay
 from linkchat.native.transport import Transport
@@ -205,16 +207,15 @@ def test_a_relay_listens_and_calls_with_its_certificates(
 ) -> None:
     given: dict[str, object] = {}
 
-    def connect_peers(*_: object, **options: object) -> object:
+    def spy(*arguments: Any, **options: Any) -> object:
         given["calls"] = options["tls"]
-        return real(*_, **options)
+        return connect_peers(*arguments, **options)
 
     async def serve(_node: object, _roster: object, _port: int, context: object) -> int:
         given["listens"] = context
         return 0
 
-    real = program.connect_peers
-    monkeypatch.setattr(program, "connect_peers", connect_peers)
+    monkeypatch.setattr(program, "connect_peers", spy)
     monkeypatch.setattr(program, "_serve", serve)
     monkeypatch.setattr(program, "log_to_stdout", lambda *_: None)
 
