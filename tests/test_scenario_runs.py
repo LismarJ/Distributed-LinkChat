@@ -22,15 +22,17 @@ from testbed import Testbed, User
 SPEED = 100
 
 
+CLOCK = SimpleNamespace(
+    time=lambda: time.perf_counter() * SPEED,
+    monotonic=lambda: time.perf_counter() * SPEED,
+    sleep=lambda seconds: time.sleep(seconds / SPEED),
+)
+
+
 @pytest.fixture(autouse=True)
 def fast_clock(monkeypatch: pytest.MonkeyPatch) -> None:
-    clock = SimpleNamespace(
-        time=lambda: time.time() * SPEED,
-        monotonic=lambda: time.monotonic() * SPEED,
-        sleep=lambda seconds: time.sleep(seconds / SPEED),
-    )
-    monkeypatch.setattr(testbed, "time", clock)
-    monkeypatch.setattr(scenarios, "time", clock)
+    monkeypatch.setattr(testbed, "time", CLOCK)
+    monkeypatch.setattr(scenarios, "time", CLOCK)
 
 
 class World:
@@ -66,7 +68,7 @@ class PretendedUser(User):
             world.offered += 1
             world.on_send(world.offered)
             world.messages.append((self.name, body["text"]))
-            world.taken_at.append(testbed.time.time())
+            world.taken_at.append(CLOCK.time())
             return None
         unsent = len(world.messages) - 3 if world.slow else len(world.messages)
         return {
