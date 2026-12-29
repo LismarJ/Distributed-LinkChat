@@ -15,6 +15,8 @@ from linkchat.core.client.client import ChatClient
 from linkchat.core.client.history import History, MessageState
 from linkchat.core.client.mailbox_ids import mailbox_for
 from linkchat.core.clock import SystemClock
+from linkchat.core.constants import CHUNK_RECORDS
+from linkchat.core.crypto import suite
 from linkchat.core.crypto.acks import identity_signer, sign_ack
 from linkchat.core.crypto.sessions import NoBundle, RelaysUnavailable
 from linkchat.core.envelope import ENVELOPE_SIZE, envelope_id
@@ -25,6 +27,7 @@ from linkchat.core.ring import primaries
 from linkchat.core.roster import DEFAULT_RELAY_NAMES
 from linkchat.core.types import EnvelopeId, UserId
 
+from .fakes.clock import FakeClock
 from .fakes.transport import FakeCluster
 
 
@@ -428,3 +431,36 @@ async def test_exchange_with_two_relays_down(tmp_path) -> None:
 
     assert texts(bob, alice.me) == ["hola"]
     assert alice.history.messages(bob.me)[0].state is MessageState.SENT
+
+
+async def test_a_long_backlog_spread_over_the_relays_can_all_be_opened(
+    tmp_path, monkeypatch
+) -> None:
+    """More messages than one relay keeps for a user go to the relays that follow. If
+    bob opened what those hold first, he would skip more keys than the ratchet keeps,
+    and never be able to open the messages that are before."""
+    monkeypatch.setattr(suite, "MAX_SKIPPED_MESSAGE_KEYS", CHUNK_RECORDS + 10)
+    relays = Relays()
+    alice = make_client(tmp_path / "alice.db", relays, relays.hold_only)
+    bob = make_client(tmp_path / "bob.db", relays)
+    alice.add_contact(bob.me)
+    bob.add_contact(alice.me)
+    await alice.publish()
+    await bob.publish()
+
+    clock = relays.cluster.clock
+    assert isinstance(clock, FakeClock)
+    each = CHUNK_RECORDS + 72
+    for n in range(3 * each):
+        await alice.send(bob.me, str(n))
+        clock.advance(0.01)  # a relay gives the oldest first
+    await alice.outbox.run_once()
+    written = {record.envelope_id: record for record in relays.stored}
+    for n, sent in enumerate(alice.history.messages(bob.me)):
+        relays.cluster.stores[DEFAULT_RELAY_NAMES[n // each]].store(
+            written[sent.envelope_id]
+        )
+
+    while await bob.receiver.receive_once(alice.me):
+        pass
+    assert texts(bob, alice.me) == [str(n) for n in range(3 * each)]
