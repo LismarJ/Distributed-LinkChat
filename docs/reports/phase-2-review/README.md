@@ -36,6 +36,10 @@ No critical finding, 5 high, 16 medium and 36 low. One medium of S1 is a high of
 | 6 | Small requests use very large memory, and a bad number in the fault file stops relays | [S2a](S2a-review.md) 1, 2 | Anyone who can connect |
 | 7 | One relay can count as three copies; no test notices if expired mail stays | [S0](S0-review.md) 3, [S3](S3-review.md) 1 | Small |
 
+**Fixed on 28 December, not merged yet:** row 1 and the part of row 3 from S0
+([ADR-0035](../../decisions/0035-relays-name-a-copy-by-its-expiry-too.md)), and row 2. None of it has
+run on containers.
+
 **Rows 1 and 3 go together.** The fix of the first makes the second worse on its own.
 
 The fifth high finding, [S0](S0-review.md) 8, came up while comparing fixes. It is K33 in

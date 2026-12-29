@@ -49,7 +49,9 @@ was gone, 1 828 messages could be opened and 272 never could. Without junk all 2
 1 500 waiting none was lost.
 
 It needs more than 1 000 waiting messages, and room for the junk on every relay that has the oldest
-ones. We did not try it with three copies of each message, or in Docker.
+ones. Since [ADR-0035](decisions/0035-relays-name-a-copy-by-its-expiry-too.md), one real envelope
+stored with 128 expiries does the same as the junk. We did not try it with three copies of each
+message, or in Docker.
 
 ## 2. Not built yet
 
@@ -138,6 +140,9 @@ K2 as well. Remember it when phase 3 compares the two versions.
 | K26c: some log lines held the text of an error, which a relay can choose | `e1e9455`: only the type of the error |
 | K26d, f and g: `status.sh 5` found no relay, `xeddsa` was not declared, and two behaviours had no test | `57da2a7`, and `e1e9455` for the test of a port in use |
 | K26e: three variables of `scripts/native/env.sh` had no user | They stay. The scenarios of S6 set them, to run a second system next to yours |
+| An outsider could store a real envelope again to expire sooner, and that copy counted as one of the three. A `sent` message was lost, and no relay noticed ([review of S0](reports/phase-2-review/S0-review.md), 1) | `c6ed1c0`: relays name a copy by its bytes and its expiry |
+| New messages waited behind messages already read: 7 s behind 1 000, and for ever if someone stored them again (review of S0, 2) | `00e2b7d` |
+| Scenarios printed PASS when a client stopped taking messages, when `inspect` said nothing about a relay, when no fault was applied, and when a name was given twice ([review of S6](reports/phase-2-review/S6-review.md), 1, 2, 3 and 6) | `9a11de2` |
 | K26h: documents named scripts that no longer exist, or lacked some | `CONTRIBUTING.md`, `methodology-compliance.md` and this record |
 
 The defects found in the review of 25 November, before the submission, are in

@@ -60,7 +60,7 @@ pages, or the shell scripts against a fake `docker`.
 
 | # | Severity | What happens | Fix |
 |---|---|---|---|
-| 3 | MEDIUM | `slow-and-lossy` passes when no fault is applied (reproduced) | Require `already_present > 0`, as `duplicate-and-replay` does |
+| 3 | MEDIUM | `slow-and-lossy` passes when no fault is applied (reproduced) | Require more than three copies offered for each message, which only a lost answer causes. (The first advice, `already_present > 0`, can fail by chance: Bob is online, so a copy he has read is `stored` again) |
 | 4 | MEDIUM | `two-down-then-split`: Bob usually has all 10 messages **before** the split, so two failures plus a split with waiting mail is not tried on containers. Read | Split first, start Bob afterwards |
 | 5 | MEDIUM | `restart-fast` prints PASS when the others did see the relay down, so the restart was not fast. Read | Fail, or retry |
 | 6 | MEDIUM | A scenario named twice keeps only the last result: a first failure and a second success give "1 of 1 passed" and exit code 0 (reproduced) | Keep a list of results, not a dictionary by name |
