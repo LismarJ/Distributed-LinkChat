@@ -142,5 +142,18 @@ def test_a_record_we_no_longer_hold_is_forgotten() -> None:
     assert book.under_replicated(HELD, EVERYONE, EPOCHS) == 1
 
 
+def test_a_refusal_is_forgotten_with_the_mailbox() -> None:
+    """Or the memory of them would grow with every mailbox that ever met a full relay."""
+    book = a_book()
+    book.refused(SECOND, MAILBOX)
+    book.refused(SECOND, OTHER)
+
+    book.keep_only({OTHER: [ONE]})
+
+    assert book.full == {OTHER: {SECOND}}
+    book.made_room(SECOND, OTHER)
+    assert not book.full.get(OTHER)
+
+
 def test_a_confirmation_that_is_repeated_is_kept_once() -> None:
     assert len(a_book(SECOND, SECOND)) == 1

@@ -496,6 +496,46 @@ async def test_two_failures_cannot_lose_a_confirmed_message_across_repair() -> N
     assert len(holders(cluster, record)) >= 3
 
 
+def with_room_for(cluster: FakeCluster, relay: RelayName, records: int) -> None:
+    store = MailboxStore(
+        relay, DEFAULT_RELAY_NAMES, cluster.clock, max_records_total=records
+    )
+    cluster.give_store(relay, store)
+
+
+async def test_a_full_relay_gives_its_place_to_the_next() -> None:
+    """A sender goes past a full relay. If repair did not, two copies would be all
+    there ever are, and two failures would lose the message."""
+    cluster = FakeCluster()
+    with_room_for(cluster, FIRST, 0)
+    record = make_record(mailbox=MAILBOX)
+    for holder in (SECOND, THIRD):
+        cluster.stores[holder].absorb([record])
+
+    await converge(cluster)
+
+    assert holders(cluster, record) == {SECOND, THIRD, FOURTH}
+    assert set((await under_replicated(cluster)).values()) == {0}
+
+
+async def test_a_relay_that_has_room_again_takes_its_place_back() -> None:
+    cluster = FakeCluster()
+    with_room_for(cluster, FIRST, 0)
+    record = make_record(mailbox=MAILBOX)
+    for holder in (SECOND, THIRD):
+        cluster.stores[holder].absorb([record])
+    await converge(cluster)
+
+    cluster.stores[FIRST]._max_total = 1
+    await converge(cluster)
+    assert FIRST in holders(cluster, record)
+
+    cluster.kill(FOURTH)
+    await converge(cluster)
+    # The three first relays hold it again, so no fifth one is asked to.
+    assert holders(cluster, record) == {FIRST, SECOND, THIRD, FOURTH}
+
+
 async def test_two_sides_of_a_split_end_with_the_mail_of_both() -> None:
     cluster = FakeCluster()
     left, right = (
