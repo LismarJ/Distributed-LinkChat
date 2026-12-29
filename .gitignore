@@ -26,6 +26,9 @@ data/
 # Secrets
 .env
 *.pem
+*.key
+# The keys and certificates of the relays (scripts/native/certs.sh)
+/certs/
 ray_auth_token
 auth_token
 

@@ -22,6 +22,7 @@ export LINKCHAT_SUBNET_PREFIX=10.78
 export LINKCHAT_CLIENT_BASE_PORT=8200
 source "${HERE}/env.sh"
 export LINKCHAT_FAULTS_DIR="${REPO_ROOT}/data/scenario-faults"
+export LINKCHAT_CERTS_ROOT="${REPO_ROOT}/data/scenario-certs"
 
 # Only the standard library is used, so any Python 3.11 or newer will do.
 if command -v uv >/dev/null 2>&1; then

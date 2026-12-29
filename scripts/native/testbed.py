@@ -335,7 +335,12 @@ class Testbed:
     def stranger(self, *arguments: object, given: str = "") -> str:
         """Run `stranger.py` in a new container. `given` is what it reads."""
         command = """
+            certs_options clients
+            # Docker would create the folder, as root, if it were not there.
+            forged="${CERTS_ROOT}-forged/$(relay_name 0)"
+            [ ! -d "${forged}" ] || CERTS_OPTIONS+=(--volume "${forged}:/forged:ro")
             docker run --rm --interactive --label "${LABEL}" --network "${NETWORK}" \\
+                --user "$(id -u):$(id -g)" "${CERTS_OPTIONS[@]}" \\
                 --env "LINKCHAT_RELAYS=$(roster)" --entrypoint python "${IMAGE}" -c "$@"
         """
         program = (HERE / "stranger.py").read_text(encoding="utf-8")
@@ -353,6 +358,16 @@ END
         """
         self._with_env(command, str(relay), BROKEN_IMAGE)
         self.say(f"started a new, empty relay {relay} whose repair always fails")
+
+    def forge_certificates(self) -> None:
+        """With the names of the relays, by an authority of the stranger's own."""
+        self._with_env('LINKCHAT_CERTS_ROOT="${CERTS_ROOT}-forged" "${HERE}/certs.sh"')
+
+    def start_impostor(self, relay: int) -> None:
+        """A relay in all but its certificate, at the address of a dead one."""
+        command = 'LINKCHAT_CERTS_ROOT="${CERTS_ROOT}-forged" "${HERE}/up-relay.sh" "$1"'
+        self._with_env(command, str(relay))
+        self.say(f"a stranger answers now in the place of relay {relay}")
 
     def exit_code(self, relay: int) -> int:
         """Waits until its program ends by itself."""
@@ -507,12 +522,17 @@ END
     def _history_problem(self) -> str | None:
         return history_problem(self.alice.history(), self.bob.history(), self.accepted)
 
-    def inspect(self, seen_from: User, relays: Iterable[int]) -> dict[int, Status | None]:
-        """What those relays answer to that client. None: no answer."""
+    def inspect(
+        self, seen_from: User | int, relays: Iterable[int]
+    ) -> dict[int, Status | None]:
+        """What those relays answer to a client or another relay. None: no answer."""
         names = [relay_name(number) for number in relays]
         program = ["python", "-m", "linkchat.native", "inspect", "--json", *names]
         # Exit code 1 only says that a relay did not answer.
-        lines = _run(["docker", "exec", seen_from.container, *program], allowed=(0, 1))
+        container = (
+            relay_name(seen_from) if isinstance(seen_from, int) else seen_from.container
+        )
+        lines = _run(["docker", "exec", container, *program], allowed=(0, 1))
         answers = [json.loads(line) for line in lines.splitlines() if line[:1] == "{"]
         return {relay_number(a["name"]): a.get("status") for a in answers}
 

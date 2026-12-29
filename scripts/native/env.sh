@@ -45,6 +45,10 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && { pwd -W 2>/dev/null |
 FAULTS_DIR="${LINKCHAT_FAULTS_DIR:-${REPO_ROOT}/data/faults}"
 FAULTS_FILE="${FAULTS_DIR}/faults.json"
 
+# The certificates that `certs.sh` makes. Each container sees only its own folder, at
+# /certs, and can only read it.
+CERTS_ROOT="${LINKCHAT_CERTS_ROOT:-${REPO_ROOT}/certs}"
+
 relay_name() { echo "${RELAY_PREFIX}-$1"; }
 client_name() { echo "${CLIENT_PREFIX}-$1"; }
 
@@ -85,6 +89,15 @@ fault_options() {
   FAULT_OPTIONS=(
     --volume "${FAULTS_DIR}:/faults:ro"
     --env "LINKCHAT_FAULTS=/faults/$(basename "${FAULTS_FILE}")"
+  )
+}
+
+# What `docker run` needs for a program to use the certificates in one of those folders:
+# the name of a relay, or `clients`. Sets CERTS_OPTIONS.
+certs_options() {
+  CERTS_OPTIONS=(
+    --volume "${CERTS_ROOT}/$1:/certs:ro"
+    --env "LINKCHAT_CERTS_DIR=/certs"
   )
 }
 

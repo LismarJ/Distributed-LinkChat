@@ -11,6 +11,7 @@ import asyncio
 import logging
 import os
 import signal
+import ssl
 import sys
 from collections.abc import Mapping, Sequence
 from contextlib import suppress
@@ -46,7 +47,8 @@ def main(
         return 2
     node = _relay(settings)
     log_to_stdout(node.name, settings.log_level, node.epoch)
-    return asyncio.run(_serve(node, settings.roster, settings.port))
+    tls = settings.tls.server if settings.tls else None
+    return asyncio.run(_serve(node, settings.roster, settings.port, tls))
 
 
 def _inspect(arguments: Sequence[str], env: Mapping[str, str]) -> int:
@@ -62,7 +64,13 @@ def _inspect(arguments: Sequence[str], env: Mapping[str, str]) -> int:
         return 2
     names = names or list(settings.roster.names)
     return asyncio.run(
-        inspect(settings.roster, names, as_json=as_json, faults=settings.faults)
+        inspect(
+            settings.roster,
+            names,
+            as_json=as_json,
+            tls=settings.tls,
+            faults=settings.faults,
+        )
     )
 
 
@@ -70,7 +78,12 @@ def _relay(settings: RelaySettings) -> RelayNode:
     return RelayNode(
         settings.name,
         settings.roster,
-        connect_peers(settings.name, settings.roster, faults=settings.faults),
+        connect_peers(
+            settings.name,
+            settings.roster,
+            tls=settings.tls.peers if settings.tls else None,
+            faults=settings.faults,
+        ),
         probe_interval_s=settings.probe_interval_s,
         sync_deadline_s=settings.sync_deadline_s,
         repair_interval_s=settings.repair_interval_s,
@@ -79,9 +92,11 @@ def _relay(settings: RelaySettings) -> RelayNode:
     )
 
 
-async def _serve(node: RelayNode, roster: Roster, port: int) -> int:
+async def _serve(
+    node: RelayNode, roster: Roster, port: int, tls: ssl.SSLContext | None = None
+) -> int:
     try:
-        server = await start_server(node, roster, host="0.0.0.0", port=port)
+        server = await start_server(node, roster, host="0.0.0.0", port=port, tls=tls)
     except OSError as error:
         print(f"linkchat relay: cannot listen on {port}: {error}", file=sys.stderr)
         return 2

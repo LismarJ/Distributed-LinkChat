@@ -243,8 +243,8 @@ Notes:
    with `id` 0 and close.
 2. **Server:** the frame decodes, `v` is 1, `op` is known → `bad_request`.
 3. **Server, relays-only operations:** the caller is a roster relay other than
-   `service.name` → `unauthenticated`. With TLS, the certificate's name must equal `from`. **Until
-   S2b lands, `from` is only a claim and proves nothing.** Then `roster` equals ours →
+   `service.name` → `unauthenticated`. With TLS, the certificate's name must equal `from`.
+   **Without TLS, `from` is only a claim and proves nothing.** Then `roster` equals ours →
    `roster_mismatch`, and a `roster.mismatch` log line.
 4. **Server, every operation but `probe`:** fewer than `MAX_CALLS_AT_ONCE` calls are in
    progress → `busy`, at once. The call keeps its place until its answer is sent.
@@ -256,7 +256,8 @@ connection, a short read, a wrong `id` or `v`) is `RelayUnreachable`.
 
 ### 5.5 Room left on purpose
 
-- **TLS (S2b):** wraps the connection. No message changes.
+- **TLS:** wraps the connection. No message changes. `native/tls.py` makes the contexts, and
+  [ADR-0027](../decisions/0027-mutual-tls-between-relays.md) says who shows a certificate.
 
 ## 6. A relay from the outside
 
@@ -273,7 +274,7 @@ parameter, `faults`, and no longer look in the environment.
 | `LINKCHAT_RELAYS` | Every process | The seven default names | The roster, in the format of `core/roster.py` |
 | `LINKCHAT_NODE_NAME` | Relay; a client only if it has a fault file | **Required** for a relay | Its roster name, which is also its container's name. In a client it only selects the rules of the fault file, and is never sent |
 | `LINKCHAT_RELAY_PORT` | Relay | `7400` | The port to listen on, on every interface |
-| `LINKCHAT_CERTS_DIR` | Every process | Unset: plain TCP | S2b. **Not read yet**: setting it changes nothing |
+| `LINKCHAT_CERTS_DIR` | Every process | Unset: plain TCP, and anyone on the network can pass for a relay | The folder with its certificates: `ca.pem`, and in a relay also `relay.pem` and `relay.key`. All processes must have it, or none. If something is missing, or no other process would accept it, the program stops with code 2 |
 | `LINKCHAT_FAULTS` | Every process | Unset: no faults | The path of the fault file. The process reads it again when it changes. Format owned by Dev B |
 | `LINKCHAT_LOG_LEVEL` | Every process | `INFO` | |
 | `LINKCHAT_DATA_DIR` | Client | `data` | The folder of its SQLite file. One client at a time: a second one exits with code 2 |

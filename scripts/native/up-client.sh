@@ -20,8 +20,10 @@ for index in "$@"; do
 done
 
 "$(dirname "${BASH_SOURCE[0]}")/net-up.sh"
+"$(dirname "${BASH_SOURCE[0]}")/certs.sh"
 require_image
 fault_options
+certs_options clients
 
 for index in "$@"; do
   name="$(client_name "${index}")"
@@ -43,6 +45,7 @@ for index in "$@"; do
     --publish "127.0.0.1:${port}:8000" \
     --volume "${PREFIX}-native-client-${index}:/data" \
     "${FAULT_OPTIONS[@]}" \
+    "${CERTS_OPTIONS[@]}" \
     --env "LINKCHAT_RELAYS=$(roster)" \
     --env "LINKCHAT_NODE_NAME=${name}" \
     --env "LINKCHAT_DATA_DIR=/data" \

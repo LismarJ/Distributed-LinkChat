@@ -8,7 +8,7 @@ LinkChat is one-to-one messaging for people whose devices may be switched off, w
 
 **Status of the implementation, 26 December 2026.** This report describes the whole design, and part of it is built. Ray is removed. The client core (cryptography, outbox, ordering, history) and the HTTP interface carry over from part 1, and the client now reads from every relay. The transport with its fault injection (3.7, 3.17) is written, and so is the relay (3.9 to 3.16): seven relays run as separate processes, notice when one is killed, copy its share onto others, and refill it if it comes back. The client is connected to them, and a relay checks that an envelope's id matches its bytes (3.11).
 
-Not built yet: TLS (3.8) and the scenarios on real containers (5.6), which are in progress. Unless a time is marked as *measured*, it is a design value.
+Relays prove who they are with TLS (3.8), and the scenarios on real containers (5.6) pass. Unless a time is marked as *measured*, it is a design value.
 
 **Companion documents.** Each decision has a record with its alternatives and sources in [`../decisions/`](../decisions/), numbered 0020 to 0034 for this part. The exact messages between processes are in the [interface document](../design/phase-2-interface-freeze.md).
 
@@ -350,9 +350,13 @@ A relay may be listed with two addresses, one per network, which our network-spl
 | Dependencies | Python's `ssl` module |
 | Protocol | TLS under the transport's protocol |
 
-**How it decides.** Between relays, both ends present a certificate, and the name on it must be in the roster. A client checks the relay's certificate against the name it meant to call. Clients present none, because relays do not need to know who is storing or fetching.
+**How it decides.** Between relays, both ends present a certificate, and the name on it must be in the roster and be the one the caller says. A client checks the relay's certificate against the name it meant to call. Clients present none, because relays do not need to know who is storing or fetching.
+
+A script on the operator's machine creates an authority of our own, and one key and certificate for each relay, valid for a year. A relay's container sees only its own folder, and a client's only the certificate of the authority. Programs trust that authority and no other, and speak only TLS 1.3. The name proves a relay whatever address it is reached at, so a program that takes the address of a dead relay gains nothing.
 
 **Why this design.** Two attacks matter. An outsider who could answer in a relay's place could confirm a `store` it never made, so that `sent` would be false. An outsider who could call `push` could fill relays past the limits that apply to senders. A password shared by all relays would stop the second and not the first, since clients cannot be given it without becoming able to act as relays.
+
+**What it costs.** Each call is a new connection, so each one pays for a handshake. *Measured* on one laptop, half of the messages reach three relays within 46 ms, against 23 ms without TLS. At rest, the nine containers use about half of one processor core, against a sixth.
 
 **When something fails.** A relay with missing or invalid certificates refuses to start and counts as one failed node. The authority's private key stays on the operator's machine and is needed only to issue certificates. If the system is run without TLS, the protection is only the isolation of the Docker network, as in part 1.
 
@@ -731,7 +735,7 @@ On a side with two relays, someone may *receive* a message that its sender still
 | `recipient-offline`, `client-mid-send` | A client stopped before receiving, or during a burst |
 | `relay-and-client` | A primary relay and the sender's client killed together during a burst; repeated with the recipient's client |
 | `task-failure` | A relay's repair task made to fail repeatedly while another relay is killed |
-| `unauthorized` | A container without a certificate calls `push` and tries to answer as a relay |
+| `unauthorized` | A stranger calls `pull` and `push` as if it were a relay, with no certificate and with a forged one. Then it answers at the address of a dead relay |
 | `long-backlog` | 1 000 messages sent to a user who is offline, then collected with two of their relays dead |
 | `two-and-then-two` | Two relays killed; the others repair; two more killed. The three that took the messages are then dead |
 | `minority-partition`, `symmetric-partition` | The network split 2 to 5 and 3 to 4, with a user on each side, then healed |
