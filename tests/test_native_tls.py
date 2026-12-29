@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
 import datetime
 import shutil
 import ssl
 import stat
 import sys
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 
 import certs
@@ -19,7 +20,7 @@ from linkchat.core.ports import RelayError, RelayUnreachable, Unauthenticated
 from linkchat.core.roster import CLIENT_CALLER, Address
 from linkchat.core.types import RelayName
 from linkchat.native import __main__ as program
-from linkchat.native import inspection, tls
+from linkchat.native import inspection, server, tls
 from linkchat.native.contracts import OPS, Op
 from linkchat.native.server import start_server
 from linkchat.native.settings import BadSetting, for_client, for_inspect, for_relay
@@ -149,6 +150,20 @@ async def test_a_program_without_tls_gets_nothing(ours: Path, relay: Relay) -> N
         with pytest.raises(RelayError):
             await calling(address, None).call(ME, Op.STORE, REQUESTS[Op.STORE])
     assert relay.calls == []
+
+
+async def test_a_connection_is_counted_before_its_handshake(
+    ours: Path, relay: Relay, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Or a program that only connects could hold any number of them."""
+    monkeypatch.setattr(server, "MAX_CONNECTIONS", 2)
+    async with serving(relay, tls.for_relay(ours / ME, ME).server) as address:
+        silent = [await asyncio.open_connection(*address) for _ in range(3)]
+        async with asyncio.timeout(1):  # far less than the handshake may take
+            with suppress(ConnectionError):
+                assert await silent[2][0].read() == b""
+        for _, writer in silent:
+            writer.close()
 
 
 async def test_nothing_older_than_tls_1_3_is_spoken(ours: Path) -> None:
