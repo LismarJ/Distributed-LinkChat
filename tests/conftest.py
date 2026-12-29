@@ -2,15 +2,19 @@
 
 from __future__ import annotations
 
+import dataclasses
 import random
 import secrets
 
 import pytest
+from doubleratchet.recommended.diffie_hellman_ratchet_curve25519 import (
+    DiffieHellmanRatchet,
+)
 
 from linkchat.core.client.mailbox_ids import mailbox_for
 from linkchat.core.crypto.acks import AckSigner, identity_signer, sign_ack
 from linkchat.core.crypto.suite import new_x3dh_state
-from linkchat.core.envelope import ENVELOPE_SIZE, envelope_id
+from linkchat.core.envelope import ENVELOPE_SIZE, record_id
 from linkchat.core.ports import Record
 from linkchat.core.types import Credential, EnvelopeId, MailboxId, UserId
 
@@ -29,11 +33,22 @@ def rng(seed: int, monkeypatch: pytest.MonkeyPatch) -> random.Random:
     The keys come from the seed too. They decide the mailbox ids and so the relays that
     hold each message: with real ones, a seed that fails would pass the next time.
     """
+    seed_the_keys(seed, monkeypatch)
+    return random.Random(seed)
+
+
+def seed_the_keys(seed: int, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make every key and id that is drawn from here on depend on `seed` alone."""
     keys = random.Random(f"keys of {seed}")
     monkeypatch.setattr(secrets, "token_bytes", lambda size=32: keys.randbytes(size))
     monkeypatch.setattr(secrets, "randbits", keys.getrandbits)
     monkeypatch.setattr(secrets, "choice", keys.choice)
-    return random.Random(seed)
+    # The ratchet does not use `secrets`, and its keys change every envelope's id.
+    monkeypatch.setattr(
+        DiffieHellmanRatchet,
+        "_generate_priv",
+        staticmethod(lambda: keys.randbytes(32)),
+    )
 
 
 def make_record(
@@ -42,18 +57,27 @@ def make_record(
     body: bytes = b"ciphertext",
     expires_at: float = 1_000_060.0,
 ) -> Record:
-    """A record whose id really is the hash of its content.
+    """A record whose id really is the hash of its content and expiry.
 
     Deriving it properly rather than making one up keeps the tests honest about
     the property the whole store depends on: two records with the same content
-    are the same record. `body` is filled up to the size of an envelope.
+    and expiry are the same record. `body` is filled up to the size of an envelope.
     """
     envelope = body.ljust(ENVELOPE_SIZE, b"\x00")
     return Record(
         mailbox_id=MailboxId(mailbox),
-        envelope_id=envelope_id(envelope),
+        envelope_id=record_id(envelope, expires_at),
         envelope=envelope,
         expires_at=expires_at,
+    )
+
+
+def expiring(record: Record, expires_at: float) -> Record:
+    """The same envelope with another expiry, and the id that goes with it."""
+    return dataclasses.replace(
+        record,
+        expires_at=expires_at,
+        envelope_id=record_id(record.envelope, expires_at),
     )
 
 

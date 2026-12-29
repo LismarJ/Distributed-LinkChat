@@ -17,13 +17,13 @@ import asyncio
 import itertools
 import logging
 import math
-from collections.abc import Awaitable, Callable, Iterable, Sequence
+from collections.abc import Awaitable, Callable, Iterable, Sequence, Set
 
 from linkchat.core.ask import ask_every_relay
 from linkchat.core.client.history import History
 from linkchat.core.constants import CHUNK_RECORDS, MAX_FAILURES, MAX_LISTED_IDS
 from linkchat.core.crypto import wire
-from linkchat.core.envelope import MalformedEnvelope, envelope_id
+from linkchat.core.envelope import MalformedEnvelope, envelope_id, record_id
 from linkchat.core.ports import Clock, Record, RelayDirectory, RelayGateway
 from linkchat.core.types import Credential, EnvelopeId, MailboxId, RelayName, UserId
 
@@ -34,6 +34,10 @@ POLL_INTERVAL_S = 1.0
 
 SKIP_RESET_S = 20.0
 """The least time between two emptyings of the skip list."""
+
+MOST_FULL_ROUNDS = math.ceil(MAX_LISTED_IDS / CHUNK_RECORDS)
+"""How many rounds in a row a whole mailbox gives a full answer. After that, most likely
+somebody fills a relay as fast as this client empties it."""
 
 LOGGED_ID_CHARS = 8
 """Logs carry the start of an envelope id, and never a mailbox id (ADR-0028)."""
@@ -70,6 +74,8 @@ class Receiver:
         self._skipped: dict[UserId, set[EnvelopeId]] = {}
         """Per contact, what not to fetch again for now. Lost on restart, harmlessly."""
         self._skip_emptied: dict[UserId, float] = {}
+        self._full_rounds: dict[UserId, int] = {}
+        """Per contact, how many rounds in a row brought a full answer."""
         self._on_new = on_new or (lambda peer, eid: None)
         """Told about each message committed for the first time."""
 
@@ -101,43 +107,55 @@ class Receiver:
         if silent > MAX_FAILURES:  # now a `sent` message may be out of reach
             log.warning("%d relays did not answer", silent)
 
-        # Checked before merging: a relay that lies can serve a forged copy, and merged
-        # first it would hide the real one from another relay.
-        merged: dict[EnvelopeId, Record] = {}
-        forged: set[EnvelopeId] = set()
-        for records in answered.values():
-            for record in records:
-                eid = record.envelope_id
-                if eid in merged:
-                    continue
-                if envelope_id(record.envelope) != eid:
-                    self._note_unreadable(eid, "id does not match its content")
-                    forged.add(eid)
-                    continue
-                merged[eid] = record
-        skipped.update(forged - merged.keys())
+        merged = self._merge(answered.values(), skipped)
 
         # One opened before others skips their keys, and the ratchet keeps only so many.
         # So nothing is opened while a relay may still have something older to give.
-        limit = _complete_until(answered.values())
-        old_enough = [r for r in merged.values() if _age_key(r) <= limit]
-        too_new = [r for r in merged.values() if _age_key(r) > limit]
+        endless = self._full_rounds.get(peer, 0) >= MOST_FULL_ROUNDS
+        limit = NOTHING_BEHIND if endless else _complete_until(answered.values())
+        old_enough = [r for r in merged if _age_key(r) <= limit]
+        too_new = [r for r in merged if _age_key(r) > limit]
         new, to_ack = await self._open(peer, old_enough, skipped)
         if not to_ack:  # junk filled that relay, and must not hold back the rest
             new, to_ack = await self._open(peer, too_new, skipped)
 
+        taken: Set[RelayName] = frozenset()
         if to_ack:
-            await self._ack(peer, list(answered), mailbox, to_ack)
+            taken = await self._ack(peer, list(answered), mailbox, to_ack)
 
-        full = any(len(records) >= CHUNK_RECORDS for records in answered.values())
+        full = {name for name, r in answered.items() if len(r) >= CHUNK_RECORDS}
+        self._full_rounds[peer] = self._full_rounds.get(peer, 0) + 1 if full else 0
         if full:
             # Only if something moved, or a lost ack would make the client spin.
-            return new, new > 0 or len(skipped) > skipped_before
+            moved = new > 0 or full & taken or len(skipped) > skipped_before
+            return new, bool(moved) and not endless
         # As a whole, so that one that arrived before another it needs opens.
         if self._clock.monotonic() - emptied >= SKIP_RESET_S:
             skipped.clear()
             self._skip_emptied[peer] = self._clock.monotonic()
         return new, False
+
+    def _merge(
+        self, answers: Iterable[Sequence[Record]], skipped: set[EnvelopeId]
+    ) -> list[Record]:
+        """Each record once, without the forged ones, which go on the skip list.
+
+        Checked before merging: a relay that lies can serve a forged copy, and merged
+        first it would hide the real one from another relay.
+        """
+        merged: dict[EnvelopeId, Record] = {}
+        forged: set[EnvelopeId] = set()
+        for record in itertools.chain.from_iterable(answers):
+            eid = record.envelope_id
+            if eid in merged:
+                continue
+            if record_id(record.envelope, record.expires_at) != eid:
+                self._note_unreadable(eid, "id does not match its content")
+                forged.add(eid)
+                continue
+            merged[eid] = record
+        skipped.update(forged - merged.keys())
+        return list(merged.values())
 
     async def _open(
         self, peer: UserId, records: Sequence[Record], skipped: set[EnvelopeId]
@@ -147,15 +165,18 @@ class Receiver:
         to_ack: list[EnvelopeId] = []
         for record in sorted(records, key=_chain_position):
             eid = record.envelope_id
+            message = envelope_id(record.envelope)  # the same for all its copies
             try:
-                fresh = await self._accept(peer, eid, record.envelope, self._clock.now())
+                fresh = await self._accept(
+                    peer, message, record.envelope, self._clock.now()
+                )
             except Exception as exc:  # unreadable: no ack, it stays until its TTL
                 self._note_unreadable(eid, "it does not open", exc)
                 skipped.add(eid)
                 continue
             if fresh:
                 new += 1
-                self._on_new(peer, eid)
+                self._on_new(peer, message)
             to_ack.append(eid)  # seen ones too: an earlier ack may have been lost
         return new, to_ack
 
@@ -182,8 +203,9 @@ class Receiver:
         relays: list[RelayName],
         mailbox: MailboxId,
         eids: list[EnvelopeId],
-    ) -> None:
-        """Best effort: a lost ack means the message comes back and `seen` drops it.
+    ) -> Set[RelayName]:
+        """The relays that took it. Best effort: after a lost ack the message comes back
+        and `seen` drops it.
 
         Signed once for every relay: the signature covers the mailbox and the ids,
         not which relay receives it. A round has at most 7 x 128 ids, under
@@ -197,11 +219,16 @@ class Receiver:
         done = await ask_every_relay(self._directory, acknowledge, among=relays)
         if len(done) < len(relays):
             log.info("%d relays missed an ack", len(relays) - len(done))
+        return done.keys()
 
 
 def _age_key(record: Record) -> tuple[float, EnvelopeId]:
     """The order in which a relay gives what it holds: `RelayGateway.fetch`."""
     return (record.expires_at, record.envelope_id)
+
+
+NOTHING_BEHIND = (math.inf, EnvelopeId(""))
+"""The end of an answer that was not full."""
 
 
 def _complete_until(answers: Iterable[Sequence[Record]]) -> tuple[float, EnvelopeId]:
@@ -210,8 +237,7 @@ def _complete_until(answers: Iterable[Sequence[Record]]) -> tuple[float, Envelop
     A full answer is only the oldest part, and what is behind it is newer than its end.
     """
     full = [records for records in answers if len(records) >= CHUNK_RECORDS]
-    nothing_behind = (math.inf, EnvelopeId(""))
-    return min((max(map(_age_key, r)) for r in full), default=nothing_behind)
+    return min((max(map(_age_key, r)) for r in full), default=NOTHING_BEHIND)
 
 
 def _chain_position(record: Record) -> int:

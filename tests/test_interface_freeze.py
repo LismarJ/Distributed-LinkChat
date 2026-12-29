@@ -202,7 +202,7 @@ FROZEN_OPS = {
 
 FROZEN_NUMBERS: dict[ModuleType, dict[str, float]] = {
     contracts: {
-        "WIRE_VERSION": 1,
+        "WIRE_VERSION": 2,
         "LENGTH_PREFIX_BYTES": 4,
         "MAX_FRAME_BYTES": 1_048_576,
         "MAX_CURSOR_CHARS": 256,

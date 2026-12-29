@@ -273,11 +273,11 @@ async def test_with_real_three_copy_send(history) -> None:
     outbox = Outbox(history, send, cluster.clock)
     cluster.kill(*primaries(MailboxId(MAILBOX), DEFAULT_RELAY_NAMES)[:2])
 
-    eid = submit(outbox, "hola")
+    submit(outbox, "hola")
     await outbox.run_once()
 
     assert state(history) is MessageState.SENT
-    holders = [n for n, s in cluster.stores.items() if s.has(MailboxId(MAILBOX), eid)]
+    holders = [n for n, s in cluster.stores.items() if s.ids(MailboxId(MAILBOX))]
     assert len(holders) == 3
 
 

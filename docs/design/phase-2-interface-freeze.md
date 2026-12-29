@@ -1,6 +1,6 @@
 # Phase 2 interface freeze (gate S0)
 
-**Status:** frozen 2026-12-22 ([ADR-0032](../decisions/0032-freeze-the-phase-2-interfaces-as-code.md)), and simplified the same day before anything was built on it ([ADR-0033](../decisions/0033-simplify-the-phase-2-design.md)). Section 10 says how to change it
+**Status:** frozen 2026-12-22 ([ADR-0032](../decisions/0032-freeze-the-phase-2-interfaces-as-code.md)), and simplified the same day before anything was built on it ([ADR-0033](../decisions/0033-simplify-the-phase-2-design.md)). Section 10 says how to change it. **Changed on 28 December**, if both developers agree: the id of a record, rule 7 and `WIRE_VERSION` ([ADR-0035](../decisions/0035-relays-name-a-copy-by-its-expiry-too.md))
 **For:** Dev A (relay track) and Dev B (client and infrastructure track)
 **Closes:** the freeze in task 4 of step S0 ([blueprint](../planning/phase-2-blueprint.md))
 **Replaces, where they differ:** [SDD](../reports/Report3-Native-Software-Design-Document.md) §8.1 and §8.2
@@ -133,15 +133,18 @@ The first eight lose, hide or repeat messages if one side gets them wrong.
    one per contact, and losing it in a restart is harmless.
 6. **A call that raised `RelayUnreachable` may still have run.** Retrying is safe,
    because every operation is idempotent.
-7. **After a full answer, ask again at once, but only if the round read something new or
-   added to the skip list.** Otherwise a lost `ack` would make the client spin. And
-   **open nothing newer than the end of a full answer** in that round, unless nothing
-   older opened: that relay may hold more, and the client keeps the keys of at most
-   1 000 messages that it jumps over.
+7. **After a full answer, ask again at once, but only if the round read something new,
+   added to the skip list, or a relay with a full answer took the `ack`.** Otherwise a lost
+   `ack` would make the client spin. And **open nothing newer than the end of a full
+   answer** in that round, unless nothing older opened: that relay may hold more, and the
+   client keeps the keys of at most 1 000 messages that it jumps over. After
+   `MAX_LISTED_IDS / CHUNK_RECORDS` full answers in a row do neither: a whole mailbox takes
+   no more, so somebody is most likely filling that relay (ADR-0035).
 8. **Never trim the table of seen messages.** Without tombstones it is all that stops a
    message from being shown twice.
 
-The rest affect only `under_replicated`, the counter that says when repair is done. All of them are
+The rest affect `under_replicated`, the counter that says when repair is done, and rule 11 also
+decides what is copied. All of them are
 inside `Repair` (`core/repair.py`), so no caller has to know them.
 
 9. **A confirmation belongs to (peer, epoch, mailbox, envelope id).** The same envelope
@@ -163,9 +166,9 @@ inside `Repair` (`core/repair.py`), so no caller has to know them.
 ```
 frame     4-byte length, big endian | msgpack body, at most MAX_FRAME_BYTES
 
-request   {"v": 1, "op": str, "id": u64, "from": str, "roster": str, "body": map}
-response  {"v": 1, "id": u64, "epoch": u64, "ok": true,  "body": any}
-          {"v": 1, "id": u64, "epoch": u64, "ok": false, "err": str, "msg": str}
+request   {"v": 2, "op": str, "id": u64, "from": str, "roster": str, "body": map}
+response  {"v": 2, "id": u64, "epoch": u64, "ok": true,  "body": any}
+          {"v": 2, "id": u64, "epoch": u64, "ok": false, "err": str, "msg": str}
 ```
 
 | Field | Rule |
@@ -199,7 +202,8 @@ cancels the call.
 - A missing field is `bad_request`. An unknown field is **ignored**, so an optional
   one can be added without a new `WIRE_VERSION`.
 - The server checks types and sizes. The **relay** checks what a value means: that a
-  record is 4 090 bytes and hashes to its id (S4), and that its expiry is finite (done).
+  record is 4 090 bytes, that its id is the hash of those bytes and its expiry
+  (`record_id`, ADR-0035), and that its expiry is finite.
   That way the fake transport gets the same check. Only `store` also refuses an expiry
   that is too far away (done). `push` and `pull` must not: relay clocks differ, and a
   record that is already `sent` would be refused.
@@ -343,7 +347,8 @@ because nobody has noticed yet. The tier has converged when, for every relay *r*
 should be up:
 
 - `r.state` is `ready`;
-- `r.reachable[p]` is true for every other relay *p* that should be up;
+- `r.reachable[p]` is true for exactly the other relays that should be up. A dead one that
+  is still seen as reachable means that nobody has noticed, and its copies are not replaced;
 - `r.peer_epochs[p]` equals the epoch that *p* itself reports;
 - `r.under_replicated` is 0.
 
@@ -371,16 +376,17 @@ log.info("ae.push", extra={"fields": {"peer": peer, "records": 12}})
 |---|---|
 | `probe.reachable`, `probe.unreachable` | `peer` |
 | `probe.epoch_changed` | `peer`, `old`, `new` |
+| `probe.failed` | `peer`, `error`, the kind of error. A `warning`, once when a peer stops answering and again only when the kind changes |
 | `roster.mismatch` | `peer`, `theirs` |
 | `sync.start` | — |
 | `sync.done` | `peers_answered`, `records`, `seconds` |
-| `ae.round` | `peer`, `compared` and `differing` (mailboxes), `taken` (envelopes it lacked and got). One line per visit, so one every two seconds |
-| `ae.push` | `peer`, `records`, `bundles`. Only if the other relay took something |
+| `ae.round` | `peer`, `compared` and `differing` (mailboxes), `taken` (envelopes it lacked and got). One line per visit, so one every two seconds. A visit that failed is a `warning` and also has `failed`, the kind of error |
+| `ae.push` | `peer`, `records` that the other relay stored, `bundles` sent to it. Only if one of them is above 0 |
 | `store` | `envelope`, `outcome` |
 | `store.bad_id` | `envelope` |
 | `ack` | `count` |
 | `expire` | `records` |
-| `loop.failed` | `loop`, `error`, and `in_a_row`. When the relay is about to exit, `loop` is `relay` and `where` replaces `in_a_row` |
+| `loop.failed` | `loop`, `error`, `where` and `in_a_row`. When the relay is about to exit, `loop` is `relay` and there is no `in_a_row` |
 | `faults.loaded` | `rules` |
 | `faults.invalid` | `error` |
 | `server.internal` | `op`, `error`, `where` |

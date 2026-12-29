@@ -66,8 +66,8 @@ of one `fetch`.
 
 A whole mailbox must fit, so it is also the most one mailbox may hold, however the
 records arrive. Senders are stopped far earlier, at 1 000 per mailbox. That limit
-does not apply to repair, and seven relays that took different mail during a
-partition merge into at most 7 000 (ADR-0033).
+does not apply to repair: seven relays that took different mail during a partition
+merge into 7 000, and a stand-in that restarts can take 1 000 more (ADR-0033).
 """
 
 MAX_ACK_IDS = 1_000

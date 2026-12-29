@@ -19,6 +19,7 @@ from linkchat.core.envelope import (
     check_envelope_size,
     envelope_id,
     pad_payload,
+    record_id,
     unpad_payload,
 )
 
@@ -84,6 +85,20 @@ def test_envelope_id_is_hex_of_the_expected_width() -> None:
 def test_envelope_id_rejects_an_empty_envelope() -> None:
     with pytest.raises(MalformedEnvelope):
         envelope_id(b"")
+
+
+def test_a_record_id_covers_the_bytes_and_the_expiry() -> None:
+    record = record_id(b"same bytes", 60.0)
+    assert record == record_id(b"same bytes", 60)
+    assert len({record, record_id(b"others", 60.0), record_id(b"same bytes", 61.0)}) == 3
+    assert record != envelope_id(b"same bytes")
+
+
+def test_a_record_id_never_changes() -> None:
+    """Every relay and client must compute the same one: a change is a new wire."""
+    assert record_id(b"same bytes", 60.0) == (
+        "b34372d985d55ba34e2995324699e040ae66654a6387fa7038aa90c870946d26"
+    )
 
 
 def test_size_check_accepts_a_realistic_envelope() -> None:

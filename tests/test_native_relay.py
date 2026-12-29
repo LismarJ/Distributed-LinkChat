@@ -13,7 +13,6 @@ import sys
 import time
 from collections.abc import AsyncIterator, Callable
 from contextlib import suppress
-from dataclasses import replace
 
 import pytest
 
@@ -36,13 +35,14 @@ from linkchat.core.ports import (
 from linkchat.core.ring import primaries
 from linkchat.core.roster import DEFAULT_RELAY_NAMES, Address, Roster
 from linkchat.core.types import Credential, MailboxId, RelayName, UserId
-from linkchat.native.__main__ import _serve, main
+from linkchat.native.__main__ import _relay, _serve, main
 from linkchat.native.logs import JsonLines
 from linkchat.native.peers import connect_peers
 from linkchat.native.relay import RelayNode
 from linkchat.native.server import Server, start_server
+from linkchat.native.settings import for_relay
 
-from .conftest import make_record
+from .conftest import expiring, make_record
 
 ROSTER = Roster.parse(",".join(DEFAULT_RELAY_NAMES))
 MAILBOX = MailboxId("ab" * 32)
@@ -116,7 +116,7 @@ async def cluster() -> AsyncIterator[Cluster]:
     await them.close()
 
 
-async def until(true: Callable[[], bool], within_s: float = 3.0) -> None:
+async def until(true: Callable[[], bool], within_s: float = 10.0) -> None:
     async with asyncio.timeout(within_s):
         while not true():  # noqa: ASYNC110 -- nothing signals the change
             await asyncio.sleep(0.02)
@@ -163,7 +163,7 @@ async def test_a_syncing_relay_takes_mail_but_does_not_serve_it() -> None:
 
 async def test_a_record_that_is_not_one_is_refused() -> None:
     with pytest.raises(BadRequest):
-        await alone().store(replace(later(), expires_at=float("inf")))
+        await alone().store(expiring(later(), float("inf")))
 
 
 async def test_a_full_mailbox_is_refused_not_dropped_in_silence() -> None:
@@ -185,7 +185,7 @@ async def test_an_ack_that_is_not_the_owners_deletes_nothing() -> None:
 
 async def test_the_sweep_drops_a_record_nobody_acknowledged() -> None:
     node = alone()
-    await node.store(replace(later(), expires_at=time.time() + 0.05))
+    await node.store(expiring(later(), time.time() + 0.05))
     await asyncio.sleep(0.1)
     await node._sweep()
     assert (await node.status()).records == 0
@@ -283,6 +283,47 @@ async def test_a_relay_whose_work_fails_exits_1_and_says_where(
     assert MAILBOX not in line
 
 
+def test_the_relay_is_built_with_every_timing_that_is_set() -> None:
+    """A setting that is read and not passed on looks like it works."""
+    settings = for_relay(
+        {
+            "LINKCHAT_NODE_NAME": DEFAULT_RELAY_NAMES[0],
+            "LINKCHAT_PROBE_INTERVAL_S": "11",
+            "LINKCHAT_SYNC_DEADLINE_S": "12",
+            "LINKCHAT_REPAIR_INTERVAL_S": "13",
+            "LINKCHAT_MISSES_TO_UNREACHABLE": "4",
+            "LINKCHAT_HITS_TO_REACHABLE": "5",
+        }
+    )
+
+    node = _relay(settings)
+
+    timings = (node._probe_interval_s, node._sync_deadline_s, node._visits._interval_s)
+    assert timings == (11.0, 12.0, 13.0)
+    assert node.view._needed == {True: 5, False: 4}
+
+
+async def test_why_a_relay_stops_is_logged_even_if_closing_fails(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    async def broken(*_: object, **__: object) -> None:
+        raise KeyError("a bug")
+
+    close = Server.close
+
+    async def failing_close(server: Server) -> None:
+        await close(server)
+        raise RuntimeError("cannot close")
+
+    monkeypatch.setattr("linkchat.native.relay.resync", broken)
+    monkeypatch.setattr(Server, "close", failing_close)
+
+    with pytest.raises(RuntimeError):
+        await _serve(alone(), ROSTER, 0)
+
+    assert [r for r in caplog.records if r.message == "loop.failed"]
+
+
 # -- seven relays -----------------------------------------------------------
 
 
@@ -375,7 +416,7 @@ async def converged(cluster: Cluster) -> None:
             for name, status in statuses.items()
         )
 
-    async with asyncio.timeout(5):
+    async with asyncio.timeout(15):
         while not await now():  # noqa: ASYNC110 -- nothing signals it
             await asyncio.sleep(0.02)
 

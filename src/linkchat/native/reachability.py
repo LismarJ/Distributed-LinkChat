@@ -1,7 +1,8 @@
 """Which other relays this one can reach right now (ADR-0022, SDD section 7.3).
 
-The view is local and never passed on. Nothing deletes or counts a copy because of
-it, so a wrong verdict costs time and extra copies, never a message.
+The view is local and never passed on. Repair and `under_replicated` go by it, but
+nothing deletes a copy because of it, so a wrong verdict costs time and extra copies,
+never a message.
 """
 
 from __future__ import annotations
@@ -36,10 +37,13 @@ class Reachability:
         on_change: Callable[[RelayName], None] = lambda _: None,
     ) -> None:
         self.reachable = dict.fromkeys(peers, False)
+        """Changed in place, never replaced: `Visits` reads this same object."""
         self.epochs: dict[RelayName, Epoch] = {}
         """The last epoch of every peer that ever answered."""
         self._against = dict.fromkeys(peers, 0)
         """Probes in a row that disagree with `reachable`."""
+        self._why: dict[RelayName, str | None] = {}
+        """The last reason logged for each peer that is not answering."""
         self._needed = {True: hits, False: misses}
         self._on_change = on_change
 
@@ -58,7 +62,11 @@ class Reachability:
         if self._count(peer, answered=True) or restarted:
             self._on_change(peer)
 
-    def miss(self, peer: RelayName) -> None:
+    def miss(self, peer: RelayName, why: str | None = None) -> None:
+        """One probe that was not answered. `why` is logged when it changes."""
+        if why != self._why.get(peer):
+            self._why[peer] = why
+            log.warning("probe.failed", extra={"fields": {"peer": peer, "error": why}})
         if self._count(peer, answered=False):
             self._on_change(peer)
 
@@ -72,6 +80,8 @@ class Reachability:
             return False
         self.reachable[peer] = answered
         self._against[peer] = 0
+        if answered:
+            self._why.pop(peer, None)
         event = "probe.reachable" if answered else "probe.unreachable"
         log.info(event, extra={"fields": {"peer": peer}})
         return True
@@ -86,7 +96,7 @@ async def probe(peers: RelayPeers, view: Reachability) -> None:
     async def one(peer: RelayName) -> None:
         try:
             view.hit(peer, await peers.probe(peer))
-        except RelayError:
-            view.miss(peer)
+        except RelayError as error:
+            view.miss(peer, type(error).__name__)
 
     await asyncio.gather(*(one(peer) for peer in peers.peer_names))

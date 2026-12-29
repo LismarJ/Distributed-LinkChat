@@ -23,11 +23,13 @@ from linkchat.core.constants import (
 from linkchat.core.crypto.bundle import encode_bundle
 from linkchat.core.crypto.identity import user_id_of
 from linkchat.core.crypto.suite import new_x3dh_state
-from linkchat.core.envelope import ENVELOPE_SIZE, envelope_id
+from linkchat.core.digests import mailbox_digest
+from linkchat.core.envelope import ENVELOPE_SIZE, record_id
 from linkchat.core.mailbox import MailboxStore
 from linkchat.core.ports import (
     BadRequest,
     BundleRejected,
+    DigestQuery,
     MailboxFull,
     PullPage,
     Record,
@@ -355,9 +357,19 @@ def test_nothing_from_a_peer_is_kept_for_ever(clock: FakeClock, expiry: float) -
 # -- only what a client could have made ----------------------------------------
 
 
+def test_an_id_is_good_for_one_expiry_only(clock: FakeClock) -> None:
+    """Or a copy that is about to go would pass for the real one."""
+    store, record = a_store(clock), make_record(expires_at=clock.now() + 600)
+    sooner = replace(record, expires_at=clock.now() + 60)
+    assert store.store(sooner) is StoreOutcome.INVALID
+    assert store.absorb([sooner]) == [StoreOutcome.INVALID]
+    assert store.counts().records == 0
+
+
 def of_size(size: int) -> Record:
-    envelope = bytes(size)
-    return replace(make_record(), envelope=envelope, envelope_id=envelope_id(envelope))
+    record, envelope = make_record(), bytes(size)
+    right_id = record_id(envelope, record.expires_at)
+    return replace(record, envelope=envelope, envelope_id=right_id)
 
 
 NOT_RECORDS = {
@@ -462,6 +474,16 @@ def test_repair_stops_at_the_listed_ids_limit() -> None:
 
     assert store.absorb(records)[-1] is StoreOutcome.FULL
     assert len(store) == MAX_LISTED_IDS
+
+
+def test_a_mailbox_at_the_most_it_may_hold_is_still_compared(clock: FakeClock) -> None:
+    """One that was left out would never be repaired again."""
+    store = a_store(clock)
+    store.absorb([make_record(body=f"m{i}".encode()) for i in range(MAX_LISTED_IDS)])
+
+    answer = store.compare(DigestQuery({MAILBOX: mailbox_digest([])}, []))
+
+    assert len(answer.differing[MAILBOX]) == MAX_LISTED_IDS
 
 
 def test_a_stand_in_counts_what_it_holds_for_others_without_a_hint(

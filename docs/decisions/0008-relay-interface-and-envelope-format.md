@@ -63,6 +63,9 @@ The first 98 bytes are authenticated as associated data, so a relay that edits
 them breaks decryption. The details are in `core/crypto/wire.py` and
 [ADR-0015](0015-how-the-cryptography-is-used.md).
 
+> **Amended by [ADR-0035](0035-relays-name-a-copy-by-its-expiry-too.md) (proposed):** in
+> phase 2 the id that relays use also covers the expiry.
+
 **`envelope_id` is the BLAKE2b hash of the envelope bytes.** Identity is
 content, which gives idempotent storage, duplicate suppression across relays,
 and a client seen-set that needs no coordination.

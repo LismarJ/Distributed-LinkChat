@@ -6,6 +6,7 @@ sees them only as a person could: the pages of the clients and `inspect`.
 
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import shutil
@@ -16,6 +17,7 @@ import urllib.error
 import urllib.request
 from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -38,6 +40,10 @@ WAIT_S = 60.0
 """How long anything may take. A client waits up to 30 s between two attempts to send."""
 
 POLL_S = 0.25
+
+BURST = 100
+"""Messages in a burst. They take ten seconds, longer than any script takes to kill."""
+
 HTTP_TIMEOUT_S = 10.0
 COMMAND_TIMEOUT_S = 120.0
 
@@ -204,8 +210,11 @@ class User:
             data=None if body is None else json.dumps(body).encode(),
             headers={"Content-Type": "application/json"},
         )
-        with urllib.request.urlopen(request, timeout=HTTP_TIMEOUT_S) as answer:
-            return json.load(answer)
+        try:
+            with urllib.request.urlopen(request, timeout=HTTP_TIMEOUT_S) as answer:
+                return json.load(answer)
+        except http.client.HTTPException as error:  # it died in the middle of the answer
+            raise ConnectionError(f"{self.name}: {error}") from error
 
     def send(self, text: str) -> None:
         self.call(f"/conversations/{self.peer}/messages", {"text": text})
@@ -429,42 +438,44 @@ END
     def send(self, user: User, count: int, *, pause_s: float = 0) -> None:
         """`count` more messages from `user`. Returns when the client has taken them.
 
-        Stops early if the client dies.
+        Raises `ScenarioFailed` if it refuses one, and `OSError` if it does not answer.
         """
         for _ in range(count):
             self._numbers[user.name] += 1
             text = f"{user.name} {self._numbers[user.name]}"
-            if not self._send_one(user, text):
-                return
+            self._send_one(user, text)
             self.accepted.append(text)
             time.sleep(pause_s)
 
-    def _send_one(self, user: User, text: str) -> bool:
+    def _send_one(self, user: User, text: str) -> None:
         """The first message needs the other's keys, which may not be published yet."""
         deadline = time.monotonic() + WAIT_S
         while True:
             try:
                 user.send(text)
-                return True
+                return
             except urllib.error.HTTPError as error:
                 if error.code not in (409, 503) or time.monotonic() > deadline:
                     raise ScenarioFailed(f"{user.name}: {error}") from error
                 time.sleep(POLL_S)
-            except OSError:
-                return False
 
-    def burst(self, user: User, count: int = 40, *, before: int = 10) -> threading.Thread:
-        """Send in the background. Returns once `before` messages have been taken."""
+    def burst(self, user: User, *, before: int = 10) -> Future[None]:
+        """Send in the background. Returns once `before` messages have been taken.
+
+        `result()` waits for the rest, and raises what `send` raised.
+        """
         start = len(self.accepted)
-        thread = threading.Thread(
-            target=self.send, args=(user, count), kwargs={"pause_s": 0.1}, daemon=True
-        )
-        thread.start()
-        self.wait(
-            "the first messages",
-            lambda: None if len(self.accepted) >= start + before else "too few",
-        )
-        return thread
+        pool = ThreadPoolExecutor(1)
+        sending = pool.submit(self.send, user, BURST, pause_s=0.1)
+        pool.shutdown(wait=False)
+
+        def problem() -> str | None:
+            if sending.done():
+                sending.result()
+            return None if len(self.accepted) >= start + before else "too few"
+
+        self.wait("the first messages", problem)
+        return sending
 
     @contextmanager
     def writing(self, user: User) -> Iterator[None]:
@@ -526,6 +537,7 @@ END
         self, seen_from: User | int, relays: Iterable[int]
     ) -> dict[int, Status | None]:
         """What those relays answer to a client or another relay. None: no answer."""
+        relays = tuple(relays)
         names = [relay_name(number) for number in relays]
         program = ["python", "-m", "linkchat.native", "inspect", "--json", *names]
         # Exit code 1 only says that a relay did not answer.
@@ -534,7 +546,9 @@ END
         )
         lines = _run(["docker", "exec", container, *program], allowed=(0, 1))
         answers = [json.loads(line) for line in lines.splitlines() if line[:1] == "{"]
-        return {relay_number(a["name"]): a.get("status") for a in answers}
+        status = {relay_number(a["name"]): a.get("status") for a in answers}
+        # Every one that was asked, or the checks would pass over a relay left out.
+        return {number: status.get(number) for number in relays}
 
     def wait_relays(
         self,

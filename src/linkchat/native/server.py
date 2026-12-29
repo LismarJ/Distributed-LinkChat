@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import ssl
+import sys
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, assert_never
 
@@ -88,15 +89,10 @@ class Server:
         self._port = 0
 
     async def listen(self, host: str, port: int) -> None:
-        deadline = REQUEST_DEADLINE_S if self._tls else None
+        # No `ssl=`: asyncio would give us a connection only after its handshake, and
+        # one that never sends a byte would not be counted.
         self._listener = await asyncio.start_server(
-            self._accept,
-            host,
-            port,
-            backlog=MAX_CONNECTIONS,
-            ssl=self._tls,
-            ssl_handshake_timeout=deadline,
-            ssl_shutdown_timeout=deadline,
+            self._accept, host, port, backlog=MAX_CONNECTIONS
         )
         self._port = self._listener.sockets[0].getsockname()[1]
 
@@ -119,6 +115,10 @@ class Server:
         if len(self._connections) >= MAX_CONNECTIONS:
             writer.transport.abort()
             return
+        if self._tls:
+            # What the caller sends now is the handshake: it must wait in the system
+            # until `_serve` starts TLS, or the plain reader would take it.
+            writer.transport.pause_reading()  # type: ignore[attr-defined]
         connection = asyncio.create_task(self._serve(reader, writer))
         self._connections.add(connection)
         connection.add_done_callback(self._connections.discard)
@@ -134,10 +134,12 @@ class Server:
     async def _serve(
         self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
     ) -> None:
-        # So that `drain` waits until everything was handed to the system, and not
-        # only until little is left.
-        writer.transport.set_write_buffer_limits(high=0)
         try:
+            if self._tls:
+                await _start_tls(writer, self._tls)
+            # So that `drain` waits until everything was handed to the system, and
+            # not only until little is left. After TLS, which changes the transport.
+            writer.transport.set_write_buffer_limits(high=0)
             await self._converse(reader, writer)
         except (OSError, asyncio.IncompleteReadError):
             # Too slow, or gone. There is nobody to answer. `TimeoutError` is here too.
@@ -251,6 +253,18 @@ class Server:
                 return await relay.fetch_ids(body.mailbox_id, body.envelope_ids)
             case _:
                 assert_never(op)
+
+
+async def _start_tls(writer: asyncio.StreamWriter, context: ssl.SSLContext) -> None:
+    """The handshake, then TLS on this connection. Each step of it has a deadline."""
+    if sys.version_info >= (3, 12):
+        await writer.start_tls(
+            context,
+            ssl_handshake_timeout=REQUEST_DEADLINE_S,
+            ssl_shutdown_timeout=REQUEST_DEADLINE_S,
+        )
+    else:  # 3.11 cannot shorten the shutdown.
+        await writer.start_tls(context, ssl_handshake_timeout=REQUEST_DEADLINE_S)
 
 
 async def start_server(

@@ -2,23 +2,28 @@
 
 from __future__ import annotations
 
+import asyncio
 import datetime
 import shutil
 import ssl
 import stat
 import sys
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from pathlib import Path
+from typing import Any
 
 import certs
 import pytest
 
+from linkchat.client_app import __main__ as client_program
 from linkchat.core.ports import RelayError, RelayUnreachable, Unauthenticated
 from linkchat.core.roster import CLIENT_CALLER, Address
 from linkchat.core.types import RelayName
-from linkchat.native import tls
+from linkchat.native import __main__ as program
+from linkchat.native import inspection, server, tls
 from linkchat.native.contracts import OPS, Op
+from linkchat.native.peers import connect_peers
 from linkchat.native.server import start_server
 from linkchat.native.settings import BadSetting, for_client, for_inspect, for_relay
 from linkchat.native.transport import Transport
@@ -149,6 +154,36 @@ async def test_a_program_without_tls_gets_nothing(ours: Path, relay: Relay) -> N
     assert relay.calls == []
 
 
+async def test_a_connection_is_counted_before_its_handshake(
+    ours: Path, relay: Relay, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Or a program that only connects could hold any number of them."""
+    monkeypatch.setattr(server, "MAX_CONNECTIONS", 2)
+    async with serving(relay, tls.for_relay(ours / ME, ME).server) as address:
+        silent = [await asyncio.open_connection(*address) for _ in range(3)]
+        async with asyncio.timeout(1):  # far less than the handshake may take
+            with suppress(ConnectionError):
+                assert await silent[2][0].read() == b""
+        for _, writer in silent:
+            writer.close()
+
+
+async def test_what_a_caller_sends_before_the_relay_starts_tls_is_not_lost(
+    ours: Path, relay: Relay, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    start_tls = server._start_tls
+
+    async def late(writer: asyncio.StreamWriter, context: ssl.SSLContext) -> None:
+        await asyncio.sleep(0.1)  # the caller's first bytes have arrived by now
+        await start_tls(writer, context)
+
+    monkeypatch.setattr(server, "_start_tls", late)
+    async with serving(relay, tls.for_relay(ours / ME, ME).server) as address:
+        client = calling(address, tls.for_caller(ours / "clients"))
+        await client.call(ME, Op.STORE, REQUESTS[Op.STORE])
+    assert len(relay.calls) == 1
+
+
 async def test_nothing_older_than_tls_1_3_is_spoken(ours: Path) -> None:
     contexts = tls.for_relay(ours / ME, ME)
     for context in (contexts.server, contexts.peers, tls.for_caller(ours / "clients")):
@@ -181,6 +216,50 @@ def test_without_the_variable_there_is_no_tls() -> None:
     assert for_relay(env).tls is None
     assert for_client({}).tls is None
     assert for_inspect({}).tls is None
+
+
+def test_a_relay_listens_and_calls_with_its_certificates(
+    ours: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    given: dict[str, object] = {}
+
+    def spy(*arguments: Any, **options: Any) -> object:
+        given["calls"] = options["tls"]
+        return connect_peers(*arguments, **options)
+
+    async def serve(_node: object, _roster: object, _port: int, context: object) -> int:
+        given["listens"] = context
+        return 0
+
+    monkeypatch.setattr(program, "connect_peers", spy)
+    monkeypatch.setattr(program, "_serve", serve)
+    monkeypatch.setattr(program, "log_to_stdout", lambda *_: None)
+
+    assert program.main(["relay"], relay_env(ours / ME)) == 0
+    assert isinstance(given["calls"], ssl.SSLContext)
+    assert isinstance(given["listens"], ssl.SSLContext)
+
+
+@pytest.mark.parametrize("who", ["inspect", "the client"])
+def test_a_program_that_calls_checks_who_answers(
+    ours: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, who: str
+) -> None:
+    class Reached(Exception):
+        pass
+
+    def connect_directory(*_: object, tls: object, **__: object) -> None:
+        assert isinstance(tls, ssl.SSLContext)
+        raise Reached
+
+    env = {
+        "LINKCHAT_CERTS_DIR": str(ours / "clients"),
+        "LINKCHAT_DATA_DIR": str(tmp_path),
+    }
+    monkeypatch.setattr(inspection, "connect_directory", connect_directory)
+    monkeypatch.setattr(client_program, "connect_directory", connect_directory)
+
+    with pytest.raises(Reached):
+        program.main(["inspect"], env) if who == "inspect" else client_program.main(env)
 
 
 def refusal(folder: Path) -> str:

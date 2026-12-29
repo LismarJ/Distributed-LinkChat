@@ -22,11 +22,28 @@ in some conditions. **Low:** an annoyance.
 | # | Problem | Severity | Who fixes it, and when |
 |---|---|---|---|
 | K8 | One test fails on Windows | Low | Not assigned |
+| K33 | Junk can make a client lose messages of a long backlog | High | Not assigned |
 
 ### K8. One test fails on Windows
 
 `test_an_answer_nobody_takes_does_not_keep_its_place` always fails there and passes in CI, which
 runs Linux. We have not looked for the cause.
+
+### K33. Junk can make a client lose messages of a long backlog
+
+A client opens nothing newer than the end of a full answer, because it keeps the keys of at most
+1 000 messages that it jumps over (K32). There is one exception: if nothing older opened, it goes on
+with the newer ones, so that junk cannot stop a mailbox. A stranger can use that exception. They store
+128 pieces of junk that expire before the real messages, the client sees only junk from that relay,
+opens newer messages from the others, and throws away keys that it still needed.
+
+Measured on 28 December on the fake network, with the real limits: 2 100 messages waited, a third on
+each of three relays, one copy each. Junk went to the first relay in two rounds, 256 pieces. When it
+was gone, 1 828 messages could be opened and 272 never could. Without junk all 2 100 opened, and with
+1 500 waiting none was lost.
+
+It needs more than 1 000 waiting messages, and room for the junk on every relay that has the oldest
+ones. We did not try it with three copies of each message, or in Docker.
 
 ## 2. Not built yet
 
@@ -114,6 +131,9 @@ K2 as well. Remember it when phase 3 compares the two versions.
 | K26c: some log lines held the text of an error, which a relay can choose | `e1e9455`: only the type of the error |
 | K26d, f and g: `status.sh 5` found no relay, `xeddsa` was not declared, and two behaviours had no test | `57da2a7`, and `e1e9455` for the test of a port in use |
 | K26e: three variables of `scripts/native/env.sh` had no user | They stay. The scenarios of S6 set them, to run a second system next to yours |
+| An outsider could store a real envelope again to expire sooner, and that copy counted as one of the three. A `sent` message was lost, and no relay noticed ([review of S0](reports/phase-2-review/S0-review.md), 1) | `c6ed1c0`: relays name a copy by its bytes and its expiry |
+| New messages waited behind messages already read: 7 s behind 1 000, and for ever if someone stored them again (review of S0, 2) | `00e2b7d` and `c28d32b`: no wait, and at most 63 rounds during an attack ([ADR-0035](decisions/0035-relays-name-a-copy-by-its-expiry-too.md)) |
+| Scenarios printed PASS when a client stopped taking messages, when `inspect` said nothing about a relay, when no fault was applied, and when a name was given twice ([review of S6](reports/phase-2-review/S6-review.md), 1, 2, 3 and 6) | `9a11de2` |
 | K26h: documents named scripts that no longer exist, or lacked some | `CONTRIBUTING.md`, `methodology-compliance.md` and this record |
 | K12: a program that said it was a relay was believed. A stranger could download mailboxes, store without limits and confirm messages that it threw away | `2d58f99`: relays prove who they are with certificates (`native/tls.py`) |
 | K5, first half: `LINKCHAT_CERTS_DIR` did nothing, and a relay without its folder started and did not say so | `2d58f99`: it does not start |

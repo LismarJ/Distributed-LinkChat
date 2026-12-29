@@ -139,8 +139,9 @@ class Record:
     """One stored envelope, as it travels between processes.
 
     `envelope` is opaque bytes of a fixed size. A relay never learns anything
-    from it, and `envelope_id` is its content hash, which is what makes `store`
-    idempotent.
+    from it. `envelope_id` is `envelope.record_id`: the hash of the bytes and the expiry,
+    which is what makes `store` idempotent. It is not the id that a client gives the
+    message, which covers only the bytes (ADR-0035).
     """
 
     mailbox_id: MailboxId

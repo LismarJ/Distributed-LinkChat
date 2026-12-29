@@ -1,7 +1,8 @@
 """What repair decides: whom to compare with, what to copy, and what counts as safe.
 
-The graded part of blueprint S5 (Report 4, section 3.14). Everything here is pure: no
-calls, no clock, no store. `repair.py` makes the calls and does what this says.
+The rules of repair (Report 4, section 3.14). No calls, no clock, no store:
+`repair.py` makes the calls and does what this says, and `ConfirmationBook` remembers
+what the peers answered.
 `tests/test_repair_plan.py` pins the behaviour, and `tests/test_fuzz_partitions.py`
 says whether it is enough.
 """
@@ -11,10 +12,34 @@ from __future__ import annotations
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field
+from types import MappingProxyType
 from typing import NamedTuple
 
+from .constants import WRITE_COPIES
 from .ring import target_set
 from .types import EnvelopeId, Epoch, MailboxId, RelayName
+
+Full = Mapping[MailboxId, AbstractSet[RelayName]]
+"""For each mailbox, the relays that refused a copy of it for lack of room."""
+
+_NONE_FULL: Full = MappingProxyType({})
+
+
+def targets(
+    mailbox_id: MailboxId,
+    names: Sequence[RelayName],
+    reachable: AbstractSet[RelayName],
+    full: Full = _NONE_FULL,
+    *,
+    trying: RelayName | None = None,
+) -> tuple[RelayName, ...]:
+    """The `target_set` of a mailbox, where a full relay leaves its place to the next.
+
+    `trying` is the relay being visited. It is offered the copy even if it refused
+    before, which is how it takes its place back.
+    """
+    out = full.get(mailbox_id, frozenset()) - {trying}
+    return target_set(mailbox_id, names, reachable - out)
 
 
 def to_compare(
@@ -22,6 +47,7 @@ def to_compare(
     mailboxes: Iterable[MailboxId],
     names: Sequence[RelayName],
     reachable: AbstractSet[RelayName],
+    full: Full = _NONE_FULL,
 ) -> list[MailboxId]:
     """The sweep plan: which of our `mailboxes` to compare with `peer` now.
 
@@ -29,7 +55,9 @@ def to_compare(
     `reachable` includes this relay. What this relay has and does not belong here is
     compared too, because it may be the only copy left.
     """
-    return [m for m in mailboxes if peer in target_set(m, names, reachable)]
+    return [
+        m for m in mailboxes if peer in targets(m, names, reachable, full, trying=peer)
+    ]
 
 
 class Difference(NamedTuple):
@@ -51,7 +79,7 @@ def difference(
     """The diff of one mailbox. `theirs` is everything the peer holds of it.
 
     `we_belong` says whether this relay is in the mailbox's target set. If it is not,
-    it gives and asks for nothing: a copy here would be one more extra copy.
+    it still gives, but asks for nothing: a copy here would be one more extra copy.
 
     Nothing is ever deleted because of a difference (freeze, section 4, rule 2).
     """
@@ -71,16 +99,28 @@ class _Run:
 
 
 class ConfirmationBook:
-    """Which peer said that it holds which record, and in which of its runs.
+    """Which peer said that it holds which record, in which of its runs, and which
+    peer had no room.
 
-    It only feeds `under_replicated`. No copy is ever deleted because of it, so a
-    mistake here makes a counter wrong and loses nothing.
+    It feeds `under_replicated`, and `full` decides who stands in during repair. No
+    copy is ever deleted because of it, so a mistake here loses nothing by itself.
     """
 
     def __init__(self, this_relay: RelayName, names: Sequence[RelayName]) -> None:
         self._this_relay = this_relay
         self._names = tuple(names)
         self._runs: dict[RelayName, _Run] = {}
+        self.full: dict[MailboxId, set[RelayName]] = {}
+        """Who refused a copy of which mailbox and has taken none since."""
+
+    def refused(self, peer: RelayName, mailbox_id: MailboxId) -> None:
+        """`peer` had no room for a copy of this mailbox."""
+        self.full.setdefault(mailbox_id, set()).add(peer)
+
+    def made_room(self, peer: RelayName, mailbox_id: MailboxId) -> None:
+        """`peer` has what we offered of this mailbox, or lacks none of it."""
+        if mailbox_id in self.full:
+            self.full[mailbox_id].discard(peer)
 
     def confirm(
         self,
@@ -110,6 +150,7 @@ class ConfirmationBook:
                 m: ids.intersection(held.get(m, ())) for m, ids in run.confirmed.items()
             }
             run.confirmed = {mailbox_id: ids for mailbox_id, ids in still.items() if ids}
+        self.full = {m: who for m, who in self.full.items() if m in held and who}
 
     def __len__(self) -> int:
         """How many confirmations it remembers: one per peer and record."""
@@ -127,12 +168,14 @@ class ConfirmationBook:
         the record in the run that `epochs` says it is in now, however long ago. A
         restarted relay is empty, so what its last run confirmed is worth nothing.
 
-        `reachable` includes this relay and has at least three names.
+        `reachable` includes this relay. With fewer than three targets there is nowhere
+        to put three copies, so every record counts.
         """
         short = 0
         for mailbox_id, ids in held.items():
-            safe = set(ids)
-            for relay in target_set(mailbox_id, self._names, reachable):
+            chosen = targets(mailbox_id, self._names, reachable, self.full)
+            safe = set(ids) if len(chosen) == WRITE_COPIES else set()
+            for relay in chosen:
                 if relay != self._this_relay:
                     safe &= self._confirmed(relay, epochs.get(relay), mailbox_id)
             short += len(ids) - len(safe)

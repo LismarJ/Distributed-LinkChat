@@ -12,9 +12,10 @@ length. Padding the ciphertext instead would leak the true length through the
 padding offset, which is the mistake this layout avoids. SimpleX pads for the
 same reason.
 
-**Identity is content.** `envelope_id` is a hash of the envelope bytes. That is
-what makes every relay operation idempotent, which is what lets us retry a call
-whose outcome Ray could not tell us (fault-tolerance.md case 1).
+**Identity is content.** `envelope_id` is a hash of the envelope bytes, and names a
+message in the clients. `record_id` also covers the expiry, and names what a relay
+keeps (ADR-0035). That is what makes every relay operation idempotent, which is what
+lets us retry a call whose outcome we never learned (fault-tolerance.md case 1).
 
 Stdlib only, on purpose: this module is the one both work tracks depend on, so
 it must not wait on the cryptography library decision or on msgpack.
@@ -23,6 +24,7 @@ it must not wait on the cryptography library decision or on msgpack.
 from __future__ import annotations
 
 import hashlib
+import struct
 
 from .types import EnvelopeId
 
@@ -155,6 +157,17 @@ def envelope_id(envelope: bytes) -> EnvelopeId:
     return EnvelopeId(
         hashlib.blake2b(envelope, digest_size=ENVELOPE_ID_BYTES).hexdigest()
     )
+
+
+def record_id(envelope: bytes, expires_at: float) -> EnvelopeId:
+    """The id under which relays keep these bytes until then.
+
+    With the bytes alone, anyone could store a real envelope again to expire sooner, and
+    relays would take that copy for the one its sender made.
+    """
+    expiry = struct.pack(">d", expires_at)
+    digest = hashlib.blake2b(expiry + envelope, digest_size=ENVELOPE_ID_BYTES)
+    return EnvelopeId(digest.hexdigest())
 
 
 def check_envelope_size(envelope: bytes) -> None:
