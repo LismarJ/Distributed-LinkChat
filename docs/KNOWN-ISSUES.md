@@ -23,6 +23,7 @@ in some conditions. **Low:** an annoyance.
 |---|---|---|---|
 | K5 | The relay ignores one setting | Low | Not assigned. It ends with S2b |
 | K8 | One test fails on Windows | Low | Not assigned |
+| K33 | Junk can make a client lose messages of a long backlog | High | Not assigned |
 
 ### K5. The relay ignores one setting
 
@@ -33,6 +34,22 @@ starts without encryption and does not say so.
 
 `test_an_answer_nobody_takes_does_not_keep_its_place` always fails there and passes in CI, which
 runs Linux. We have not looked for the cause.
+
+### K33. Junk can make a client lose messages of a long backlog
+
+A client opens nothing newer than the end of a full answer, because it keeps the keys of at most
+1 000 messages that it jumps over (K32). There is one exception: if nothing older opened, it goes on
+with the newer ones, so that junk cannot stop a mailbox. A stranger can use that exception. They store
+128 pieces of junk that expire before the real messages, the client sees only junk from that relay,
+opens newer messages from the others, and throws away keys that it still needed.
+
+Measured on 28 December on the fake network, with the real limits: 2 100 messages waited, a third on
+each of three relays, one copy each. Junk went to the first relay in two rounds, 256 pieces. When it
+was gone, 1 828 messages could be opened and 272 never could. Without junk all 2 100 opened, and with
+1 500 waiting none was lost.
+
+It needs more than 1 000 waiting messages, and room for the junk on every relay that has the oldest
+ones. We did not try it with three copies of each message, or in Docker.
 
 ## 2. Not built yet
 
