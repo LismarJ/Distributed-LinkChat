@@ -4,8 +4,12 @@ from __future__ import annotations
 
 import asyncio
 
-from linkchat.core.types import RelayName
+from linkchat.core.roster import DEFAULT_RELAY_NAMES, Roster
+from linkchat.core.types import Epoch, RelayName
+from linkchat.native.relay import RelayNode
 from linkchat.native.visits import Visits
+
+from .fakes.transport import FakeCluster
 
 A, B, C = (RelayName(f"relay-{letter}") for letter in "abc")
 AT_ONCE_S = 1.0
@@ -16,6 +20,42 @@ NEVER_S = 60.0
 async def visited(visits: Visits, times: int) -> list[RelayName | None]:
     async with asyncio.timeout(AT_ONCE_S):
         return [await visits.next() for _ in range(times)]
+
+
+def a_relay_that_sees_one_peer() -> tuple[RelayNode, RelayName]:
+    """With a pause between visits far longer than a test waits."""
+    first, peer = DEFAULT_RELAY_NAMES[:2]
+    cluster = FakeCluster()
+    node = RelayNode(
+        first, Roster.default(), cluster.peers(first), repair_interval_s=NEVER_S
+    )
+    for _ in range(2):
+        node.view.hit(peer, Epoch(1))
+    return node, peer
+
+
+async def test_a_relay_waits_after_it_has_visited_everyone() -> None:
+    node, _ = a_relay_that_sees_one_peer()
+    async with asyncio.timeout(AT_ONCE_S):
+        await node._repair_round()  # it came into view: at once
+
+    waiting = asyncio.ensure_future(node._repair_round())
+    await asyncio.sleep(0.02)
+
+    assert not waiting.done()
+    waiting.cancel()
+
+
+async def test_a_peer_that_restarted_is_visited_at_once() -> None:
+    """It is empty, and may have to hold what we have."""
+    node, peer = a_relay_that_sees_one_peer()
+    async with asyncio.timeout(AT_ONCE_S):
+        await node._repair_round()
+
+    node.view.hit(peer, Epoch(2))
+
+    async with asyncio.timeout(AT_ONCE_S):
+        await node._repair_round()
 
 
 async def test_every_peer_has_its_turn() -> None:

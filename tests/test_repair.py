@@ -82,7 +82,7 @@ async def test_resync_survives_a_down_peer():
 async def test_resync_gives_up_on_a_peer_that_hangs_and_keeps_the_rest():
     cluster = FakeCluster(SystemClock())
     mailbox = MailboxId(R6_MAILBOX)
-    first, hung, holder = primaries(mailbox, DEFAULT_RELAY_NAMES)
+    first, holder, hung = primaries(mailbox, DEFAULT_RELAY_NAMES)
     record = make_record(mailbox=mailbox, expires_at=time.time() + 600)
     cluster.stores[holder].absorb([record])
     cluster.faults.latency[hung] = 60
@@ -114,6 +114,13 @@ def holders(cluster: FakeCluster, record: Record) -> set[RelayName]:
         for name, store in cluster.stores.items()
         if store.has(record.mailbox_id, record.envelope_id)
     }
+
+
+def with_room_for(cluster: FakeCluster, relay: RelayName, records: int) -> None:
+    store = MailboxStore(
+        relay, DEFAULT_RELAY_NAMES, cluster.clock, max_records_total=records
+    )
+    cluster.give_store(relay, store)
 
 
 def repair_of(
@@ -226,6 +233,7 @@ async def test_a_peer_that_compares_nothing_ends_the_round() -> None:
         async def digest(
             self, peer: RelayName, query: DigestQuery
         ) -> PeerReply[DigestAnswer]:
+            await asyncio.sleep(0)  # so that a repair that asks for ever can be stopped
             answer = DigestAnswer(frozenset(), {}, frozenset())
             return PeerReply(cluster.epochs[peer], answer)
 
@@ -279,10 +287,14 @@ async def test_a_record_read_during_the_round_is_not_given_back() -> None:
     class ReadMeanwhile:
         digest = real.digest
 
+        read = False
+
         async def push(self, peer, batch):
             reply = await real.push(peer, batch)
-            for relay in (FIRST, SECOND):
-                cluster.stores[relay].ack(MAILBOX, [r.envelope_id for r in many])
+            if not self.read:  # once: a later push must not bring anything back
+                self.read = True
+                for relay in (FIRST, SECOND):
+                    cluster.stores[relay].ack(MAILBOX, [r.envelope_id for r in many])
             return reply
 
     repair = repair_of(cluster, FIRST, ReadMeanwhile())  # type: ignore[arg-type]
@@ -359,6 +371,119 @@ async def test_a_peer_that_goes_silent_ends_the_round_without_an_error(
     cluster.revive(SECOND)
     await one_round(cluster, FIRST, SECOND)
     assert ids(cluster, FIRST) == ids(cluster, SECOND) == {r.envelope_id for r in many}
+
+
+async def test_a_mailbox_that_was_not_compared_is_not_confirmed() -> None:
+    """Rule 11: absent is not equal."""
+    cluster = FakeCluster()
+    one, two = records(1)[0], records(1, "cd" * 32)[0]
+    both = {record.mailbox_id for record in (one, two)}
+    cluster.stores[FIRST].absorb([one, two])
+
+    class OneThenNothing:
+        answered = False
+
+        async def digest(
+            self, peer: RelayName, query: DigestQuery
+        ) -> PeerReply[DigestAnswer]:
+            if self.answered:
+                raise RelayBusy("no more")
+            self.answered = True
+            first = frozenset(list(query.mailboxes)[:1])
+            return PeerReply(cluster.epochs[peer], DigestAnswer(first, {}, frozenset()))
+
+    third = next(
+        relay
+        for relay in DEFAULT_RELAY_NAMES
+        if all(relay in primaries(m, DEFAULT_RELAY_NAMES) for m in both)
+        and relay != FIRST
+    )
+    repair = repair_of(cluster, FIRST, OneThenNothing())  # type: ignore[arg-type]
+    await repair.round(third, frozenset(DEFAULT_RELAY_NAMES) - {FIRST})
+
+    assert len(repair._book) == 1
+
+
+async def test_what_is_no_longer_held_is_forgotten_at_the_next_round() -> None:
+    """Or the memory would grow with every message that ever passed through."""
+    cluster = FakeCluster()
+    record = records(1)[0]
+    cluster.stores[FIRST].absorb([record])
+    repair = repair_of(cluster, FIRST)
+    await repair.round(SECOND, OTHERS - {FIRST})
+    assert len(repair._book) == 1
+
+    cluster.stores[FIRST].ack(MAILBOX, [record.envelope_id])
+    await repair.round(SECOND, OTHERS - {FIRST})
+
+    assert len(repair._book) == 0
+
+
+async def test_a_copy_that_a_full_relay_refused_is_not_a_confirmation() -> None:
+    cluster = FakeCluster()
+    with_room_for(cluster, SECOND, 0)
+    cluster.stores[FIRST].absorb(records(1))
+    repair = repair_of(cluster, FIRST)
+
+    await repair.round(SECOND, OTHERS - {FIRST})
+
+    assert len(repair._book) == 0
+
+
+async def test_a_round_takes_what_is_missing_from_every_mailbox() -> None:
+    cluster = FakeCluster()
+    boxes = [
+        m
+        for m in (MailboxId(f"{n:064x}") for n in range(200))
+        if {FIRST, SECOND} <= set(primaries(m, DEFAULT_RELAY_NAMES))
+    ][:3]
+    for box in boxes:
+        ours, theirs = records(2, box)
+        cluster.stores[FIRST].absorb([ours])
+        cluster.stores[SECOND].absorb([ours, theirs])
+
+    report = await one_round(cluster, FIRST, SECOND)
+
+    assert report.taken == len(boxes)
+
+
+async def test_a_visit_says_what_it_did(caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.INFO)
+    cluster = FakeCluster()
+    same = next(
+        m
+        for m in (MailboxId(f"{n:064x}") for n in range(200))
+        if {FIRST, SECOND} <= set(primaries(m, DEFAULT_RELAY_NAMES))
+    )
+    differing = records(5)
+    cluster.stores[FIRST].absorb(differing[:2] + records(1, same))
+    cluster.stores[SECOND].absorb(differing[2:] + records(1, same))
+    await cluster.probe_until_settled()
+
+    await cluster.nodes[FIRST]._visit(SECOND)
+
+    lines = {
+        r.message: r.__dict__["fields"] for r in caplog.records if r.message[:3] == "ae."
+    }
+    assert lines == {
+        "ae.round": {"peer": SECOND, "compared": 2, "differing": 1, "taken": 3},
+        "ae.push": {"peer": SECOND, "records": 2, "bundles": 0},
+    }
+
+
+async def test_a_bug_in_repair_reaches_the_loop() -> None:
+    """Only what a relay may answer is swallowed. A bug must end the round, so that
+    the loop counts it and gives up after enough of them."""
+    cluster = FakeCluster()
+    cluster.stores[FIRST].absorb(records(1))
+
+    class Broken:
+        async def digest(self, peer: RelayName, query: DigestQuery) -> object:
+            raise KeyError("a bug")
+
+    repair = repair_of(cluster, FIRST, Broken())  # type: ignore[arg-type]
+    with pytest.raises(KeyError):
+        await repair.round(SECOND, OTHERS - {FIRST})
 
 
 async def test_a_relay_that_is_full_refuses_and_the_copy_is_kept() -> None:
@@ -577,13 +702,6 @@ async def test_two_failures_cannot_lose_a_confirmed_message_across_repair() -> N
 
     assert {FIRST, FOURTH} <= holders(cluster, record)
     assert len(holders(cluster, record)) >= 3
-
-
-def with_room_for(cluster: FakeCluster, relay: RelayName, records: int) -> None:
-    store = MailboxStore(
-        relay, DEFAULT_RELAY_NAMES, cluster.clock, max_records_total=records
-    )
-    cluster.give_store(relay, store)
 
 
 async def test_a_full_relay_gives_its_place_to_the_next() -> None:

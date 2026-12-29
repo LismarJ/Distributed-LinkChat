@@ -119,6 +119,28 @@ def test_a_target_whose_run_is_not_known_does_not_count() -> None:
     assert a_book(SECOND, THIRD).under_replicated(HELD, EVERYONE, unseen) == 1
 
 
+def test_a_new_run_starts_with_nothing_confirmed() -> None:
+    """A restarted relay is empty. What its last run confirmed must not be carried
+    over by the first thing the new one confirms."""
+    book = a_book(SECOND, THIRD)
+    book.confirm(THIRD, Epoch(99), MAILBOX, [TWO])
+    now = EPOCHS | {THIRD: Epoch(99)}
+    assert book.under_replicated(HELD, EVERYONE, now) == 1
+
+
+def test_a_confirmation_in_one_mailbox_says_nothing_of_another() -> None:
+    """Rule 9, where only the mailbox tells the two records apart: the same three
+    relays are the targets of both."""
+    twin = next(
+        mailbox
+        for n in range(10_000)
+        if (mailbox := MailboxId(f"{n:064x}")) != MAILBOX
+        and set(preference_list(mailbox, NAMES)[:3]) == {ME, SECOND, THIRD}
+    )
+    held = {MAILBOX: [ONE], twin: [ONE]}
+    assert a_book(SECOND, THIRD).under_replicated(held, EVERYONE, EPOCHS) == 1
+
+
 def test_the_same_envelope_in_another_mailbox_is_another_record() -> None:
     """Rule 9: the id alone does not say which copy was confirmed."""
     held = {MAILBOX: [ONE], OTHER: [ONE]}

@@ -36,11 +36,12 @@ from linkchat.core.ports import (
 from linkchat.core.ring import primaries
 from linkchat.core.roster import DEFAULT_RELAY_NAMES, Address, Roster
 from linkchat.core.types import Credential, MailboxId, RelayName, UserId
-from linkchat.native.__main__ import _serve, main
+from linkchat.native.__main__ import _relay, _serve, main
 from linkchat.native.logs import JsonLines
 from linkchat.native.peers import connect_peers
 from linkchat.native.relay import RelayNode
 from linkchat.native.server import Server, start_server
+from linkchat.native.settings import for_relay
 
 from .conftest import make_record
 
@@ -281,6 +282,26 @@ async def test_a_relay_whose_work_fails_exits_1_and_says_where(
     assert json.loads(line)["error"] == "KeyError"
     assert "test_native_relay.py:" in json.loads(line)["where"]
     assert MAILBOX not in line
+
+
+def test_the_relay_is_built_with_every_timing_that_is_set() -> None:
+    """A setting that is read and not passed on looks like it works."""
+    settings = for_relay(
+        {
+            "LINKCHAT_NODE_NAME": DEFAULT_RELAY_NAMES[0],
+            "LINKCHAT_PROBE_INTERVAL_S": "11",
+            "LINKCHAT_SYNC_DEADLINE_S": "12",
+            "LINKCHAT_REPAIR_INTERVAL_S": "13",
+            "LINKCHAT_MISSES_TO_UNREACHABLE": "4",
+            "LINKCHAT_HITS_TO_REACHABLE": "5",
+        }
+    )
+
+    node = _relay(settings)
+
+    timings = (node._probe_interval_s, node._sync_deadline_s, node._visits._interval_s)
+    assert timings == (11.0, 12.0, 13.0)
+    assert node.view._needed == {True: 5, False: 4}
 
 
 # -- seven relays -----------------------------------------------------------
