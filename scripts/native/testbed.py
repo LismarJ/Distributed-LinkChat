@@ -8,21 +8,28 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import threading
 import time
 import urllib.error
 import urllib.request
 from collections import Counter
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 HERE = Path(__file__).resolve().parent
 
+BASH = shutil.which("bash") or "bash"
+"""The one on the PATH. On Windows, plain `bash` would be the one of WSL."""
+
 PREFIX = "linkchat-test"
 """As in `scenario.sh`. Never the prefix of a system that someone uses."""
+
+BROKEN_IMAGE = f"{PREFIX}:broken-repair"
 
 BASE_PORT = int(os.environ.get("LINKCHAT_CLIENT_BASE_PORT", "8200"))
 RELAYS = tuple(range(7))
@@ -36,6 +43,9 @@ COMMAND_TIMEOUT_S = 120.0
 
 Status = Mapping[str, Any]
 """One relay's answer to `inspect --json`."""
+
+Event = Mapping[str, Any]
+"""One line of a relay's log."""
 
 
 class ScenarioFailed(Exception):
@@ -117,6 +127,29 @@ def convergence_problem(statuses: Mapping[int, Status | None]) -> str | None:
     return None
 
 
+def copies_problem(
+    statuses: Mapping[int, Status | None], holders: Iterable[int], count: int
+) -> str | None:
+    """Each of `holders` must have at least `count` messages."""
+    for number in holders:
+        status = statuses.get(number)
+        if status is None:
+            return f"relay {number} does not answer"
+        if status["records"] < count:
+            return f"relay {number} has {status['records']} of the {count} messages"
+    return None
+
+
+def leftover_problem(statuses: Mapping[int, Status | None]) -> str | None:
+    """As `convergence_problem`, and everything was delivered, so nobody keeps any."""
+    if problem := convergence_problem(statuses):
+        return problem
+    for number, status in statuses.items():
+        if status and status["records"]:
+            return f"relay {number} still holds {status['records']} message(s)"
+    return None
+
+
 def split_problem(
     statuses: Mapping[int, Status | None], sides: Sequence[Iterable[int]]
 ) -> str | None:
@@ -190,12 +223,15 @@ class User:
             for message in self.call(f"/conversations/{self.peer}")["messages"]
         ]
 
+    def preference(self) -> list[int]:
+        """The seven relays, in the order in which this user's messages try them."""
+        relays = self.call(f"/relays?peer={self.peer}")
+        relays.sort(key=lambda relay: relay["rank"])
+        return [relay_number(relay["name"]) for relay in relays]
+
     def primaries(self) -> list[int]:
         """The three relays where this user's messages go first."""
-        relays = self.call(f"/relays?peer={self.peer}")
-        holders = [relay for relay in relays if relay["holds_mailbox"]]
-        holders.sort(key=lambda relay: relay["rank"])
-        return [relay_number(relay["name"]) for relay in holders]
+        return self.preference()[:3]
 
 
 @dataclass
@@ -234,26 +270,36 @@ class Testbed:
             f"{PREFIX}-native-client-{user.index}" for user in (self.alice, self.bob)
         ]
         _run(["docker", "volume", "rm", "--force", *volumes])
+        _run(["docker", "image", "rm", "--force", BROKEN_IMAGE], allowed=(0, 1))
 
     def script(self, name: str, *arguments: object) -> str:
-        return _run(["bash", str(HERE / name), *map(str, arguments)])
+        return _run([BASH, str(HERE / name), *map(str, arguments)])
+
+    def events(self, relay: int, name: str, *, since: float = 0) -> list[Event]:
+        """The lines called `name` in the log of a relay, also of a dead one."""
+        lines = _run(["docker", "logs", relay_name(relay)]).splitlines()
+        events = [json.loads(line) for line in lines if line[:1] == "{"]
+        return [e for e in events if e["event"] == name and e["ts"] >= since]
 
     def missed_by(self, relay: int, *, since: float) -> list[int]:
         """The relays that wrote in their log that they lost `relay`."""
-        missed = []
-        for other in RELAYS:
-            if other == relay:
-                continue
-            lines = _run(["docker", "logs", relay_name(other)]).splitlines()
-            events = [json.loads(line) for line in lines if line[:1] == "{"]
-            if any(
-                event["event"] == "probe.unreachable"
-                and event["peer"] == relay_name(relay)
-                and event["ts"] >= since
-                for event in events
-            ):
-                missed.append(other)
-        return missed
+        return [
+            other
+            for other in RELAYS
+            if other != relay
+            and any(
+                event["peer"] == relay_name(relay)
+                for event in self.events(other, "probe.unreachable", since=since)
+            )
+        ]
+
+    def outcomes(self, *, since: float = 0) -> Counter[str]:
+        """What the relays did with every copy that a client offered them."""
+        return Counter(
+            str(event["outcome"])
+            for relay in RELAYS
+            for event in self.events(relay, "store", since=since)
+        )
 
     def logs(self) -> str:
         """The last lines of every container, for when something failed."""
@@ -284,8 +330,38 @@ class Testbed:
         )
 
     def write_faults(self, rules: list[dict[str, object]]) -> None:
-        command = 'source "$1/env.sh"; write_faults "$2"'
-        _run(["bash", "-euc", command, "bash", str(HERE), json.dumps(rules)])
+        self._with_env('write_faults "$1"', json.dumps(rules))
+
+    def stranger(self, *arguments: object, given: str = "") -> str:
+        """Run `stranger.py` in a new container. `given` is what it reads."""
+        command = """
+            docker run --rm --interactive --label "${LABEL}" --network "${NETWORK}" \\
+                --env "LINKCHAT_RELAYS=$(roster)" --entrypoint python "${IMAGE}" -c "$@"
+        """
+        program = (HERE / "stranger.py").read_text(encoding="utf-8")
+        return self._with_env(command, program, *map(str, arguments), given=given)
+
+    def start_relay_with_broken_repair(self, relay: int) -> None:
+        """From an image that differs from ours only in the program it starts."""
+        command = """
+            docker build --quiet --tag "$2" --file - "${HERE}" <<END
+FROM ${IMAGE}
+COPY broken_repair.py /app/
+ENTRYPOINT ["python", "/app/broken_repair.py"]
+END
+            LINKCHAT_IMAGE="$2" "${HERE}/up-relay.sh" "$1"
+        """
+        self._with_env(command, str(relay), BROKEN_IMAGE)
+        self.say(f"started a new, empty relay {relay} whose repair always fails")
+
+    def exit_code(self, relay: int) -> int:
+        """Waits until its program ends by itself."""
+        return int(_run(["docker", "wait", relay_name(relay)]))
+
+    def _with_env(self, command: str, *arguments: str, given: str = "") -> str:
+        """Run a few lines of bash that need the names and addresses of `env.sh`."""
+        lines = f'HERE="$1"; shift; source "${{HERE}}/env.sh"\n{command}'
+        return _run([BASH, "-euc", lines, "bash", str(HERE), *arguments], given=given)
 
     def split(self, side: Sequence[int], other: Sequence[int], *, real: bool) -> None:
         """Bob and the relays of `side` on one side; alice and `other` on the other."""
@@ -375,17 +451,42 @@ class Testbed:
         )
         return thread
 
+    @contextmanager
+    def writing(self, user: User) -> Iterator[None]:
+        """`user` writes all the time that the block lasts."""
+        stop = threading.Event()
+        errors: list[Exception] = []
+
+        def write() -> None:
+            try:
+                while not stop.is_set():
+                    self.send(user, 1, pause_s=0.1)
+            except Exception as error:
+                errors.append(error)
+
+        thread = threading.Thread(target=write, daemon=True)
+        thread.start()
+        try:
+            yield
+        finally:
+            stop.set()
+            thread.join()
+        if errors:
+            raise errors[0]
+
     # -- waiting and checking -------------------------------------------------
 
-    def wait(self, what: str, problem: Callable[[], str | None]) -> None:
-        """Until there is no problem. Fails with the last one after `WAIT_S`."""
-        deadline = time.monotonic() + WAIT_S
+    def wait(
+        self, what: str, problem: Callable[[], str | None], *, limit_s: float = WAIT_S
+    ) -> None:
+        """Until there is no problem. Fails with the last one after `limit_s`."""
+        deadline = time.monotonic() + limit_s
         while (last := problem()) is not None:
             if time.monotonic() > deadline:
-                raise ScenarioFailed(f"waited {WAIT_S:.0f} s for {what}: {last}")
+                raise ScenarioFailed(f"waited {limit_s:.0f} s for {what}: {last}")
             time.sleep(POLL_S)
 
-    def wait_sent(self, user: User) -> None:
+    def wait_sent(self, user: User, *, limit_s: float = WAIT_S) -> None:
         """Until three relays have confirmed every message of `user`."""
 
         def problem() -> str | None:
@@ -393,15 +494,15 @@ class Testbed:
             return f"still pending: {_some(waiting)}" if waiting else None
 
         started = time.monotonic()
-        self.wait(f"{user.name}'s messages to be sent", problem)
+        self.wait(f"{user.name}'s messages to be sent", problem, limit_s=limit_s)
         seconds = time.monotonic() - started
         self.say(f"every message of {user.name} is `sent`, after {seconds:.1f} s")
 
     def texts(self, user: User, state: str) -> list[str]:
         return [message.text for message in user.history() if message.state == state]
 
-    def wait_delivered(self) -> None:
-        self.wait("both to have everything", self._history_problem)
+    def wait_delivered(self, *, limit_s: float = WAIT_S) -> None:
+        self.wait("both to have everything", self._history_problem, limit_s=limit_s)
 
     def _history_problem(self) -> str | None:
         return history_problem(self.alice.history(), self.bob.history(), self.accepted)
@@ -423,12 +524,33 @@ class Testbed:
         relays = tuple(relays)
         self.wait("the relays", lambda: problem(self.inspect(self.alice, relays)))
 
+    def wait_repaired(self, alive: Sequence[int], count: int) -> None:
+        """Until the relays have put `count` messages where they belong, by themselves.
+
+        `alive` are the only ones up, and bob must be offline, or nothing would stay.
+        """
+        holders = [relay for relay in self.alice.preference() if relay in alive][:3]
+
+        def problem(statuses: Mapping[int, Status | None]) -> str | None:
+            return (
+                split_problem(statuses, [alive])
+                or copies_problem(statuses, holders, count)
+                or convergence_problem(statuses)
+            )
+
+        started = time.monotonic()
+        self.wait_relays(problem, alive)
+        self.say(
+            f"repaired in {time.monotonic() - started:.1f} s: relays {holders} have the "
+            f"{count} messages, and every relay knows it"
+        )
+
     def finish(self) -> None:
         """All must be up. Everything delivered once, and no relay left with anything."""
         started = time.monotonic()
         self.wait_delivered()
         self.say(f"all delivered after {time.monotonic() - started:.1f} s")
-        self.wait_relays(convergence_problem)
+        self.wait_relays(leftover_problem)
         # Again: a copy that a relay still had could have been shown a second time.
         if problem := self._history_problem():
             raise ScenarioFailed(problem)
@@ -466,12 +588,15 @@ def _names(nodes: Iterable[int | User]) -> str:
     return ", ".join(n.name if isinstance(n, User) else f"relay {n}" for n in nodes)
 
 
-def _run(command: list[str], *, allowed: Sequence[int] = (0,)) -> str:
-    """What it printed. `docker logs` prints on both outputs, so both are returned."""
+def _run(command: list[str], *, allowed: Sequence[int] = (0,), given: str = "") -> str:
+    """What it printed. `docker logs` prints on both outputs, so both are returned.
+
+    `given` is what it reads.
+    """
     try:
         done = subprocess.run(
             command,
-            stdin=subprocess.DEVNULL,
+            input=given,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             encoding="utf-8",

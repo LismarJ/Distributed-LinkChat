@@ -21,10 +21,10 @@ from pathlib import Path
 from testbed import (
     PREFIX,
     RELAYS,
+    WAIT_S,
     ScenarioFailed,
     Testbed,
     User,
-    convergence_problem,
     view_problem,
 )
 
@@ -110,10 +110,9 @@ def restart_fast(bed: Testbed) -> None:
         raise ScenarioFailed(f"relay {relay} does not answer")
     if before["epoch"] == after["epoch"]:
         raise ScenarioFailed("the epoch did not change: the relay never died")
-    if after["records"] != before["records"]:
-        raise ScenarioFailed(
-            f"relay {relay} held {before['records']} messages, now {after['records']}"
-        )
+    # Not compared with `before`: alice may have used a stand-in while it started.
+    if after["records"] < 20:
+        raise ScenarioFailed(f"relay {relay} has {after['records']} of the 20 messages")
     # On a slow machine some may miss it. It must work then too, but it is another test.
     missed_by = bed.missed_by(relay, since=killed_at)
     bed.say(f"relays that called it unreachable meanwhile: {missed_by or 'none'}")
@@ -160,9 +159,7 @@ def relay_and_client(bed: Testbed) -> None:
         relay = bed.alice.primaries()[0]
         _client_dies(bed, user, relay)
         bed.start_relays(relay)
-        bed.wait_delivered()
-        bed.wait_relays(convergence_problem)
-    bed.finish()
+        bed.finish()
 
 
 def _client_dies(bed: Testbed, user: User, *relays: int) -> None:
@@ -238,6 +235,226 @@ def _write_on_both_sides(bed: Testbed, *, bob_can_send: bool) -> None:
     bed.say("nothing crossed")
 
 
+def heal_and_reconcile(bed: Testbed) -> None:
+    """Alice writes on a side with one of the three right relays, and it heals."""
+    near, *far = bed.alice.primaries()
+    side = [*far, next(relay for relay in RELAYS if relay not in (near, *far))]
+    other = [relay for relay in RELAYS if relay not in side]
+    bed.split(side, other, real=True)
+    bed.kill_nodes(bed.bob)
+    bed.send(bed.alice, 20)
+    bed.wait_sent(bed.alice)
+    bed.say(f"relays {far} should have them too, and are on the other side")
+    bed.heal()
+    bed.wait_repaired(RELAYS, 20)
+    bed.start_user(bed.bob)
+    bed.finish()
+
+
+# -- repair -------------------------------------------------------------------------
+
+
+def two_and_then_two(bed: Testbed) -> None:
+    """Two relays die, the others repair, and two of those die too. Bob is offline."""
+    first, second, third = bed.alice.primaries()
+    bed.kill_nodes(bed.bob)
+    bed.send(bed.alice, 20)
+    bed.wait_sent(bed.alice)
+    bed.kill_nodes(first, second)
+    alive = [relay for relay in RELAYS if relay not in (first, second)]
+    bed.wait_repaired(alive, 20)
+    fourth = next(r for r in bed.alice.preference() if r not in (first, second, third))
+    bed.kill_nodes(third, fourth)
+    bed.say("the three relays that took the messages from alice are dead")
+    bed.start_user(bed.bob)
+    bed.wait_delivered()
+    bed.say("bob has everything, from copies that only the repair made")
+    bed.start_relays(first, second, third, fourth)
+    bed.finish()
+
+
+def task_failure(bed: Testbed) -> None:
+    """The repair of a relay fails again and again, while another relay dies."""
+    broken, dead, _ = bed.alice.primaries()
+    bed.kill_nodes(bed.bob, broken)
+    bed.start_relay_with_broken_repair(broken)
+    bed.wait_relays(view_problem)
+    bed.send(bed.alice, 20)
+    bed.wait_sent(bed.alice)
+    bed.kill_nodes(dead)
+    if (code := bed.exit_code(broken)) != 1:
+        raise ScenarioFailed(f"relay {broken} ended with code {code}, and not 1")
+    failures = len(bed.events(broken, "loop.failed"))
+    bed.say(f"relay {broken} gave up by itself, after {failures} failures in its log")
+    bed.wait_repaired([relay for relay in RELAYS if relay not in (broken, dead)], 20)
+    bed.start_user(bed.bob)
+    bed.wait_delivered()
+    bed.start_relays(broken, dead)
+    bed.finish()
+
+
+def churn_same_names(bed: Testbed) -> None:
+    """Every relay is killed and replaced by an empty one, while alice writes."""
+    order = bed.alice.preference()
+    bed.kill_nodes(bed.bob)
+    before = len(bed.accepted)
+    for places in CHURN:
+        dying = [order[place] for place in places]
+        with bed.writing(bed.alice):
+            time.sleep(1)
+            bed.kill_nodes(*dying)
+            time.sleep(NOTICED_S)
+            bed.start_relays(*dying)
+            time.sleep(1)
+        bed.wait_sent(bed.alice)
+        # One failure is over only when its copies are back (freeze, section 6.3).
+        bed.wait_repaired(RELAYS, len(bed.accepted) - before)
+    bed.say("no relay has lived since the start, and bob has not been here at all")
+    bed.start_user(bed.bob)
+    bed.finish()
+
+
+CHURN = ((0,), (1, 2), (3,), (4, 5), (6,), (0, 1), (2, 3))
+"""Which die together in each round, by their place in the order of bob's mailbox."""
+
+NOTICED_S = 5.0
+"""Longer than a dead relay takes to be missed by all."""
+
+
+# -- bad networks and strangers ------------------------------------------------------
+
+
+def slow_and_lossy(bed: Testbed) -> None:
+    """Every call takes 0.2 s more, and one in five is lost, or its answer is."""
+    bed.write_faults([{"from": "*", "to": "*", "delay_s": 0.2, "lose": 0.2}])
+    bed.say("every call between any two programs is now slow and may be lost")
+    bed.send(bed.alice, 20)
+    bed.send(bed.bob, 20)
+    # Every call lost costs five seconds, and a message may lose several.
+    bed.wait_sent(bed.alice, limit_s=3 * WAIT_S)
+    bed.wait_sent(bed.bob, limit_s=3 * WAIT_S)
+    bed.wait_delivered()
+    bed.say("each has what the other wrote, and the network is still bad")
+    bed.heal()
+    bed.finish()
+
+
+def duplicate_and_replay(bed: Testbed) -> None:
+    """Every call arrives twice, and a stranger stores old messages again."""
+    bed.write_faults([{"from": "*", "to": "*", "duplicate": 1}])
+    bed.kill_nodes(bed.bob)
+    started = time.time()
+    bed.send(bed.alice, 20)
+    bed.wait_sent(bed.alice)
+    if not (twice := bed.outcomes(since=started)["already_present"]):
+        raise ScenarioFailed("no call arrived twice, so this would prove nothing")
+    bed.say(f"the relays were given {twice} copies that they had")
+    users = (bed.alice.user_id, bed.bob.user_id)
+    old = bed.stranger("copy", *users)
+    bed.say(f"a stranger copied {len(old.splitlines())} messages, still encrypted")
+    bed.start_user(bed.bob)
+    bed.finish()
+
+    taken = int(bed.stranger("replay", *users, given=old))
+    bed.say(f"the stranger stored them again: the relays took {taken} copies")
+    if not taken:
+        raise ScenarioFailed("the relays took none, so this would prove nothing")
+    bed.heal()
+    bed.finish()
+
+
+def mailbox_spam(bed: Testbed) -> None:
+    """A stranger fills bob's mailbox with junk, on every relay."""
+    bed.kill_nodes(bed.bob)
+    bed.send(bed.alice, 5)
+    bed.wait_sent(bed.alice)
+    filled_at = time.monotonic()
+    taken = int(
+        bed.stranger("fill", bed.alice.user_id, bed.bob.user_id, MAILBOX_RECORDS, JUNK_S)
+    )
+    bed.say(f"a stranger stored {taken} pieces of junk, which live {JUNK_S} s")
+    bed.send(bed.alice, 10)
+    time.sleep(SETTLE_S)
+    bed.start_user(bed.bob)
+    bed.wait("the 5 that were there before", lambda: _has_only(bed, 5))
+    waiting = len(bed.texts(bed.alice, "pending"))
+    if not waiting:
+        raise ScenarioFailed("the junk stopped nothing, so this would prove nothing")
+    bed.say(
+        f"bob read the 5 that came before the junk. {waiting} wait, and alice sees it"
+    )
+    bed.wait_delivered(limit_s=2 * WAIT_S)
+    bed.say(f"all delivered {time.monotonic() - filled_at:.0f} s after the junk came")
+    bed.finish()
+
+
+MAILBOX_RECORDS = 1000
+"""The most that a relay takes for one mailbox: `core/mailbox.py`."""
+
+JUNK_S = 45
+"""Real junk could live for seven days (KNOWN-ISSUES, K15)."""
+
+
+def _has_only(bed: Testbed, count: int) -> str | None:
+    """Bob has at least the first `count` messages of alice after the greeting."""
+    received = len(bed.texts(bed.bob, "received"))
+    return None if received >= 1 + count else f"bob has {received}"
+
+
+# -- many messages ------------------------------------------------------------------
+
+
+def long_backlog(bed: Testbed) -> None:
+    """1 000 messages wait for bob, and he comes back with two of their relays dead."""
+    bed.kill_nodes(bed.bob)
+    _send_many(bed, MAILBOX_RECORDS)
+    bed.wait_sent(bed.alice)
+    dead = bed.alice.primaries()[:2]
+    bed.kill_nodes(*dead)
+    bed.start_user(bed.bob)
+    started = time.monotonic()
+    bed.wait_delivered(limit_s=2 * WAIT_S)
+    bed.say(f"bob collected them in {time.monotonic() - started:.1f} s")
+    bed.start_relays(*dead)
+    bed.finish()
+
+
+def overload(bed: Testbed) -> None:
+    """Alice writes more than all the relays together may keep for bob."""
+    bed.kill_nodes(bed.bob)
+    _send_many(bed, TOO_MANY)
+    time.sleep(SETTLE_S)
+    waiting = len(bed.texts(bed.alice, "pending"))
+    if not waiting:
+        raise ScenarioFailed("everything fitted, so this would prove nothing")
+    bed.say(f"{waiting} messages do not fit, and alice sees them as `pending`")
+    watched_from = time.time()
+    time.sleep(WATCH_S)
+    refused = bed.outcomes(since=watched_from)["full"]
+    each = refused / waiting / len(RELAYS)
+    bed.say(f"in {WATCH_S} s, alice tried each of them {each:.1f} times")
+    if not refused or each > MOST_TRIES:
+        raise ScenarioFailed(f"alice should try from time to time, at most {MOST_TRIES}")
+    bed.start_user(bed.bob)
+    bed.wait_delivered(limit_s=3 * WAIT_S)
+    bed.finish()
+
+
+TOO_MANY = 3 * MAILBOX_RECORDS + 100
+"""The first 1 000 fill three relays, and the next 1 000 fill three more. The seventh
+takes one copy of each of another 1 000, and the repair makes the copies that lack."""
+
+WATCH_S = 20
+MOST_TRIES = 5
+"""The wait between two attempts doubles, up to 30 s. Without it there would be dozens."""
+
+
+def _send_many(bed: Testbed, count: int) -> None:
+    started = time.monotonic()
+    bed.send(bed.alice, count)
+    bed.say(f"alice wrote {count} messages in {time.monotonic() - started:.0f} s")
+
+
 SCENARIOS: dict[str, Scenario] = {
     function.__name__.replace("_", "-"): function
     for function in (
@@ -254,6 +471,15 @@ SCENARIOS: dict[str, Scenario] = {
         minority_partition,
         symmetric_partition,
         two_down_then_split,
+        heal_and_reconcile,
+        two_and_then_two,
+        task_failure,
+        churn_same_names,
+        slow_and_lossy,
+        duplicate_and_replay,
+        mailbox_spam,
+        long_backlog,
+        overload,
     )
 }
 

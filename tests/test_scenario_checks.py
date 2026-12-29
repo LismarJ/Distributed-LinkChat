@@ -9,14 +9,24 @@ from typing import Any
 
 import pytest
 import scenarios
+import stranger
 import testbed
 from testbed import (
     Message,
     convergence_problem,
+    copies_problem,
     history_problem,
+    leftover_problem,
     split_problem,
     view_problem,
 )
+
+from linkchat.core.mailbox import DEFAULT_MAX_RECORDS_PER_MAILBOX, MailboxStore
+from linkchat.core.ports import StoreOutcome
+from linkchat.core.roster import DEFAULT_RELAY_NAMES
+from linkchat.core.types import MailboxId
+
+from .fakes.clock import FakeClock
 
 TEXTS = ["alice 1", "bob 1", "alice 2"]
 
@@ -96,6 +106,7 @@ def statuses(**changes: Any) -> dict[int, Any]:
                 testbed.relay_name(p): f"epoch {p}" for p in range(3) if p != number
             },
             "under_replicated": 0,
+            "records": 0,
         }
         for number in range(3)
     }
@@ -132,6 +143,22 @@ def test_missing_copies_prevent_convergence_only() -> None:
     )
 
 
+def test_a_message_that_a_relay_keeps_is_noticed() -> None:
+    assert leftover_problem(statuses()) is None
+    kept = statuses(records=3)
+    assert convergence_problem(kept) is None
+    assert leftover_problem(kept) == "relay 0 still holds 3 message(s)"
+    assert leftover_problem(statuses(state="syncing")) == "relay 0 is syncing"
+
+
+def test_every_holder_must_have_all_the_copies() -> None:
+    some = statuses(records=5)
+    assert copies_problem(some, [0], 5) is None
+    assert copies_problem(some, [0], 6) == "relay 0 has 5 of the 6 messages"
+    assert copies_problem(some, [0, 1], 5) == "relay 1 has 0 of the 5 messages"
+    assert copies_problem(some, [6], 5) == "relay 6 does not answer"
+
+
 def test_a_split_is_exact() -> None:
     whole = statuses()
     assert split_problem(whole, [[0, 1, 2]]) is None
@@ -159,3 +186,21 @@ def test_a_wrong_name_runs_nothing() -> None:
     )
     assert result.returncode == 64
     assert "no scenario is called no-such" in result.stderr
+
+
+# -- the stranger -------------------------------------------------------------------
+
+
+def test_a_relay_takes_what_the_stranger_brings(clock: FakeClock) -> None:
+    """If it refused, `mailbox-spam` and `duplicate-and-replay` would test nothing."""
+    store = MailboxStore(DEFAULT_RELAY_NAMES[0], DEFAULT_RELAY_NAMES, clock)
+    mailbox = MailboxId("a" * 64)
+    [record] = stranger.junk(mailbox, 1, clock.now() + 60)
+    assert store.store(record) is StoreOutcome.STORED
+    again = stranger.from_line(mailbox, stranger.as_line(record))
+    assert again == record
+    assert store.store(again) is StoreOutcome.ALREADY_PRESENT
+
+
+def test_a_mailbox_holds_as_many_as_the_scenarios_say() -> None:
+    assert scenarios.MAILBOX_RECORDS == DEFAULT_MAX_RECORDS_PER_MAILBOX
