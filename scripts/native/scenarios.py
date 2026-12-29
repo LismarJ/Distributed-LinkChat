@@ -71,7 +71,10 @@ def _two_failures(bed: Testbed, kill: Callable[[int, int], None]) -> None:
     bed.kill_nodes(bed.bob)
     burst = bed.burst(bed.alice)
     kill(first, second)
-    burst.join()
+    too_late = burst.done()
+    burst.result()
+    if too_late:
+        raise ScenarioFailed("alice was not sending any more when the relays died")
     bed.wait_sent(bed.alice)
     bed.start_user(bed.bob)
     bed.wait_delivered()
@@ -172,7 +175,10 @@ def _client_dies(bed: Testbed, user: User, *relays: int) -> None:
     if not waiting:
         raise ScenarioFailed("nothing was half sent, so this would prove nothing")
     bed.kill_nodes(user, *relays)
-    burst.join()
+    error = burst.exception()
+    # Only the client that was killed may stop answering.
+    if error and not (user is bed.alice and isinstance(error, OSError)):
+        raise error
     bed.say(f"{waiting} messages of alice were `pending` just before")
     bed.heal()
     bed.start_user(user)
@@ -330,12 +336,21 @@ def slow_and_lossy(bed: Testbed) -> None:
     """Every call takes 0.2 s more, and one in five is lost, or its answer is."""
     bed.write_faults([{"from": "*", "to": "*", "delay_s": 0.2, "lose": 0.2}])
     bed.say("every call between any two programs is now slow and may be lost")
-    bed.send(bed.alice, 20)
-    bed.send(bed.bob, 20)
+    before = bed.outcomes().total()
+    each = 20
+    bed.send(bed.alice, each)
+    bed.send(bed.bob, each)
     # Every call lost costs five seconds, and a message may lose several.
     bed.wait_sent(bed.alice, limit_s=3 * WAIT_S)
     bed.wait_sent(bed.bob, limit_s=3 * WAIT_S)
     bed.wait_delivered()
+    # A lost answer makes the client offer one more copy. Without faults it never does.
+    offered, needed = bed.outcomes().total() - before, 3 * 2 * each
+    if offered <= needed:
+        raise ScenarioFailed("no answer was lost, so this would prove nothing")
+    bed.say(
+        f"the relays were given {offered} copies, and {needed} would have been enough"
+    )
     bed.say("each has what the other wrote, and the network is still bad")
     bed.heal()
     bed.finish()
@@ -606,14 +621,15 @@ def main(arguments: list[str]) -> int:
     what = "all" if arguments == ["all"] else "-".join(names)[:60]
     log = Log(RUNS / f"{now:%Y-%m-%d-%H%M%S}-native-{what}.log")
     log.line(f"{now:%Y-%m-%d %H:%M:%S} UTC, {_version()}")
-    results = {name: run(name, log) for name in names}
+    results = [(name, run(name, log)) for name in names]  # a name may come twice
 
     log.line()
-    for name, passed in results.items():
+    for name, passed in results:
         log.line(f"{'PASS' if passed else 'FAIL'} {name}")
-    log.line(f"{sum(results.values())} of {len(results)} passed")
+    passes = sum(passed for _, passed in results)
+    log.line(f"{passes} of {len(results)} passed")
     print(f"log: {log.path.relative_to(ROOT)}")
-    return 0 if all(results.values()) else 1
+    return 0 if passes == len(results) else 1
 
 
 if __name__ == "__main__":

@@ -199,7 +199,7 @@ Three terms recur:
 
 **How it works.** X3DH lets Alice start an encrypted session with Bob while he is offline, using a small set of public keys that he published earlier (his *prekey bundle*). The Double Ratchet then gives every message its own key. Before encryption the text is padded, so every envelope is exactly 4 090 bytes and its size reveals nothing.
 
-The envelope's id is the BLAKE2b hash of its bytes. Much of the distributed design rests on this: storing the same envelope twice is the same as storing it once, and nobody can attach a known id to different content without being noticed.
+A message's id is the BLAKE2b hash of its envelope's bytes. Relays use a second id, which also covers the expiry time. Much of the distributed design rests on this: storing the same copy twice is the same as storing it once, and nobody can attach a known id to different content without being noticed. The expiry is included because anyone may store in a mailbox. Otherwise an outsider could store a real envelope again to expire in a minute, and that copy would count as one of the three.
 
 **How it decides.** Messages need not arrive in the order they were written, so the second message of a session may be read before the first. The initiator therefore attaches the session's opening keys to every envelope until it has seen a reply, and any of them can open the session. If both users start a session at the same moment, both are kept, and both sides send on the one started by the smaller user id.
 
@@ -243,13 +243,13 @@ A relay answers once the message is in its memory, before any disk. That is safe
 
 **How it decides.** Once a second it runs a round of three steps:
 
-1. **Ask every relay** for the mailbox, at once. Each answers immediately with at most 128 messages, the oldest first. Any copy whose bytes do not match its id is discarded, and the rest are merged by id.
+1. **Ask every relay** for the mailbox, at once. Each answers immediately with at most 128 messages, the oldest first. Any copy whose bytes and expiry do not match its id is discarded, and the rest are merged by id.
 2. **Commit** each new message to the local database, decrypted. Ids seen before are skipped. If a relay sent a full 128, it may hold more, and all of that is newer than what it sent. So anything newer waits for the next round.
 3. **Acknowledge** to every relay that answered, with one signature covering all the ids, including those already seen, since an earlier acknowledgement may have been lost.
 
-If a relay sent a full 128 and the round brought something new, the next round starts at once. A long backlog therefore arrives without pauses.
+If a relay sent a full 128, and the round brought something new or that relay took the acknowledgement, the next round starts at once. A long backlog therefore arrives without pauses, and so does a new message behind many that were already read.
 
-**Why newer messages wait.** When a mailbox holds more than 1 000 messages, the first ones are on some relays and the later ones on others, so one round brings the beginning and the middle together. To open a message out of turn, the client must keep the key of every message it jumps over, and it keeps at most 1 000. Jumping further would throw away keys of messages that are `sent` and still on the relays, and nobody could ever open them.
+**Why newer messages wait.** When a mailbox holds more than 1 000 messages, the first ones are on some relays and the later ones on others, so one round brings the beginning and the middle together. To open a message out of turn, the client must keep the key of every message it jumps over, and it keeps at most 1 000. Jumping further would throw away keys of messages that are `sent` and still on the relays, and nobody could ever open them. The wait has an end. A full mailbox takes 63 rounds to empty, so after 63 full answers in a row somebody is most likely filling the relay, and the receiver stops waiting.
 
 **Envelopes that cannot be opened.** The receiver never acknowledges what it could not read, so such an envelope stays on the relays. Left alone, 128 of them would fill every answer and hide the good messages behind them. This is the *poison message* problem of message queues. The receiver therefore keeps a list of them and sends it with each request, and relays leave them out. Some of them may only have arrived before another that they depend on, so the list is emptied from time to time and they are all tried again. This happens when the receiver has reached the end of the mailbox, and at most every 20 seconds. Waiting for the end matters: otherwise the oldest unreadable envelopes would return before it got past the others, and the messages behind them would never arrive.
 
@@ -317,9 +317,9 @@ The preference list depends only on the mailbox and the names, so all processes 
 **The protocol.** One TCP connection carries one request and one response. Each message is a four-byte length followed by a `msgpack` map:
 
 ```
-request    { v: 1, op: "store", id: 7, from: "client", body: { ... } }
-response   { v: 1, id: 7, epoch: 9183..., ok: true,  body: "stored" }
-       or  { v: 1, id: 7, epoch: 9183..., ok: false, err: "full", msg: "..." }
+request    { v: 2, op: "store", id: 7, from: "client", body: { ... } }
+response   { v: 2, id: 7, epoch: 9183..., ok: true,  body: "stored" }
+       or  { v: 2, id: 7, epoch: 9183..., ok: false, err: "full", msg: "..." }
 ```
 
 `epoch` identifies the running instance of the relay that answered (3.10). A message may not exceed 1 MiB, about 250 envelopes, while a mailbox may hold thousands. No message therefore carries more than 128.
@@ -505,7 +505,7 @@ If the hashes match, nothing else is sent, so an idle system exchanges only summ
 
 **Why this design.** Part 1 had two mechanisms: a restarted relay collected its share, and a stand-in returned what it had kept for an absent relay. Both assumed that Ray would bring the absent relay back. Neither replaces copies lost for good, and neither merges the two sides of a partition. The single rule "messages belong on the first three reachable relays" covers all of these cases. A relay dying, returning, or reappearing after a partition simply changes the target set, and the same procedure copies messages to it.
 
-Merging is a union of sets. Two sides of a partition can hold *different* messages but never different *versions* of one, because an envelope's id is its content. That is why relays need neither a leader nor a consensus protocol. One hash per mailbox is enough for a few thousand messages in memory. The hash trees of Dynamo and Cassandra pay off with millions.
+Merging is a union of sets. Two sides of a partition can hold *different* messages but never different *versions* of one, because an id is the hash of the content and its expiry. A copy with another expiry is simply another record. That is why relays need neither a leader nor a consensus protocol. One hash per mailbox is enough for a few thousand messages in memory. The hash trees of Dynamo and Cassandra pay off with millions.
 
 **When something fails.** An unreachable relay ends the visit normally, and the next visit tries again. If a target is full it refuses the copy, and the relay that offered it keeps its own and tries again. If the relay running repair dies, the other holders of the same messages are doing the same work.
 
@@ -612,12 +612,12 @@ sequenceDiagram
 **4. The sender calls the three primaries at once.** To r4, r1 and r6:
 
 ```
-{ v: 1, op: "store", id: 7, from: "client",
+{ v: 2, op: "store", id: 7, from: "client",
   body: { mailbox_id: m, envelope_id: "5f2c...", envelope: <4090 bytes>, expires_at: <now + 7 days> } }
 ```
 
 **5. Each relay checks and stores.**
-*Decision:* the size is right and the id matches the bytes, the expiry is acceptable, the message is new, and there is room.
+*Decision:* the size is right, the id matches the bytes and the expiry, the expiry is acceptable, the message is new, and there is room.
 *State change:* the envelope is in the relay's memory, with its expiry time. The answer is `stored`.
 
 **6. Three confirmations arrive.**
@@ -632,7 +632,7 @@ sequenceDiagram
 Three return the envelope and four return nothing.
 
 **9. The message is opened.**
-*Decision:* the three copies have the same id and correct bytes, so they are one message. It has not been seen before. It carries the session's opening keys, and their identity key hashes to Alice's id, so it is from her. It depends on nothing earlier, so it can be shown.
+*Decision:* the three copies have the same id and match it, so they are one message. It has not been seen before. It carries the session's opening keys, and their identity key hashes to Alice's id, so it is from her. It depends on nothing earlier, so it can be shown.
 *State change, in one transaction:* the message as `received`, its id as seen, and the session. Bob sees "hola".
 
 **10. Bob's client asks for deletion.** It sends `ack` to every relay that answered, with Bob's signature over the mailbox and the id. The request also names Alice, so that a relay can check that *m* is indeed the mailbox from Alice to the signer.
@@ -764,7 +764,7 @@ After each one, a script checks that:
 ### 5.7 Known limits
 
 - **More than two failures before repair completes** can lose messages. The time to repair, a few seconds by design, is therefore the period of reduced safety, and we measure it.
-- **Outsiders can use up capacity,** because storing needs no authorisation. Someone who knows two users' ids can fill the mailbox between them. Someone with more resources can fill whole relays, or keep all 256 places of a relay busy with slow calls. The limits keep relays running. When a mailbox is full of junk, what is already `sent` still arrives, because the receiver skips the junk, and new messages wait as `pending` until it expires. While relays are kept busy, both wait. Requiring authorisation would mean telling relays who is sending. Deriving mailbox ids from the users' shared secret would protect a chosen conversation, since outsiders could not compute the id. Protecting whole relays needs a cost or a quota per sender. We have done neither.
+- **Outsiders can use up capacity,** because storing needs no authorisation. Someone who knows two users' ids can fill the mailbox between them. Someone with more resources can fill whole relays, or keep all 256 places of a relay busy with slow calls. The limits keep relays running. When a mailbox is full of junk, what is already `sent` still arrives, because the receiver skips the junk (with more than 1 000 messages waiting, some can be lost: [KNOWN-ISSUES](../KNOWN-ISSUES.md), K33), and new messages wait as `pending` until it expires. While relays are kept busy, both wait. Requiring authorisation would mean telling relays who is sending. Deriving mailbox ids from the users' shared secret would protect a chosen conversation, since outsiders could not compute the id. Protecting whole relays needs a cost or a quota per sender. We have done neither.
 - **A relay is trusted to keep what it confirms.** One that lied could confirm a message and discard it. It could not delete the copies of others, because only the recipient's signature does that.
 - **Extra copies use memory** until the message is acknowledged or expires. In the worst case a message is on all seven relays for seven days.
 - **Only one partition scenario uses a real network split.** In the others our own transport refuses to make the call. That tests how the system reacts to a split, and not how Docker's network behaves during one.
@@ -775,7 +775,7 @@ After each one, a script checks that:
 
 **Communication.** Length-prefixed `msgpack` messages over TCP, one request per connection, always with a timeout. Browsers use HTTP and WebSocket to reach their own client process. (3.7)
 
-**Identity.** A user is the hash of their public key. A relay is a fixed name, plus an epoch, a new random number each time it starts. A mailbox is the hash of the sender's and recipient's ids. A message is the hash of its encrypted bytes, checked by every relay and by the reader. Operations need no lasting identity, because what must not be repeated is recognised by the message's id. (3.2, 3.6, 3.10)
+**Identity.** A user is the hash of their public key. A relay is a fixed name, plus an epoch, a new random number each time it starts. A mailbox is the hash of the sender's and recipient's ids. A message is the hash of its encrypted bytes. Its copies on the relays are named by the hash of those bytes and their expiry, checked by every relay and by the reader. Operations need no lasting identity, because what must not be repeated is recognised by the message's id. (3.2, 3.6, 3.10)
 
 **Discovery and bootstrap.** Every process starts with the list of relays and their addresses. A relay that is not yet running is just one that does not answer, so there is no start order. (3.6)
 

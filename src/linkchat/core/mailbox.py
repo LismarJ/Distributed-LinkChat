@@ -7,14 +7,15 @@ with the rules for what gets in, how long it stays and what another relay is giv
 Four rules shape the whole thing, and each exists because of a failure we
 cannot otherwise survive.
 
-**Storing is idempotent.** A record is named by the hash of its content, so
-storing it twice is indistinguishable from storing it once. This is what makes
-it safe to retry a call whose answer was lost: the relay may have stored the
-record, and the caller has no way to tell (fault-tolerance.md case 1).
+**Storing is idempotent.** A record is named by the hash of its content and
+expiry, so storing it twice is indistinguishable from storing it once. This is
+what makes it safe to retry a call whose answer was lost: the relay may have
+stored the record, and the caller has no way to tell (fault-tolerance.md case 1).
 
 **Only real envelopes get in.** Every one has the same size, and an id that is the
-hash of its bytes. Otherwise junk stored under the id of a real record would keep
-that record out, and would count as one of its copies (SDD section 7.14).
+hash of its bytes and expiry (ADR-0035). Otherwise junk stored under the id of a
+real record would keep that record out, and would count as one of its copies
+(SDD section 7.14).
 
 **Acknowledging deletes.** Nothing is remembered about a deleted record: a copy
 that arrives later is offered again, and the reader recognises it and
@@ -49,7 +50,7 @@ from .constants import (
 )
 from .crypto.bundle import check_published_bundle
 from .digests import mailbox_digest
-from .envelope import ENVELOPE_SIZE, envelope_id
+from .envelope import ENVELOPE_SIZE, record_id
 from .ports import (
     BadRequest,
     BundleRejected,
@@ -113,7 +114,7 @@ def _is_genuine(record: Record) -> bool:
     """Whether its envelope has the one size there is, and its id is the right one."""
     return (
         len(record.envelope) == ENVELOPE_SIZE
-        and envelope_id(record.envelope) == record.envelope_id
+        and record_id(record.envelope, record.expires_at) == record.envelope_id
     )
 
 

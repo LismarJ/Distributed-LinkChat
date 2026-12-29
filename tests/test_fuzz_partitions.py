@@ -29,6 +29,7 @@ import pytest
 from linkchat.core.client.client import ChatClient
 from linkchat.core.constants import MAX_FAILURES, WRITE_COPIES
 from linkchat.core.crypto.sessions import NoBundle
+from linkchat.core.envelope import envelope_id
 from linkchat.core.mailbox import MailboxStore
 from linkchat.core.ports import RelayState
 from linkchat.core.roster import DEFAULT_RELAY_NAMES
@@ -218,13 +219,14 @@ def _a_cluster() -> FakeCluster:
 def _holders(
     cluster: FakeCluster,
 ) -> dict[tuple[MailboxId, EnvelopeId], list[RelayName]]:
-    """The live relays that hold each record."""
+    """The live relays that hold each message, by the id its clients give it."""
     holders: dict[tuple[MailboxId, EnvelopeId], list[RelayName]] = {}
     for name, store in cluster.stores.items():
         if name not in cluster.faults.killed:
             for mailbox, ids in store.held().items():
-                for envelope_id in ids:
-                    holders.setdefault((mailbox, envelope_id), []).append(name)
+                for record in store.records(mailbox, ids):
+                    message = envelope_id(record.envelope)
+                    holders.setdefault((mailbox, message), []).append(name)
     return holders
 
 
