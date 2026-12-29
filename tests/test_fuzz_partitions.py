@@ -317,6 +317,18 @@ async def test_a_seed_repeats_its_run(
     assert runs[0] == runs[1]
 
 
+async def test_a_death_that_nobody_noticed_is_not_repaired() -> None:
+    """The views still count the dead relay, so a script must not go on and kill
+    two more."""
+    cluster = FakeCluster()
+    await cluster.probe_until_settled()
+    assert await _converged(cluster)
+
+    cluster.kill(DEFAULT_RELAY_NAMES[0])
+
+    assert not await _converged(cluster)
+
+
 # -- the mailbox that fills on both sides -----------------------------------
 
 

@@ -290,6 +290,48 @@ async def test_a_record_read_during_the_round_is_not_given_back() -> None:
     assert ids(cluster, SECOND) == set()
 
 
+async def test_what_was_read_during_the_digest_is_not_asked_for() -> None:
+    """The answer was made before the recipient deleted it, and still lists it."""
+    cluster = FakeCluster()
+    read, other = records(2)
+    cluster.stores[FIRST].absorb([read])
+    cluster.stores[SECOND].absorb([read, other])
+    real = cluster.peers(FIRST)
+
+    class ReadDuringDigest:
+        push, fetch_ids = real.push, real.fetch_ids
+
+        async def digest(
+            self, peer: RelayName, query: DigestQuery
+        ) -> PeerReply[DigestAnswer]:
+            reply = await real.digest(peer, query)
+            cluster.stores[FIRST].ack(MAILBOX, [read.envelope_id])
+            return reply
+
+    repair = repair_of(cluster, FIRST, ReadDuringDigest())  # type: ignore[arg-type]
+    await repair.round(SECOND, OTHERS - {FIRST})
+
+    assert ids(cluster, FIRST) == {other.envelope_id}
+
+
+async def test_what_the_peer_already_had_is_not_counted_as_given() -> None:
+    cluster = FakeCluster()
+    cluster.stores[FIRST].absorb(records(1))
+    real = cluster.peers(FIRST)
+
+    class ArrivedMeanwhile:
+        digest, fetch_ids = real.digest, real.fetch_ids
+
+        async def push(self, peer, batch):
+            cluster.stores[SECOND].absorb(batch.records)
+            return await real.push(peer, batch)
+
+    repair = repair_of(cluster, FIRST, ArrivedMeanwhile())  # type: ignore[arg-type]
+    report = await repair.round(SECOND, OTHERS - {FIRST})
+
+    assert report.given == 0
+
+
 @pytest.mark.parametrize("answered", range(4))
 async def test_a_peer_that_goes_silent_ends_the_round_without_an_error(
     answered: int,
