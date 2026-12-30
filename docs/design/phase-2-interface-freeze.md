@@ -136,7 +136,7 @@ The first eight lose, hide or repeat messages if one side gets them wrong.
 7. **After a full answer, ask again at once, but only if the round read something new,
    added to the skip list, or a relay with a full answer took the `ack`.** Otherwise a lost
    `ack` would make the client spin. And **open nothing newer than the end of a full
-   answer** in that round, unless nothing older opened: that relay may hold more, and the
+   answer** in that round, even if all of it was junk: that relay may hold more, and the
    client keeps the keys of at most 1 000 messages that it jumps over. After
    `MAX_LISTED_IDS / CHUNK_RECORDS` full answers in a row do neither: a whole mailbox takes
    no more, so somebody is most likely filling that relay (ADR-0035).

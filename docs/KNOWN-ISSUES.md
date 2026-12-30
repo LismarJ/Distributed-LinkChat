@@ -22,7 +22,6 @@ in some conditions. **Low:** an annoyance.
 | # | Problem | Severity | Who fixes it, and when |
 |---|---|---|---|
 | K8 | One test fails on Windows | Low | Not assigned |
-| K33 | Junk can make a client lose messages of a long backlog | High | Not assigned |
 | K34 | After a restart, a client sends everything that waits at once | Medium | Not assigned |
 | K35 | Many messages to one offline contact keep the client busy | Medium | Not assigned |
 | K36 | Small requests make a relay use very large memory | Medium | Not assigned |
@@ -48,22 +47,6 @@ smaller findings of the other reviews are only in their records.
 
 `test_an_answer_nobody_takes_does_not_keep_its_place` always fails there and passes in CI, which
 runs Linux. We have not looked for the cause.
-
-### K33. Junk can make a client lose messages of a long backlog
-
-A client opens nothing newer than the end of a full answer, because it keeps the keys of at most
-1 000 messages that it jumps over (K32). There is one exception: if nothing older opened, it goes on
-with the newer ones, so that junk cannot stop a mailbox. A stranger can use that exception. They store
-128 pieces of junk that expire before the real messages, the client sees only junk from that relay,
-opens newer messages from the others, and throws away keys that it still needed.
-
-Measured on 28 December on the fake network, with the real limits: 2 100 messages waited, a third on
-each of three relays, one copy each. Junk went to the first relay in two rounds, 256 pieces. When it
-was gone, 1 828 messages could be opened and 272 never could. Without junk all 2 100 opened, and with
-1 500 waiting none was lost.
-
-It needs more than 1 000 waiting messages, and room for the junk on every relay that has the oldest
-ones. We did not try it with three copies of each message, or in Docker.
 
 ### K34 to K39: faults in the programs
 
@@ -209,6 +192,7 @@ K2 as well. Remember it when phase 3 compares the two versions.
 | K5, first half: `LINKCHAT_CERTS_DIR` did nothing, and a relay without its folder started and did not say so | `2d58f99`: it does not start |
 | K43: in `two-down-then-split`, bob usually had all the messages before the split, so two failures, a split and waiting messages were never tried together | The network splits while bob is offline, and he comes back on the side that never had his messages. It fails if he has one before the heal |
 | K44: `restart-fast` printed PASS when the others had seen the relay down | It tries again, three times at most, and fails if no restart was fast enough |
+| K33: a stranger with 256 pieces of junk could make a client lose `sent` messages, if more than 1 000 were waiting. When all that it had from one relay was junk, it went on with newer messages from the others, and threw away keys that it still needed. On real containers, with 1 980 waiting, 360 were lost | The client opens nothing newer while a relay may hold something older, whatever the older ones are. It asks again at once, and gets past the junk. The same attack loses none now |
 
 The defects found in the review of 25 November, before the submission, are in
 [their own guide](guides/2026-11-25-review-and-durability-fixes.md).
