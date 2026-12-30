@@ -6,12 +6,12 @@ Every conclusion, insight and decision in this project is written down here rath
 
 ## Current state (2026-12-25)
 
-The examiners have split the project into three graded phases (15% / 50% / 35%); the weights and the full requirement-by-requirement audit are in [`planning/methodology-compliance.md`](planning/methodology-compliance.md):
+The project has three graded phases (15% / 50% / 35%). What each one requires is in [`planning/phase-plan.md`](planning/phase-plan.md):
 
 | | Phase 1 — 15% | Phase 2 — 50% | Phase 3 — 35% |
 |---|---|---|---|
 | Date | **2026-12-01** (submission) | **2027-01-01** (architecture report) | First oral defence **2027-02-01** (individual) |
-| Platform | Ray and Python; use what Ray offers, do not reimplement it | No Ray; everything ours. **Python**, with the examiners' permission ([ADR-0019](decisions/0019-python-for-every-phase.md)) | Both, compared |
+| Platform | Ray and Python; use what Ray offers, do not reimplement it | No Ray; everything ours. **Python** ([ADR-0019](decisions/0019-python-for-every-phase.md)) | Both, compared |
 | Must survive | Any two elements failing at once (the head node is never killed) | Any two, with no exempt component, and network partitions as well | Demonstrated under a fault campaign |
 
 **Phase 1 was submitted on 1 December.** Its code and its cluster scripts are only on the
@@ -41,14 +41,14 @@ simplified the design on 22 December and says what each cut costs.
 [ADR-0034](decisions/0034-one-home-for-each-rule.md) says which module is the home of each rule.
 Report 3 is history, except the six sections that its first lines name.
 
-**For phase 1:** [`design/ray-architecture.md`](design/ray-architecture.md) has the design, [`design/fault-tolerance.md`](design/fault-tolerance.md) the failures, edge cases and tradeoffs, and [`experiments/2026-11-26-phase-1-initial-experiments.md`](experiments/2026-11-26-phase-1-initial-experiments.md) the measured numbers. Two documents serve every phase: [`planning/phase-plan.md`](planning/phase-plan.md), how the three relate, and [`design/behavioral-contract.md`](design/behavioral-contract.md), the frozen contract both implementations are measured against.
+**For phase 1, which is finished:** [`design/ray-architecture.md`](design/ray-architecture.md) has the design, [`design/fault-tolerance.md`](design/fault-tolerance.md) the failures, edge cases and tradeoffs, and [`experiments/2026-11-26-phase-1-initial-experiments.md`](experiments/2026-11-26-phase-1-initial-experiments.md) the measured numbers. [`planning/methodology-compliance.md`](planning/methodology-compliance.md) says how phase 1 meets the methodology. Two documents serve every phase: [`planning/phase-plan.md`](planning/phase-plan.md), how the three relate, and [`design/behavioral-contract.md`](design/behavioral-contract.md), the frozen contract both implementations are measured against.
 
 ## Reports
 
 | Doc | What it covers |
 |---|---|
 | [`reports/Report1-State-of-the-Art.md`](reports/Report1-State-of-the-Art.md) | The research set merged into one argument: the brief and why it is hard, the three reference platforms studied and compared, the systems the brief does not name, the mechanism toolbox, what we take from each, and (section 9) Ray and the examiners' rules |
-| [`reports/Report2-Architecture-and-Design.md`](reports/Report2-Architecture-and-Design.md) | Five candidate architectures compared and option C chosen (sections 1 to 8); the two phases, the phase 1 design on Ray, the two-failure analysis, edge cases and tradeoffs, phase 2 in outline, the stack (sections 9 to 15) |
+| [`reports/Report2-Architecture-and-Design.md`](reports/Report2-Architecture-and-Design.md) | Five candidate architectures compared and option C chosen (sections 1 to 8); the three phases, the phase 1 design on Ray, the two-failure analysis, edge cases and tradeoffs, phase 2 in outline, the stack (sections 9 to 15) |
 | [`reports/Report4-Phase-2-Architecture-Report.md`](reports/Report4-Phase-2-Architecture-Report.md) | **The phase 2 design, and the submission**, in the methodology's five sections: service and guarantees; the architecture without Ray; every component; one message traced from sender to an offline recipient; every pair of failures, with a pair traced through recovery. Then the seventeen required decisions, the trust table and the decision table |
 | [`reports/Report4-review-against-methodology-2026-12-21.md`](reports/Report4-review-against-methodology-2026-12-21.md) | Report 4 checked against the full methodology text: compliant in shape, with six findings. The two that change the plan: 1 January requires the *report*, with the native system defended at the oral exam; and Docker DNS and the restart policy fall under "ask first; silence means no" |
 | [`reports/PR26-review-2026-12-26.md`](reports/PR26-review-2026-12-26.md) | What to fix in pull request 26 (S4): four faults before the merge, three quick points and eight smaller ones, with the place and the fix of each |
@@ -60,7 +60,7 @@ The notes below are the sources the reports are built from; they keep the full d
 
 | Doc | What it covers |
 |---|---|
-| [`research/00-problem-analysis.md`](research/00-problem-analysis.md) | The brief decomposed into nine requirements (R1–R9), the Docker/no-Compose constraint, and in section 6 the examiners' clarifications, which add R10 (two failures) and R11 (partitions, phase 2) |
+| [`research/00-problem-analysis.md`](research/00-problem-analysis.md) | The brief decomposed into nine requirements (R1–R9), the Docker/no-Compose constraint, and in section 6 the examiners' rules, which add R10 (two failures) and R11 (partitions, phase 2) |
 | [`research/01-whatsapp.md`](research/01-whatsapp.md) | The UX contract (ticks as visible distributed state) and the "server is a queue, not an archive" principle |
 | [`research/02-matrix.md`](research/02-matrix.md) | Federation mechanics from the spec: server discovery, signed transactions, the event DAG, backfill, state resolution, and why we avoid needing it |
 | [`research/03-signal.md`](research/03-signal.md) | Identity, prekey bundles as the cryptographic answer to offline delivery, the Double Ratchet, sealed sender |
@@ -68,7 +68,7 @@ The notes below are the sources the reports are built from; they keep the full d
 | [`research/05-reference-platforms-comparison.md`](research/05-reference-platforms-comparison.md) | The three reference platforms compared dimension by dimension |
 | [`research/06-distributed-primitives.md`](research/06-distributed-primitives.md) | The toolbox: placement, membership, clocks, replication, dedup, retry. A table at the top says which parts apply to which phase; section 9 covers how many copies and when a majority is needed |
 | [`research/08-native-runtime-options.md`](research/08-native-runtime-options.md) | Phase 2's search-first note: each native decision against at least three options, with every source opened and checked; the PyPI/GitHub search for existing SWIM, Raft and anti-entropy code and why none can be adopted; what could not be verified |
-| [`research/07-ray.md`](research/07-ray.md) | Ray: primitives, cluster layout, actors in depth, fault tolerance, deployment in Docker, security, **every Ray feature and whether it applies to us**, Ray's patterns and anti-patterns, the spike list |
+| [`research/07-ray.md`](research/07-ray.md) | Ray: primitives, cluster layout, actors in depth, fault tolerance, deployment in Docker, security, **every Ray feature and whether it applies to us**, Ray's patterns and anti-patterns, and what we measured |
 
 ## Planning
 
@@ -77,29 +77,29 @@ The notes below are the sources the reports are built from; they keep the full d
 | [`planning/phase-1-work-plan.md`](planning/phase-1-work-plan.md) | The execution plan for phase 1, finished: definition of done, the split between the two developers, six gates starting with the Ray spike, every task with owner, dependency and done-when check, the person-day budget, how to use Claude Code, the cut list and the risks |
 | [`planning/methodology-phase-2-report-template.md`](planning/methodology-phase-2-report-template.md) | The examiners' phase 2 report template, the seventeen required decisions and the decision-table format, verbatim |
 | [`planning/phase-2-blueprint.md`](planning/phase-2-blueprint.md) | **Phase 2, what to do next.** Twelve one-PR steps (S0 to S9, with S2 and S5 split), each with context, tasks, verification, exit criteria and rollback; the Dev A / Dev B split, the dependency graph, the budget, the cut list |
-| [`planning/phase-plan.md`](planning/phase-plan.md) | The three phases: what each requires and delivers, what phase 2 must replace, what carries over, the phase 3 outline, the milestone schedule and the scope priorities |
-| [`planning/methodology-compliance.md`](planning/methodology-compliance.md) | **Audit against the examiners' methodology.** The three phases and their weights, the five required phase 1 artifacts, the exit gate, submission mechanics, the F0–F21 scenario mapping, the common baseline item by item, and the ranked actions. Re-run before each submission |
+| [`planning/phase-plan.md`](planning/phase-plan.md) | The three phases: what each requires and delivers, what phase 2 must replace, what carries over, what phase 1 built, the outlines of phases 2 and 3 |
+| [`planning/methodology-compliance.md`](planning/methodology-compliance.md) | **How phase 1 meets the methodology:** the five required artifacts, the exit gate, the submission, level-two fault tolerance, the F0–F21 scenarios, the common baseline item by item, and the limits |
 
 ## Design
 
 | Doc | What it covers |
 |---|---|
 | [`../GLOSSARY.md`](../GLOSSARY.md) | **The project's words**, one meaning each, and the words to avoid. Use it when you write a document, a UI text or new code |
-| [`design/behavioral-contract.md`](design/behavioral-contract.md) | **The frozen contract.** Every externally visible operation and outcome, the four delivery states, the seven guarantees and the seven things deliberately not promised. Names no Ray concept, so it should survive the redesign unchanged |
+| [`design/behavioral-contract.md`](design/behavioral-contract.md) | **The frozen contract.** Every externally visible operation and outcome, the four delivery states, the seven guarantees and the seven things deliberately not promised. Names no Ray concept |
 | [`design/phase-2-interface-freeze.md`](design/phase-2-interface-freeze.md) | **The contract between the two phase 2 developers** (gate S0). Where each interface is defined and tested, who owns which file, thirteen rules a signature cannot show, every message field by field, environment, commands, status and logs, the core functions both developers use, the fake's partitions, what is not frozen, and how to change what is |
-| [`design/middleware-dependency-map.md`](design/middleware-dependency-map.md) | **What Ray does for us, and what we already do.** 13 requirements Ray provides and the question each poses for the native redesign, 14 that are already ours, and the five failure semantics we measured rather than assumed |
+| [`design/middleware-dependency-map.md`](design/middleware-dependency-map.md) | **What Ray does in phase 1, and what we do.** 13 requirements that Ray provides, the question each one raises and phase 2's answer; 14 that are ours; and the five failure semantics we measured rather than assumed |
 | [`design/ray-architecture.md`](design/ray-architecture.md) | **The phase 1 design.** Five named relay actors supervised by Ray, the fixed ring, send/receive/forget, repair, the client, security claims, design patterns, code structure, the demonstration |
 | [`design/fault-tolerance.md`](design/fault-tolerance.md) | The fault model, why three copies and no majority, element-by-element and pair analysis, eighteen edge cases, what each decision gains and loses, how each claim is tested |
 | [`design/technology-stack.md`](design/technology-stack.md) | Component-by-component stack for phase 1, with licences, and what phase 2 replaced and by which decision |
 | [`design/phase-2-council-2026-12-21.md`](design/phase-2-council-2026-12-21.md) | The four-voice council on phase 2's four close decisions (membership, failure detection, supervision, fault injection), with the raw positions, the dissent, and the gaps it found |
-| [`design/architecture-options.md`](design/architecture-options.md) | The study that compared five architectures and chose option C. Its mechanism details are the starting point for phase 2 |
+| [`design/architecture-options.md`](design/architecture-options.md) | The study that compared five architectures and chose option C |
 
 ## Experiments
 
 | Doc | What it covers |
 |---|---|
-| [`experiments/runs/2026-11-28-scenario-all.log`](experiments/runs/2026-11-28-scenario-all.log) | Raw evidence: `scripts/scenario.sh all` on a fresh build of `main`, 7 of 7 PASS in 155 s. The first committed container run; later runs go in the same folder |
-| [`experiments/2026-11-26-phase-1-initial-experiments.md`](experiments/2026-11-26-phase-1-initial-experiments.md) | The methodology's required initial experiment, as four records in its format: two relay containers killed together; failover timing (container ~31 s versus worker process ~1.3 s); every relay wiped at once; and the concurrency experiment that found `wait_for_mail` silently inert because each Ray concurrency group is its own event loop |
+| [`experiments/runs/2026-11-28-scenario-all.log`](experiments/runs/2026-11-28-scenario-all.log) | Raw evidence: `scripts/scenario.sh all` on a fresh build of `main`, 7 of 7 PASS in 155 s |
+| [`experiments/2026-11-26-phase-1-initial-experiments.md`](experiments/2026-11-26-phase-1-initial-experiments.md) | The methodology's required initial experiment, as four records in its format: two relay containers killed together; failover timing (container ~31 s versus worker process ~1.3 s); every relay wiped at once; and the concurrency experiment that shows that each Ray concurrency group is its own event loop |
 
 ## Guides
 
@@ -113,7 +113,7 @@ Step-by-step walkthroughs for contributors, including commit series explanations
 | [`guides/2026-12-21-phase-2-documents-guide.md`](guides/2026-12-21-phase-2-documents-guide.md) | **Start here for phase 2.** What to read and in what order, the system in one page, the vocabulary, the twelve decisions in one line each, what happens to the phase 1 code, its five known bugs, how the work is divided, and what to decide before coding |
 | [`guides/2026-12-06-project-learning-roadmap.md`](guides/2026-12-06-project-learning-roadmap.md) | A staged path through the whole project, from the brief to the cryptography and the cluster, with a checkpoint question at each stage and the defence readiness test |
 | [`guides/2026-11-25-review-and-durability-fixes.md`](guides/2026-11-25-review-and-durability-fixes.md) | The code review that found three defects in the graded mechanisms, and the fixes |
-| [`guides/2026-11-24-demonstration-runbook.md`](guides/2026-11-24-demonstration-runbook.md) | **Phase 1 only.** Pre-flight checklist, the seven scenarios, what to say if a grader asks about a skip, resource targets |
+| [`guides/2026-11-24-demonstration-runbook.md`](guides/2026-11-24-demonstration-runbook.md) | **Phase 1 only.** The script of the phase 1 demonstration: checks before it, six beats with what each one proves, what we did not build, and the limits |
 
 ## For coding agents
 
@@ -142,12 +142,12 @@ ADRs live in [`decisions/`](decisions/), numbered, in the form *context → opti
 | [0011](decisions/0011-relays-as-ray-supervised-actors.md) | Phase 1: relays are a fixed set of named actors supervised by Ray; clients are Ray drivers | Accepted 2026-11-28, after measurement |
 | [0012](decisions/0012-head-node-policy.md) | Phase 1: one head node, not made fault tolerant | Accepted (examiners' scope) |
 | [0013](decisions/0013-ray-free-core-for-phase-2.md) | Application logic lives in a core that does not import Ray | Accepted |
-| [0014](decisions/0014-phase-1-scope-cuts.md) | Phase 1 scope: optional features deferred, and no direct client-to-client path | Accepted |
+| [0014](decisions/0014-phase-1-scope-cuts.md) | Phase 1 scope: what it does not build, and no direct client-to-client path | Accepted |
 | [0015](decisions/0015-how-the-cryptography-is-used.md) | How X3DH and the Double Ratchet are used: no one-time prekeys, bundles bound to the UserId, a fixed 4090-byte envelope, ratchet state stored with each message | Accepted for phase 1 |
 | [0016](decisions/0016-plain-browser-ui-without-a-build-step.md) | A plain HTML/JS browser UI with no build step | Superseded by 0017 |
 | [0017](decisions/0017-react-ui-with-a-committed-build.md) | The browser UI is React + TypeScript, built in development and committed; the API lives under `/api` | Accepted |
 | [0018](decisions/0018-signed-acknowledgements.md) | Only a mailbox's recipient may acknowledge it: acks carry an Ed25519 signature; reads stay open | Accepted |
-| [0019](decisions/0019-python-for-every-phase.md) | Python for every phase, with the examiners' permission, instead of the methodology's default of Go | Accepted (examiners) |
+| [0019](decisions/0019-python-for-every-phase.md) | Python for every phase, instead of the methodology's default of Go, because of the end-to-end encryption | Accepted |
 | [0020](decisions/0020-ap-sloppy-quorum-under-partitions.md) | Phase 2: AP under partitions. Three distinct relays, sloppy quorum, merge by union; a side with fewer than three relays stays `pending` | Accepted 2026-12-21 |
 | [0021](decisions/0021-static-relay-roster.md) | Phase 2: a static relay roster with fixed addresses, and a roster fingerprint (council) | Accepted 2026-12-21 |
 | [0022](decisions/0022-all-to-all-reachability-probing.md) | Phase 2: failure detection by all-to-all probing, local views only, never gossiped (council) | Accepted 2026-12-21 |

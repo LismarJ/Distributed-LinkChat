@@ -1,17 +1,6 @@
 # The three phases
 
-**Status:** working plan · **Date:** 2026-11-11 · **Revised:** 2026-11-26
-**Source:** the examiners' clarifications of 2026-11-11, recorded in [`../research/00-problem-analysis.md`](../research/00-problem-analysis.md) section 6 and in [ADR-0010](../decisions/0010-build-phase-1-on-ray.md) and [ADR-0013](../decisions/0013-ray-free-core-for-phase-2.md); and, from 2026-11-26, the examiners' written *Final Project Methodology*.
-
-**Revision of 2026-11-26.** The methodology was read in full and it changes
-three things this document had wrong. It defines **three** graded phases, not
-two. It weights them **15 / 50 / 35**, so phase 1 is the smallest. And it says
-the native implementation "should normally use Go", which this plan had assumed
-would be Python. The audit is
-[`methodology-compliance.md`](methodology-compliance.md).
-
-**Revision of 2026-11-28.** The Go question is closed: the examiners allowed
-Python for the whole project ([ADR-0019](../decisions/0019-python-for-every-phase.md)).
+**Source:** the examiners' rules, in [`../research/00-problem-analysis.md`](../research/00-problem-analysis.md) section 6, and their written *Final Project Methodology*. How phase 1 meets the methodology is in [`methodology-compliance.md`](methodology-compliance.md).
 
 ---
 
@@ -21,7 +10,7 @@ Python for the whole project ([ADR-0019](../decisions/0019-python-for-every-phas
 |---|---|---|---|
 | Weight | **15%** | **50%** | **35%** |
 | Date | **2026-12-01** (submission) | **2027-01-01** (architecture report; the system itself is defended in phase 3) | First oral defence **2027-02-01**, individual |
-| Platform | Ray and Python. Use every Ray feature that applies naturally; do not reimplement what Ray offers | No Ray. Everything redesigned and implemented by us, **in Python**, with the examiners' permission ([ADR-0019](../decisions/0019-python-for-every-phase.md)) | Both, side by side |
+| Platform | Ray and Python. Use every Ray feature that applies naturally; do not reimplement what Ray offers | No Ray. Everything redesigned and implemented by us, **in Python** ([ADR-0019](../decisions/0019-python-for-every-phase.md)) | Both, side by side |
 | Delivers | Working prototype, architecture diagram, behavioural contract, middleware dependency map, initial experiment | The native system and a five-section architecture report | Fault/workload campaign, guarantee analysis, Ray/native comparison, individual defence |
 | Failures to tolerate | Any two elements at once | Any two, with **no exempt component** | Demonstrated under the campaign |
 | Partitions | Not required | **Required** | Tested |
@@ -85,26 +74,10 @@ The hash ring carries over as code but changes its input: a fixed list of names 
 
 There is a tension here and we should name it. Phase 1 says not to reimplement what Ray offers; phase 2 says to implement everything. Writing phase 2's networking early, behind the interfaces, would be the efficient thing to do and is exactly what phase 1 forbids in the delivered system. Our line: phase 1's delivered code uses Ray for all of it, and no phase 2 networking ships in phase 1. Designing phase 2 on paper during phase 1 is allowed.
 
-## 4. Phase 1 schedule
+## 4. What phase 1 built
 
-| Dates | Goal | Done when |
-|---|---|---|
-| Nov 12 to 14 | **Spike** (research note 07, section 12, items 1 to 9). In parallel: repository skeleton, images, `up-*.sh` scripts, CI | We know restart times, the exceptions callers see, memory per node, and how many nodes the laptop holds |
-| Nov 15 to 18 | **Vertical slice.** One client sends to another through relays on Ray: `store`, `fetch`, `ack`, three copies, plaintext envelopes, SQLite history, minimal UI | A message survives the recipient being offline |
-| Nov 19 to 23 | **Fault tolerance.** Stand-ins and hints, sync on restart, handoff, TTL and tombstones, supervised loops. Fake transport with randomized fault injection. In parallel: encryption | The two-failure tests in `fault-tolerance.md` section 8 pass |
-| Nov 24 to 27 | **Encryption integrated**, ordering and gap handling, delivery states in the UI, metrics, the overlay view | The demonstration script runs end to end |
-| Nov 28 to 30 | **Hardening and the written deliverable.** Rehearse the demonstration, fix what breaks, regenerate the reports | Three clean rehearsals in a row |
-
-**Scope, in priority order**
-
-Settled on 2026-11-12 by [ADR-0014](../decisions/0014-phase-1-scope-cuts.md). The task-level version is [`phase-1-work-plan.md`](phase-1-work-plan.md) section 8.
-
-1. *In scope:* everything in the vertical slice; three copies before `sent`; stand-ins; sync on restart; hinted handoff; TTL and tombstones; duplicate suppression; ordering; local history; authenticated encryption between clients; `wait_for_mail`; metrics; a reduced overlay view; the two-failure demonstration.
-2. *Out of phase 1:* periodic digest comparison; streaming delivery; padding to several size classes; read receipts; any direct client-to-client path.
-
-**The ratchet is no longer the largest schedule risk.** Implementing X3DH and the Double Ratchet from the specifications would have been realistic over several weeks and unrealistic inside this one, so the team decided to adopt a maintained library ([ADR-0009](../decisions/0009-adopt-a-cryptography-library.md)). What remains is to confirm that library's licence and maintenance before anything depends on it, and to be able to explain the protocol at the defense despite not having written it. The same decision holds for phase 2.
-
-**The deferred items are candidates for phase 2**, where anti-entropy stops being optional because partitions make divergence normal rather than exceptional.
+1. *Built:* store, fetch and acknowledge over three copies before `sent`; stand-ins; sync on restart; hinted handoff; expiry and tombstones; duplicate suppression; ordering; local history; authenticated encryption between clients; `wait_for_mail`; relay counters; an overlay view; and the scripts that kill any two elements and check that nothing is lost.
+2. *Not built:* periodic comparison between relays; streaming delivery; padding to several size classes; delivery and read receipts; any direct client-to-client path. The reasons are in [ADR-0014](../decisions/0014-phase-1-scope-cuts.md).
 
 ## 5. Phase 2 outline
 

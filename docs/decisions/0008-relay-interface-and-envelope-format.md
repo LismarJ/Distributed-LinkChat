@@ -1,21 +1,16 @@
 # ADR-0008: The relay interface and the envelope format
 
-**Status:** accepted · **Date:** 2026-11-28 (records the interface frozen at gate G0 on 2026-11-12 and the envelope layout fixed on 2026-11-24)
-**Applies to:** both phases · **Reserved by:** [ADR-0001](0001-two-tier-relay-overlay-architecture.md) · **Follows from:** [ADR-0013](0013-ray-free-core-for-phase-2.md)
+**Applies to:** both phases · **Follows from:** [ADR-0013](0013-ray-free-core-for-phase-2.md)
 
 ## Context
 
-ADR-0001 reserved this number for "wire protocol encoding and framing". At
-that point we expected to write the transport ourselves. Then phase 1 moved
-onto Ray ([ADR-0010](0010-build-phase-1-on-ray.md)), so in phase 1 Ray
-serializes the calls and there is no framing of ours. What remained to decide
-was what crosses the boundary: the operations a client and a relay can perform,
-and the bytes a relay stores.
+In phase 1 Ray serializes the calls between a client and a relay, so there is no
+framing of ours ([ADR-0010](0010-build-phase-1-on-ray.md)). What we decide is what
+crosses the boundary: the operations a client and a relay can perform, and the
+bytes a relay stores.
 
-Both were frozen at gate G0 so the two work tracks could proceed in parallel,
-and documented in the code (`core/ports.py`, `core/envelope.py`,
-`core/crypto/wire.py`). This ADR records them as decisions, because the
-architecture and both reports cite them as such.
+Both are fixed in the code (`core/ports.py`, `core/envelope.py`,
+`core/crypto/wire.py`). The tables below are the ones of phase 1.
 
 ## Decision
 
@@ -41,9 +36,9 @@ Rules that hold for every operation:
 - **Only the recipient may `ack`.** The credential is an Ed25519 signature
   over the acknowledged ids ([ADR-0018](0018-signed-acknowledgements.md)).
   `fetch` and `wait_for_mail` take no proof, because records are ciphertext.
-- **`digest` is deliberately absent.** Periodic comparison is deferred
-  ([ADR-0014](0014-phase-1-scope-cuts.md)); its signature is recorded in the
-  `RelayPeers` docstring for when it arrives.
+- **There is no `digest`.** Relays do not compare their contents periodically in
+  phase 1 ([ADR-0014](0014-phase-1-scope-cuts.md)). Phase 2 adds that comparison
+  ([ADR-0024](0024-repair-converges-to-the-target-set.md)).
 
 ### The envelope: 4 090 bytes, always
 
@@ -69,14 +64,16 @@ and a client seen-set that needs no coordination.
 
 ## Consequences
 
-- Phase 2 replaces the implementation behind these ports and keeps the ports.
-  The wire framing of phase 2's own transport is a phase 2 decision and gets
-  its own ADR. This one covers what is sent, not how it is framed.
+- Phase 2 keeps the four ports and the envelope, and replaces what is behind the
+  ports. Some operations change: clients ask once a second and do not park a call,
+  and relays compare and push what is missing
+  ([interface freeze](../design/phase-2-interface-freeze.md)). How its messages are
+  framed is in [ADR-0023](0023-asyncio-tcp-wire-protocol.md).
 - What a relay can still observe: that an envelope exists, its mailbox, its
   expiry, and the ratchet header in the clear (it can tell sessions apart and
   see message numbers). Signal hides the header with header encryption, which
   the adopted library does not offer. Stated as a limit in ADR-0015.
 - A fixed size wastes space on short messages. One size class rather than
   several was a scope cut ([ADR-0014](0014-phase-1-scope-cuts.md)).
-- Changing a port blocks both tracks, so a change is proposed first and
-  recorded in `ports.py`.
+- Changing a port affects the client and the relays at once, so both developers
+  agree on a change before it is made.

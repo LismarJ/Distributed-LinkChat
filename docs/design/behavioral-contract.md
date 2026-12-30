@@ -1,8 +1,7 @@
 # The behavioural contract
 
-**Status:** frozen at the phase 1 exit gate, 2026-11-26 · **Amended:** 2026-11-28, 2026-12-21, 2026-12-25 and 2026-12-26 (§7)
 **Required by:** the examiners' methodology, *Required Phase 1 artifacts* item 3
-**Frozen at:** the phase 1 exit gate. Changes after that need an explicit justification, recorded here and in an ADR.
+**Frozen at:** the phase 1 exit gate. Changes after that need an explicit justification, recorded here (§7) and in an ADR.
 
 This is the externally visible contract of the system: the operations a client
 can perform and the outcomes it may observe. It is the one thing the

@@ -1,4 +1,4 @@
-# Guide: publishing phase 1 and reconciling the core interface (2026-11-15)
+# Guide: publishing phase 1 and reconciling the core interface
 
 **Audience:** a developer new to this repository who wants to understand what
 landed in the `feat/phase-1-core-and-scaffolding` batch and *why*. No prior

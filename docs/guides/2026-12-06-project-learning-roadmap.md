@@ -29,7 +29,7 @@ Read, in this order:
 ## Stage 1: Why the methodology shapes everything (about 1 hour)
 
 1. [`docs/planning/phase-plan.md`](../planning/phase-plan.md) §1: the three graded phases (15 / 50 / 35%) and the rule "no Ray in phase 2".
-2. [`docs/planning/methodology-compliance.md`](../planning/methodology-compliance.md) §0: the latest audit, and what is still open.
+2. [`docs/planning/methodology-compliance.md`](../planning/methodology-compliance.md) how phase 1 meets the methodology, and its limits.
 3. [`docs/decisions/0013-ray-free-core-for-phase-2.md`](../decisions/0013-ray-free-core-for-phase-2.md) and [`0019-python-for-every-phase.md`](../decisions/0019-python-for-every-phase.md).
 
 **Why this matters:** the code is split into a `core` package that never imports Ray, and a `ray_runtime` package that does. That split is the reason phase 2 is achievable. Understanding the split is understanding the architecture.
@@ -73,10 +73,10 @@ Read these small files in order. Each is short, pure Python, and has no Ray.
 
 This is the part the examiners will press hardest. Read it slowly, with the tests open beside you.
 
-1. `src/linkchat/core/ring.py`: rendezvous hashing. Given a mailbox, every process computes the same ordered list of five relays; the first three are its primaries. Why rendezvous and not consistent hashing: the measurement in the file's docstring and [`phase-1-work-plan.md`](../planning/phase-1-work-plan.md) §R1.
-2. `src/linkchat/core/mailbox.py`: the in-memory store. Read `store`, `ack`, `fetch`, expiry and the tombstone rule. **A tombstone is written even when this relay never held the record**, so a late copy cannot resurrect an acknowledged message. Read the `DEFAULT_*` docstrings: they say which numbers are provisional.
+1. `src/linkchat/core/ring.py`: rendezvous hashing. Given a mailbox, every process computes the same ordered list of five relays; the first three are its primaries. Why rendezvous and not consistent hashing: the measurement is in the file's docstring.
+2. `src/linkchat/core/mailbox.py`: the in-memory store. Read `store`, `ack`, `fetch`, expiry and the tombstone rule. **A tombstone is written even when this relay never held the record**, so a late copy cannot resurrect an acknowledged message. Read the `DEFAULT_*` docstrings: they say why each limit exists.
 3. `src/linkchat/core/replication.py`: the three-copy send. Write to the primaries at once; fall through the preference list when one fails; confirm when three *distinct* relays have answered. Read `tests/test_three_copy_send.py` next to it.
-4. `src/linkchat/core/repair.py`: sync on restart (R6) and hinted handoff (R7). **Study this file most carefully.** A review on 2026-11-25 found that repair could destroy a confirmed message under two failures; the fix is written up in [`2026-11-25-review-and-durability-fixes.md`](2026-11-25-review-and-durability-fixes.md).
+4. `src/linkchat/core/repair.py`: sync on restart (R6) and hinted handoff (R7). **Study this file most carefully.** A stand-in drops its copy only after the primary confirms that it has it. In the other order, two failures could destroy a confirmed message.
 
 **Exercise (the one that matters):** on paper, kill relays 0 and 3 and then restart relay 0. Trace the state of a message that was confirmed by relays 0, 1 and 2 before the kills. Which relays hold it at each step? Then run `pytest tests/test_repair.py -v` and compare.
 
@@ -140,7 +140,7 @@ Do not skim this. The examiners said: whoever integrates a library must read its
 ## Stage 9: Prove it yourself (about 3 hours)
 
 1. **The unit suite.** `scripts/check.sh` runs ruff, mypy `--strict` and pytest. Expect 507 passed and 20 skipped (the skipped tests need Linux `fork` and `SIGKILL`).
-2. **The fuzz test.** `tests/test_fuzz_two_failures.py`: seeded random runs with two relays down together. Read the harness before running it. Its history is instructive: a first version passed a planted bug. The lesson is in [`2026-11-25-review-and-durability-fixes.md`](2026-11-25-review-and-durability-fixes.md) and in `ai_use.yml`.
+2. **The fuzz test.** `tests/test_fuzz_two_failures.py`: seeded random runs with two relays down together. Read the harness before running it. Its first version passed even with a bug planted on purpose, because it healed everything before it checked. A test of failures is evidence only after it has caught a planted bug.
 3. **The cluster.** `scripts/up.sh`, then `scripts/status.sh`, then open the two client UIs at `http://localhost:8100` and `http://localhost:8101`.
 4. **The scenarios.** `scripts/scenario.sh --list`, then `scripts/scenario.sh two-nodes`. Watch the relay panel go red and back to green. Time the recovery.
 5. **Break something on purpose.** Run `scripts/kill-relay-process.sh linkchat-relay-0` and predict, before you run it, how long recovery takes (about 1.3 s) and why a process restart is faster than a container restart (about 31 s; the reason is in `ray-architecture.md` §2.1).
@@ -157,7 +157,7 @@ Documents are graded alongside the code. Check that you can find, in the code, e
 - [`middleware-dependency-map.md`](../design/middleware-dependency-map.md): 13 requirements Ray provides, 14 that are ours.
 - [`Report2-Architecture-and-Design.md`](../reports/Report2-Architecture-and-Design.md): the argument that ties everything together.
 
-Known limits to state before anyone asks (from the 2026-11-28 audit): **no authentication between cluster nodes** in phase 1 (Ray token auth is not enabled); the head is a single point of failure; `sent` means three copies **in memory**; and `not_delivered` means "never confirmed", not "expired uncollected".
+Known limits of phase 1: **no authentication between cluster nodes** (Ray token auth is not enabled); the head is a single point of failure; `sent` means three copies **in memory**; and `not_delivered` means "never confirmed", not "expired uncollected".
 
 ---
 

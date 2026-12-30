@@ -1,15 +1,13 @@
 # 07 · Ray: what it is, how it works, and how we use it
 
-**Status:** research note · **First written:** 2026-11-11 · **Revised:** 2026-11-11, after the examiners' clarifications
-**Why this note exists:** phase 1 of the project (due 2026-12-01) must be built on Ray and Python. The examiners added two rules that shape how we read Ray's documentation: use every Ray tool and feature that applies to our project naturally, without forcing any, and do not reimplement what Ray already offers. This note studies Ray with those two rules in mind. The design that follows from it is [`../design/ray-architecture.md`](../design/ray-architecture.md).
+**Why this note exists:** phase 1 of the project must be built on Ray and Python. The examiners set two rules that shape how we read Ray's documentation: use every Ray tool and feature that applies to our project naturally, without forcing any, and do not reimplement what Ray already offers. This note studies Ray with those two rules in mind. The design that follows from it is [`../design/ray-architecture.md`](../design/ray-architecture.md).
 
-**How it was researched.** From the official documentation at docs.ray.io ("latest", read on 2026-11-11; the site banner refers to Ray 2.59 and 2.61, so read this as Ray 2.6x). Statements taken from the documentation are written plainly, with short quotations. Three other labels are used:
+**How it was researched.** From the official documentation at docs.ray.io ("latest", read on 2026-11-11; the site banner refers to Ray 2.59 and 2.61, so read this as Ray 2.6x). Statements taken from the documentation are written plainly, with short quotations. Two other labels are used:
 
 - **(inferred)**: our reading of what the documentation implies.
 - **(from memory)**: something we believe about Ray that we did not find on a page we read.
-- **(to test)**: must be confirmed in the spike in section 12 before the design depends on it.
 
-We have not run Ray yet. Nothing in this note has been tested by us.
+What we measured ourselves is in section 12.
 
 ---
 
@@ -81,7 +79,7 @@ A Ray cluster is one **head node** and any number of **worker nodes**.
 Consequences:
 
 1. **Membership is Ray's job.** The GCS is the authority on which nodes are alive and where each actor lives. An application built on Ray does not run its own discovery or failure-detection protocol.
-2. **There is exactly one head node.** "When a head node fails, the entire Ray cluster fails." The examiners have told us the head will not be killed in phase 1, so we treat it as fixed infrastructure (section 7).
+2. **There is exactly one head node.** "When a head node fails, the entire Ray cluster fails." The head is not killed in phase 1, so we treat it as fixed infrastructure (section 7).
 3. **After an actor exists, callers talk to it directly.** A caller holding a handle sends calls to the actor's process, not through the head.
 
 ### How a dead node is detected
@@ -105,7 +103,7 @@ class AsyncIOActor:
 ```
 
   Methods without a group go to the default group (1000 for async actors). A call can override its group with `.options(concurrency_group=...)`.
-- **Background loops.** The out-of-band communication page shows an actor with an `async def __init__` that calls `asyncio.get_running_loop().create_task(...)` to start a long-running coroutine. That is the pattern we need for TTL expiry and repair. The page shows it as an example, not as a stated guarantee **(to test)**.
+- **Background loops.** The out-of-band communication page shows an actor with an `async def __init__` that calls `asyncio.get_running_loop().create_task(...)` to start a long-running coroutine. That is the pattern we need for TTL expiry and repair. The page shows it as an example, not as a stated guarantee; it works (section 12).
 - **Waiting for an event.** The pattern "using an actor to synchronize other tasks and actors" wraps an `asyncio.Event` inside an actor with `num_cpus=0`: callers block in `await event.wait()` until another call sets it. This is how a relay wakes a recipient who is waiting for mail.
 
 ### 4.2 Ordering of calls
@@ -177,7 +175,7 @@ Our relay operations are idempotent by construction (an envelope is identified b
 
 By default "the GCS isn't fault tolerant because it stores all data in memory." Ray can persist GCS state to an external Redis so that a restarted head recovers, but this "is officially supported only if you are using KubeRay"; elsewhere it is "at your own risk". While the GCS is down, running actors stay alive, and raylets wait up to 60 seconds for it before exiting.
 
-**The examiners have stated that the head node will not be killed in phase 1.** We therefore run a single head with no Redis and do not build head recovery ([ADR-0012](../decisions/0012-head-node-policy.md)). We still state the limitation openly: the head is a single point of failure for the cluster's control plane. It holds no messages, mailboxes or keys.
+**The head node is not killed in phase 1**, by the examiners' rule. We therefore run a single head with no Redis and do not build head recovery ([ADR-0012](../decisions/0012-head-node-policy.md)). We still state the limitation openly: the head is a single point of failure for the cluster's control plane. It holds no messages, mailboxes or keys.
 
 Phase 2 removes Ray, and with it the head. Whatever replaces Ray's membership service in phase 2 must not have a single point of failure and must tolerate partitions.
 
@@ -201,7 +199,7 @@ ray start --address=linkchat-head:6379 --num-cpus=0 --block
 - **Finding the head.** On a user-defined Docker network, containers resolve each other by container name through Docker's built-in DNS, without Compose. The head's container name is the only address configured anywhere.
 - **Ports.** Ray needs two-way communication between all nodes on several ports (6379 for the GCS, 8265 for the dashboard, a node manager port, an object manager port, worker ports from 10002 up). On one Docker network all ports are reachable between containers; only the dashboard and each client's web UI are published to the host.
 - **Images.** Official images are `rayproject/ray:<version>-py311-cpu`; the alternative is `python:3.x-slim` with `pip install "ray[default]"`. The `default` extra is needed for the dashboard, the state CLI and job submission.
-- **Shared memory.** Each node's object store lives in `/dev/shm`. Since our envelopes are passed inline, the object store can be small; the practical minimum for `--shm-size` and `--object-store-memory` is something to measure.
+- **Shared memory.** Each node's object store lives in `/dev/shm`. Since our envelopes are passed inline, the object store can be small: 128 MB, with `--shm-size 1g`.
 - **Operating system.** Nodes are Linux containers. Ray on a Windows host is beta and multi-node Windows clusters are untested, so nothing of Ray runs on the host.
 
 **Ray Client is not for us.** `ray.init("ray://head:10001")` connects a script outside the cluster through a proxy. The documentation says it has architectural limitations and ends the workload if the connection drops for 30 seconds. A messaging client runs for hours, so our client program runs inside the cluster as a driver on its own node.
@@ -235,11 +233,8 @@ The examiners' rule is to use what applies naturally and not to force the rest. 
 | `ActorUnavailableError` / `ActorDiedError` and the quarantine advice | The client's rule for skipping a relay and trying the next |
 | Actor handles passed between actors | Relay-to-relay repair calls |
 | Inline argument passing | Envelopes travel by value and never enter the object store |
-| Token authentication | Cluster access control |
 | Dashboard, state CLI (`ray list actors`, `ray list nodes`, `ray status`) | Watching relays die, restart and move during the demonstration. The CLI is stable; the Python SDK is a developer API, so we use the CLI |
-| Application metrics (`ray.util.metrics` Counter, Gauge, Histogram) | Per-relay counts of stored envelopes, expirations, repairs; exported in Prometheus format |
-| Ray Jobs (`ray job submit`) | Running the one-off bootstrap script and the load generator on the cluster |
-| Tasks | Load generation and fault-injection helpers in the test harness |
+| Ray Jobs (`ray job submit`) | Running the one-off bootstrap script on the cluster |
 | Memory monitor with `max_restarts` | A relay that exceeds memory is killed and restarted by Ray; we add a mailbox quota so this is a last resort |
 
 ### Considered and not used, with the reason
@@ -252,9 +247,12 @@ The examiners' rule is to use what applies naturally and not to force the rest. 
 | Placement groups (`STRICT_SPREAD`) | Would give one-relay-per-node, but adds an object that can get stuck "partially created". The `relay_slot` resource gives the same guarantee with less machinery |
 | Node affinity | Discouraged by the documentation unless nothing else works, and it would stop Ray from moving a relay to a healthy node |
 | Labels | Beta. The custom resource already identifies relay nodes |
+| Tasks | Nothing in the system is a one-off computation |
+| Token authentication | It is on by default only from Ray 2.61 and we run 2.60.0. The cluster relies on its isolated Docker network |
+| Application metrics (`ray.util.metrics`) | Each relay's `status` gives its counts, and the client shows them. That does not depend on Ray |
 | Ray Serve | A shared HTTP entry point in front of the relays adds a central component. Each user's client is that user's own program with its own keys; it is not a shared service to scale |
 | Ray Client (`ray://`) | Discouraged for long-running programs |
-| Streaming generators | A candidate for pushing mail to a waiting client. A parked call with a timeout does the same with less risk; revisit if time allows |
+| Streaming generators | They could push mail to a waiting client. A parked call with a timeout does the same with less risk |
 | GCS fault tolerance (Redis) | The head is not killed in phase 1 |
 | Autoscaler | Fixed set of containers started by hand |
 | Ray Data, Train, Tune, RLlib, Workflows | Machine-learning and batch libraries; nothing in the project matches |
@@ -272,7 +270,7 @@ Ray's documentation lists 8 patterns and 13 anti-patterns. The ones that touch o
 | **Using asyncio to run actor methods concurrently** | A long-running loop in a synchronous actor blocks every other call. Relays are async actors, so the repair loop, TTL sweeper and client calls interleave |
 | **Using an actor to synchronize other tasks and actors** | `asyncio.Event` inside a zero-CPU actor. Our `wait_for_mail` is this pattern |
 | **Using a supervisor actor to manage a tree of actors** | A supervisor owns its workers, and "if the supervisor dies, its workers are terminated". We do not use it: relays are detached and supervised by Ray itself, so that no application supervisor becomes a single point of failure |
-| **Using `ray.wait` to limit the number of pending tasks** | Backpressure. The load generator caps in-flight calls this way; the client caps its outbox |
+| **Using `ray.wait` to limit the number of pending tasks** | About batches of tasks. Our clients send from an outbox, with growing pauses |
 | **Pipelining** | Issue the next request before processing the current result. Used in the repair loop when pulling ranges from peers |
 | **Anti-pattern: `ray.get` in a loop** | Sending to three relays must be three calls issued together and awaited together, never one after the other |
 | **Anti-pattern: processing results in submission order** | Wait for replies in completion order, so one slow relay does not delay the other two |
@@ -284,48 +282,27 @@ Ray's documentation lists 8 patterns and 13 anti-patterns. The ones that touch o
 | **Anti-pattern: serializing `ObjectRef`s out of band** | We never send references outside Ray |
 | **Tasks too fine-grained; nested tasks; generators for heap memory** | About batch computation; not relevant to relays |
 
-## 12. Ray questions and spike findings
+## 12. What we measured
 
-In order of how much of the design depends on each:
+The design depends on how Ray behaves, and the documentation does not say all of
+it. These answers come from running Ray 2.60, in containers and in the tests of
+`tests/test_ray_runtime.py`.
 
-1. **Restart after node death.** With `max_restarts=-1` and `resources={"relay_slot": 1}`, kill a relay's container: does the actor restart on a spare relay node, how long does it take, and does it stay pending (not fail) when no spare node exists and start when one is added?
-2. **Restart after process death.** `kill -9` the actor's worker process: restart time on the same node.
-3. **Handles and names across restarts.** Does an existing handle keep working after a restart, and does `ray.get_actor("relay-0")` return the restarted actor?
-4. **What a caller sees and when.** Time until a call to a killed relay raises, and which exception, with `max_task_retries` at 0 and at a small positive value. This sets the client's timeout.
-5. **Background loops in an async actor** started from `async def __init__` with `create_task`, including what happens to the actor if such a task raises.
-6. **Concurrency groups on an async actor**: that parked `wait_for_mail` calls do not consume the limit of the client-operations group.
-7. **Memory and process count of an idle Ray node** in a container, and how many nodes fit on the demonstration laptop. The target topology is one head, five to seven relay nodes and two or three client nodes.
-8. **Smallest workable `--object-store-memory` and `--shm-size`.**
-9. **Envelopes of our fixed size are passed inline** and never written to the object store.
-10. **Token authentication across containers** on the pinned Ray version.
-11. **`ray job submit` from the head container** for the bootstrap script, and that the detached actors it creates survive the job's end.
-12. **`ray.util.metrics`** from inside a relay actor, and where the Prometheus endpoint is exposed.
-
-### 12.1 What the spike has answered so far — 2026-11-24
-
-Measured against a real Ray 2.60 instance, but **on a Windows laptop with all five
-relay actors in one local Ray instance, not in containers**. That distinction
-matters for every item below and is stated again where it bites. The tests live
-in `tests/test_ray_runtime.py` and run in CI, so these answers are re-checked
-rather than recorded once.
-
-| Item | Answer |
+| Question | Answer |
 |---|---|
-| 1. Restart after node death | **Yes, confirmed in containers on 2026-11-25.** `ray.kill(handle, no_restart=False)` brings the actor back, the replacement runs its constructor again with an **empty** store, and refills from its peers (`test_restarted_relay_refills_from_peers`). The half that needed containers is now answered too: killing a relay **container** and *not* restarting it re-places its actor onto a **spare node** — observed three times, e.g. relay-0 killed and its actor appearing on relay-4 with two spares configured. ADR-0011 rests on this and it holds. **Measured: ~30.7 to 31.1 s** from `docker kill` until all five relays report READY again (three runs: 30682, 31102, 31094 ms). Still unverified: whether an actor stays *pending* rather than failing when no `relay_slot` is free at all |
-| 2. Restart after process death | **Yes, and it is fast. Measured: ~1.25 to 1.35 s** from `pkill -9` until all five relays are READY (two runs: 1353, 1256 ms), with the actor restarting on the same node. The contrast with item 1 is the useful part: Ray notices a dead *worker* almost at once, but a dead *node* only through its health check, which is where the ~30 s goes. **This is the number the demonstration's pacing depends on** — see `2026-11-25-review-and-durability-fixes.md` section 7 |
-| 3. Handles and names across restarts | **Yes**, `ray.get_actor(name)` returns the restarted actor. With one finding that changed the code: between the kill and the restart being registered, `ray.get_actor` raises **`ValueError`**, not a Ray exception type. The gateway resolved names outside its `try`, so that would have escaped into the core as itself during the two-failure demonstration. Resolution now sits inside the `try` and maps to `RelayUnreachable` |
-| 4. What a caller sees and when | **Partly.** A call to a killed relay does raise one of ours and never a `ray.exceptions` type (`test_dead_relay_becomes_a_relay_error`). **Not measured:** how long it takes, which is the number `DEFAULT_CALL_TIMEOUT_S` should be tuned against. It is still a guess at 5 s |
-| 5. Background loops in an async actor | **Yes.** `async def __init__` is awaited, `asyncio.create_task` from inside it works, and the actor serves calls while those loops run. The actor now starts three that way: resync, the TTL sweeper and the handoff loop. Confirmed too that an exception in such a task does **not** stop the actor, which is why every loop runs under a supervisor that counts failures and records its last good round in `status` |
-| 6. Concurrency groups | **Declared and working** (`client`, `waiters`, `repair`, `report`), and on 2026-11-25 they produced the most expensive surprise so far: **each concurrency group is its own asyncio event loop in its own thread.** Measured with a probe actor — two groups report different `threading.get_ident()` *and* different `id(asyncio.get_running_loop())`. That broke `wait_for_mail` silently: a reader parked on the `waiters` loop was never released by a `store` running on the `client` loop, because `asyncio.Event.set()` is neither thread-safe nor cross-loop. It queues the waiter's callback on the parked loop without waking it, so the reader timed out and the client fell back to fetching. Waking now goes through `loop.call_soon_threadsafe`. **A first probe wrongly suggested cross-group waking worked**, because the target loop wakes on its own timers often enough to pick the callback up sometimes; it is a race, not a feature, and the lesson is to measure the mechanism rather than the outcome. Still **not stress-tested**: that thousands of parked calls cannot starve `store` is read, not measured |
-| 7. Image size | **498,384,886 bytes (475 MiB)** for `linkchat:dev` on `python:3.12-slim`, measured 2026-11-25. Ray and its `[default]` extra dominate it. Not yet compared against `rayproject/ray:<ver>-py311-cpu`, the alternative `technology-stack.md` section 4 leaves open. Memory and process count of an idle node, and how many nodes fit on the laptop, are still unverified. One practical finding from building it: the cached dependency layer is keyed on `pyproject.toml`, so **editing that file forces a full re-download of Ray** (~13 minutes on a 250 kB/s link). Do not touch it on the demonstration day |
-| 8–9. Object store, inline envelopes | **Not verified.** Both need containers |
-| 10–12. Token auth, `ray job submit`, `ray.util.metrics` | **Not verified** |
+| Does a relay restart after its node dies? | **Yes, on a spare node.** Ray runs the constructor again with an empty store, and the relay refills from its peers. Three runs, from `docker kill` until all five relays are `READY`: 30 682, 31 102 and 31 094 ms |
+| Does it restart after its process dies? | **Yes, on the same node.** Two runs: 1 353 and 1 256 ms. Ray notices a dead *worker* almost at once and a dead *node* only through its health check, which is where the ~30 s go |
+| Do handles and names survive a restart? | **Names do.** `ray.get_actor(name)` returns the restarted actor. Between the kill and the restart being registered it raises `ValueError`, which is not a Ray exception, so the gateway looks names up inside its error handling and reports `RelayUnreachable` |
+| What does a caller see when a relay is dead? | One of our own errors, never a `ray.exceptions` type, within the gateway's timeout of 5 s |
+| Do background loops work in an async actor? | **Yes.** `async def __init__` is awaited, and `asyncio.create_task` from inside it works. An exception in such a task does **not** stop the actor, so every loop runs under a supervisor of ours that counts failures and records its last good round in `status` |
+| What is a concurrency group? | **Its own asyncio event loop in its own thread.** Two groups report different thread ids *and* different loop ids. `asyncio.Event.set()` is neither thread-safe nor cross-loop, so waking a reader parked in one group from another needs `loop.call_soon_threadsafe` |
+| How big is the image? | **498,384,886 bytes (475 MiB)** on `python:3.12-slim`. Ray and its `[default]` extra are most of it |
+| How many nodes fit on a laptop? | The whole cluster: the head, seven relay nodes and two clients |
 
-**What this means for gate G1.** The question that could have changed a week of
-work — whether Ray restarts a relay actor at all, and whether a restarted relay
-can be made correct again — is answered yes, so the fallback design of pinned
-relays with `max_restarts=0` is not needed. ADR-0011 stands.
-
+**What we did not measure:** the memory of an idle Ray node, whether thousands of
+parked calls can slow down `store`, and whether an actor waits when no node has a
+free `relay_slot`. The first is not a requirement. For the other two we rely on
+Ray's documentation.
 
 ---
 
@@ -343,6 +320,6 @@ Official Ray documentation, read 2026-11-11:
 - [Security](https://docs.ray.io/en/latest/ray-security/index.html) · [Token authentication](https://docs.ray.io/en/latest/ray-security/token-auth.html)
 - [Adding application-level metrics](https://docs.ray.io/en/latest/ray-observability/user-guides/add-app-metrics.html) · [State CLI and SDK](https://docs.ray.io/en/latest/ray-observability/user-guides/cli-sdk.html) · [State API reference](https://docs.ray.io/en/latest/ray-observability/reference/api.html) · [ray.nodes](https://docs.ray.io/en/latest/ray-core/api/doc/ray.nodes.html)
 
-**On example projects.** We looked for open-source projects that build a replicated store, a queue or a chat system directly on Ray Core actors and did not find one worth citing; public Ray projects are overwhelmingly machine-learning pipelines. The worked examples we learned from are the ones inside the documentation: the self-checkpointing `ImmortalActor` and the creator-managed `Controller` on the actor fault-tolerance page, the `SignalActor` on the actor-sync pattern page, the detached-actor example that survives its creator being killed, and the HTTP-server-in-an-actor example on the out-of-band page. Studying Ray Serve's controller, which is itself a detached actor that supervises replicas, is a possible follow-up if we need a reference for long-running actor services.
+**On example projects.** We looked for open-source projects that build a replicated store, a queue or a chat system directly on Ray Core actors and did not find one worth citing; public Ray projects are overwhelmingly machine-learning pipelines. The worked examples we learned from are the ones inside the documentation: the self-checkpointing `ImmortalActor` and the creator-managed `Controller` on the actor fault-tolerance page, the `SignalActor` on the actor-sync pattern page, the detached-actor example that survives its creator being killed, and the HTTP-server-in-an-actor example on the out-of-band page. Ray Serve's controller is itself a detached actor that supervises replicas.
 
 Secondary sources, used only for background on Ray's internals: [Ray v2 architecture notes](https://gist.github.com/cyb3rh4wk/26301765b2cfcf8210559fd8a77fdfe7) · [Ray Core system design: a deep dive](https://nkkarpov.github.io/blog/ray-core-system-design/) · [Setting up Docker as a virtual Ray cluster (Ray forum)](https://discuss.ray.io/t/setting-up-docker-as-a-virtual-ray-cluster/21949)

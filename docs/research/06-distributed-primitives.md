@@ -1,21 +1,17 @@
 # 06 · Distributed Systems Primitives — The Toolbox
 
-**Status:** research note · **Date:** 2026-11-10
+The mechanisms to choose from, with the evidence for choosing between them. The choice is in [`../design/architecture-options.md`](../design/architecture-options.md).
 
-The mechanisms we will actually assemble, with the evidence for choosing between them. This is the reference we consult while writing [`../design/architecture-options.md`](../design/architecture-options.md).
-
-> **Update 2026-11-11: which parts apply to which phase.** The project now has two phases ([`../planning/phase-plan.md`](../planning/phase-plan.md)).
+> **Which parts each phase uses** ([`../planning/phase-plan.md`](../planning/phase-plan.md)).
 >
-> | Section | Phase 1 (on Ray, due 2026-12-01) | Phase 2 (no Ray, partitions, due 2027-01-01) |
+> | Section | Phase 1 (on Ray) | Phase 2 (no Ray, partitions) |
 > |---|---|---|
-> | 1. Key placement | Applies, simplified: the ring is a fixed set of five relay names, since Ray keeps the relays alive | Applies as written: placement over the live membership |
-> | 2. Membership, discovery, failure detection | **Not built.** Ray provides all three, and the examiners forbid reimplementing them | Applies as written |
-> | 3. Ordering | Applies | Applies |
-> | 4. Replication, quorum, anti-entropy | Changed. Two simultaneous failures require three confirmed copies, not two of three. Without partitions no majority is needed. Repair is sync on restart plus hinted handoff; digest comparison is deferred from phase 1 (ADR-0014). See section 9 below | To be redesigned for partitions; anti-entropy becomes essential |
-> | 5 to 7. Duplicates, local persistence, retry | Apply. Ray's call retries are added underneath ours | Apply |
-> | 8. What we are not building | Still not built | Still not built |
->
-> References to a three-month timeline in this note are out of date.
+> | 1. Key placement | A fixed set of five relay names, since Ray keeps the relays alive | The same over seven names ([ADR-0025](../decisions/0025-seven-relays-and-read-every-reachable-relay.md)) |
+> | 2. Membership, discovery, failure detection | Ray provides all three | A fixed list and all-to-all probing, not gossip ([ADR-0021](../decisions/0021-static-relay-roster.md), [ADR-0022](../decisions/0022-all-to-all-reachability-probing.md)) |
+> | 3. Ordering | Used | Used |
+> | 4. Replication, quorum, anti-entropy | Three confirmed copies, because two elements may fail at once. No majority. Repair is sync on restart plus hinted handoff. See section 9 | Three confirmed copies, and relays compare what they hold ([ADR-0024](../decisions/0024-repair-converges-to-the-target-set.md)) |
+> | 5 to 7. Duplicates, local persistence, retry | Used, with Ray's call retries underneath | Used |
+> | 8. What we are not building | Not built | Not built |
 
 ---
 
@@ -45,7 +41,7 @@ With tens of nodes, **every node can simply know every other node**. Then:
 - No routing table, no finger table, no iterative lookup, no bootstrap complexity.
 - Membership is maintained by gossip (§2); placement is a pure function of the membership view.
 
-This is **exactly Session's design** — swarm assignment is computed from the node list, with no resolver to ask. It is dramatically simpler to implement correctly in three months, and it is honest: we present it as *consistent hashing with full membership*, note that it is O(N) state per node, and explain precisely how we would swap in Kademlia routing if N grew. That explanation *is* the distributed-systems content; implementing Kademlia badly would be worth less.
+This is **exactly Session's design** — swarm assignment is computed from the node list, with no resolver to ask. It is dramatically simpler to implement correctly, and it is honest: we present it as *consistent hashing with full membership*, note that it is O(N) state per node, and explain precisely how we would swap in Kademlia routing if N grew. That explanation *is* the distributed-systems content; implementing Kademlia badly would be worth less.
 
 **Recommendation: consistent hashing + full membership via gossip, with Kademlia documented as the scale-out path.**
 
@@ -132,7 +128,7 @@ A **Bloom filter** over seen IDs is a cheap optimisation for the anti-entropy ex
 
 SQLite in every client (`better-sqlite3` for Node, `modernc.org/sqlite` or `mattn/go-sqlite3` for Go). Schema sketch: `identities`, `conversations`, `messages` (with `UNIQUE(message_id)`), `ratchet_state`, `skipped_message_keys` (bounded), `outbox` (pending sends with retry metadata), `seen_ids`.
 
-Encryption at rest is a stretch goal; SQLCipher is the usual answer. Mention it, scope it as optional.
+Encryption at rest is not built; SQLCipher is the usual answer.
 
 The relay's store should be **in-memory with optional disk spill** — SimpleX's spec recommends in-memory persistence and forbids logs, delivery history and DB snapshots, precisely so that seizing a relay yields nothing. Adopting that posture turns R9 from a policy claim into a structural one.
 
@@ -151,20 +147,20 @@ Matrix specifies the mechanism (per-destination queue, reuse `txnId` until 200 O
 
 ## 8. What we are deliberately not building
 
-Saying this clearly at the defense is worth more than half-building any of it:
+Each with its reason:
 
 - **Consensus (Raft/Paxos).** Not needed — we need convergence, not agreement. §2.
 - **State resolution.** Avoided by construction — 1:1 conversations have no mutable shared state. [`05-reference-platforms-comparison.md`](05-reference-platforms-comparison.md) §5.
 - **Group messaging / MLS.** Out of scope per the brief.
-- **Sybil resistance.** Session needs staking and a blockchain; we declare a trusted-enough relay set for the demo and explain what an open deployment would require.
-- **Onion routing.** Interesting, orthogonal, a stretch goal at best.
+- **Sybil resistance.** Session needs staking and a blockchain; our relay set is fixed, and we start it ourselves. An open deployment would need a way to decide who may join.
+- **Onion routing.** Interesting, and orthogonal.
 - **NAT traversal / STUN / TURN.** Irrelevant inside a Docker network — and worth saying, because it is a large part of why Jami and Tox are complicated.
-- **Multi-device.** Multiplies session state; explain the design, do not build it.
-- **Post-quantum (PQXDH / Triple Ratchet).** Explain, do not build.
+- **Multi-device.** It multiplies the session state.
+- **Post-quantum (PQXDH / Triple Ratchet).** It changes the cryptography and not the distributed design.
 
 ---
 
-## 9. Added 2026-11-11: how many copies, and when a majority is needed
+## 9. How many copies, and when a majority is needed
 
 The examiners require phase 1 to survive any two simultaneous failures and do not require it to survive partitions. Phase 2 requires partitions. The two cases call for different replication rules, and the difference is worth having in the toolbox.
 
@@ -180,7 +176,7 @@ The examiners require phase 1 to survive any two simultaneous failures and do no
 | Majority quorum | 5 for `f = 2` | 3 | Nothing external | Safe; minority side stops |
 | Union-merge with anti-entropy | 3 or more | Tunable | Immutable, content-named data | Safe and available; temporarily incomplete reads |
 
-Phase 1 uses the first row with Dynamo-style stand-ins. Phase 2 is expected to use the third.
+Phase 1 uses the first row with Dynamo-style stand-ins. Phase 2 uses the third, and confirms at three.
 
 Reading for this section: Dynamo (DeCandia et al., SOSP 2007) for sloppy quorum and hinted handoff; chain replication (van Renesse and Schneider, OSDI 2004) for `f + 1` with an external membership service; the Raft paper (Ongaro and Ousterhout, 2014) for majorities. These are cited from our knowledge of the papers; they were not re-read for this note.
 
