@@ -156,6 +156,13 @@ def test_backoff_grows_and_is_capped(clock) -> None:
     assert all(c <= CAP_S for c in ceilings)
 
 
+def test_backoff_survives_any_number_of_attempts(clock) -> None:
+    """Hours of failed sends must not overflow the float."""
+    outbox = Outbox(None, FakeSend(), clock, rng=random.Random(2))  # type: ignore[arg-type]
+
+    assert 0.0 <= outbox.backoff(5000) <= CAP_S
+
+
 async def test_retry_sends_the_same_bytes(history, clock) -> None:
     send = FakeSend(fail=1)
     outbox = Outbox(history, send, clock, rng=random.Random(0))

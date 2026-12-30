@@ -70,7 +70,12 @@ async def test_adding_a_contact(tmp_path) -> None:
 
 @pytest.mark.parametrize(
     ("user_id", "code"),
-    [("not hex at all", 422), ("ab" * 31, 422), ("AB" * 32, 422)],
+    [
+        ("not hex at all", 422),
+        ("ab" * 31, 422),
+        ("AB" * 32, 422),
+        ("ab" * 32 + "\n", 422),
+    ],
 )
 async def test_a_malformed_user_id_is_refused(friends, user_id: str, code: int) -> None:
     alice, _ = friends

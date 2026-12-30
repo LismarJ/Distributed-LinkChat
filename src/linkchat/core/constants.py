@@ -7,13 +7,8 @@ the decision that set it.
 from __future__ import annotations
 
 PROTOCOL_VERSION = 1
-"""The wire-format version of an envelope. ADR pending.
-
-Reserved during the 2026-11-15 interface reconciliation so the protocol can be
-versioned the way the other interface draft's `Envelope.version` field intended.
-Wiring a version byte into the envelope layout (`envelope.py`) is deferred until
-the cryptography library fixes the header and tag sizes (ADR-0009); until then a
-relay still learns only that an envelope exists, its mailbox and its expiry.
+"""Unused. The version of an envelope is `WIRE_VERSION` in `crypto/wire.py`, and that of
+relay messages is `WIRE_VERSION` in `native/contracts.py`.
 """
 
 MAX_FAILURES = 2

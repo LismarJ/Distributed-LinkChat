@@ -14,6 +14,8 @@ import asyncio
 import contextlib
 import functools
 import logging
+from collections.abc import Callable, Coroutine
+from typing import Any
 
 from linkchat.core.client.events import Event, EventBus
 from linkchat.core.client.held import HeldMessages
@@ -143,8 +145,8 @@ class ChatClient:
 
     async def start(self) -> None:
         self._started = True
-        self._tasks.setdefault("outbox", asyncio.create_task(self.outbox.run()))
-        self._tasks.setdefault("republish", asyncio.create_task(self._republish()))
+        self._spawn("outbox", self.outbox.run)
+        self._spawn("republish", self._republish)
         for peer in self.history.peers():
             self._listen(peer)
             self._held.watch(peer)  # one may have been waiting when we stopped
@@ -204,6 +206,9 @@ class ChatClient:
             await asyncio.sleep(self._republish_s if safe else REPUBLISH_RETRY_S)
 
     def _listen(self, peer: UserId) -> None:
-        key = f"recv:{peer}"
+        self._spawn(f"recv:{peer}", functools.partial(self.receiver.run, peer))
+
+    def _spawn(self, key: str, run: Callable[[], Coroutine[Any, Any, None]]) -> None:
+        """Start the background task `key`, unless it was already started."""
         if key not in self._tasks:
-            self._tasks[key] = asyncio.create_task(self.receiver.run(peer))
+            self._tasks[key] = asyncio.create_task(run())

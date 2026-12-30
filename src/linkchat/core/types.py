@@ -24,9 +24,9 @@ storing the same envelope twice is indistinguishable from storing it once.
 """
 
 RelayName = NewType("RelayName", str)
-"""A relay's identity: `relay-0` to `relay-4` in phase 1, a roster name in phase 2.
+"""A relay's identity: its name in the roster, `linkchat-relay-0` to `-6` by default.
 
-It is a name, not a machine, and it survives a restart. In phase 2 it is also the
+It is a name, not a machine, and it survives a restart. It is also the
 container's name and the name on the relay's certificate (`core/roster.py`).
 """
 
@@ -45,9 +45,8 @@ UserId = NewType("UserId", str)
 """Hash of a user's long-term identity public key, hex. Self-generated."""
 
 Credential = NewType("Credential", bytes)
-"""Proof that the caller may read from or delete from a mailbox.
+"""Proof that the caller may delete from a mailbox.
 
 Only `ack` needs one: the recipient's signature, `core/crypto/acks.py`
-(ADR-0018). `fetch` still takes the argument, ignores it, and
-never put it on the wire.
+(ADR-0018). `fetch` takes none.
 """

@@ -88,7 +88,7 @@ class FaultController:
         """Seconds a call to a relay takes, advancing the manual clock. At the limit of
         its operation the call ends, as in the real transport."""
         self.duplicate: set[RelayName] = set()
-        """Relays that apply every write twice (tests idempotence)."""
+        """Relays that apply each `store` and `push` twice (tests idempotence)."""
 
 
 class FakeCluster:

@@ -23,6 +23,9 @@ log = logging.getLogger(__name__)
 
 BASE_S = 0.5
 CAP_S = 30.0
+MAX_DOUBLINGS = 16
+"""Far past `CAP_S`. Without a limit, `2**attempts` outgrows a float after hours of
+failed sends."""
 ERROR_PAUSE_S = 1.0
 """Pause after an unexpected error in the loop, so a broken disk does not spin."""
 
@@ -96,7 +99,9 @@ class Outbox:
 
     def backoff(self, attempts: int) -> float:
         """Exponential with full jitter, so clients do not retry in lockstep."""
-        return self._rng.uniform(0, min(CAP_S, BASE_S * 2**attempts))
+        return self._rng.uniform(
+            0, min(CAP_S, BASE_S * 2 ** min(attempts, MAX_DOUBLINGS))
+        )
 
     async def run(self) -> None:
         """Forever: send what is due, sleep until the next retry or a new message.
