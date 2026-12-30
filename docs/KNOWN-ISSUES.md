@@ -113,10 +113,11 @@ ones. We did not try it with three copies of each message, or in Docker.
 
 ## 3. Not tested since Ray was removed
 
-- **The final code on containers.** The 23 scenarios passed on Linux with TLS and without the
-  newer envelope id, and 22 passed with that id and without TLS. The code that has both, and the
-  later corrections to repair, has not run on containers. CI does not run them.
-- **Docker:** a real network split was tried on Linux only, not on Docker Desktop (S6).
+- **Docker Desktop:** the 23 scenarios, with a real network split among them, have run on Linux
+  only. There they passed twice in a row on 29 December, on the code with TLS, the newer envelope
+  id and the corrections to repair ([first](experiments/runs/2026-12-30-012938-native-all.log),
+  [second](experiments/runs/2026-12-30-015339-native-all.log); the logs use UTC). CI does not run
+  them, so run them again after a change to a relay, a client or a script.
 - **Measurements:** none of those in Report 4 §5.6 has been taken, nor the comparison with Ray
   (S7, S9).
 - **Python 3.11:** the project accepts it, and CI and our runs use 3.12. The TLS handshake has a
