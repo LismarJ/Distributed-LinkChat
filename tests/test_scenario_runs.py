@@ -7,6 +7,7 @@ Only Docker, the scripts and the two pages are replaced. `scenarios.py` and the 
 from __future__ import annotations
 
 import socket
+import subprocess
 import threading
 import time
 import urllib.error
@@ -426,7 +427,52 @@ def test_bob_with_his_messages_before_the_heal_proves_nothing(play) -> None:
     assert "would prove nothing" in log
 
 
+def test_a_bob_who_reaches_no_relay_of_his_side_proves_nothing(play) -> None:
+    class CutOff(SplitBed):
+        def inspect(
+            self, seen_from: User | int, relays: Iterable[int]
+        ) -> dict[int, testbed.Status | None]:
+            if seen_from is self.bob:
+                return {number: None for number in relays}
+            return super().inspect(seen_from, relays)
+
+    passed, log = play("two-down-then-split", SplitWorld(), CutOff)
+    assert not passed
+    assert "bob cannot reach" in log
+
+
 # -- the result of several ----------------------------------------------------------
+
+
+def test_the_log_of_a_run_is_not_an_uncommitted_change(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The header of a log says if the code under test is the code of the commit."""
+
+    def git(*arguments: str) -> None:
+        subprocess.run(["git", *arguments], cwd=tmp_path, check=True)
+
+    git("init", "-q")
+    git(
+        *("-c", "user.name=t", "-c", "user.email=t@example.com"),
+        *("-c", "commit.gpgsign=false"),
+        *("commit", "-q", "--allow-empty", "-m", "start"),
+    )
+    runs = tmp_path / "runs"
+    monkeypatch.setattr(scenarios, "run", lambda *_: True)
+    monkeypatch.setattr(scenarios, "ROOT", tmp_path)
+    monkeypatch.setattr(scenarios, "RUNS", runs)
+    monkeypatch.setenv("LINKCHAT_PREFIX", testbed.PREFIX)
+
+    def header(scenario: str) -> str:
+        assert scenarios.main([scenario]) == 0
+        [log] = runs.glob(f"*-{scenario}.log")
+        return log.read_text(encoding="utf-8").splitlines()[0]
+
+    assert "uncommitted" not in header("baseline")
+    assert "uncommitted" not in header("two-nodes")  # the first log is still there
+    (tmp_path / "code.py").write_text("", encoding="utf-8")
+    assert "uncommitted changes" in header("restart-fast")
 
 
 def test_a_name_given_twice_counts_twice(

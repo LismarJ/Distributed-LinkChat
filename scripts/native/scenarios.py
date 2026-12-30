@@ -232,6 +232,14 @@ def two_down_then_split(bed: Testbed) -> None:
     bed.kill_nodes(*dead)
     bed.split(side, other, real=False)
     bed.start_user(bed.bob)
+
+    def silent() -> str | None:
+        # The split was checked without him. Cut off from all, he would get nothing too.
+        answers = bed.inspect(bed.bob, side).items()
+        unheard = [number for number, status in answers if status is None]
+        return f"bob cannot reach relays {unheard}" if unheard else None
+
+    bed.wait("bob to reach his side", silent)
     _write_on_both_sides(bed, bob_can_send=False)
     early = len(bed.texts(bed.bob, "received")) - 1  # he has the greeting
     if early:
@@ -612,7 +620,10 @@ def run(name: str, log: Log) -> bool:
 
 
 def _version() -> str:
-    """The commit under test, and whether the files are different from it."""
+    """The commit under test, and whether the files are different from it.
+
+    The logs of runs do not count: this run has just made one.
+    """
 
     def git(*arguments: str) -> str:
         done = subprocess.run(
@@ -620,7 +631,9 @@ def _version() -> str:
         )
         return done.stdout.strip()
 
-    changed = " with uncommitted changes" if git("status", "--porcelain") else ""
+    but_logs = f":(exclude){RUNS.relative_to(ROOT).as_posix()}"
+    dirty = git("status", "--porcelain", "--", ".", but_logs)
+    changed = " with uncommitted changes" if dirty else ""
     return f"commit {git('rev-parse', '--short', 'HEAD')}{changed}"
 
 
