@@ -148,6 +148,7 @@ These follow from the design. The document in the last column explains each one.
 | The first message of a conversation is protected less than the rest if a key is stolen | [ADR-0015](decisions/0015-how-the-cryptography-is-used.md) |
 | A container on the same Docker network can open a client's page, which asks for no password, and read its messages. From outside the machine nobody can | [Interface freeze](design/phase-2-interface-freeze.md) §6.1 |
 | Losing a client's data loses that user, who has only one device | [ADR-0015](decisions/0015-how-the-cryptography-is-used.md) |
+| A client's `client.db` is not encrypted. Anyone who can read its Docker volume, or a copy of it, can read the user's messages and take their private keys, and so pass for them. Relays never have this file | [Research notes](research/06-distributed-primitives.md) §6, which left encryption at rest as optional |
 | Relays cannot be added or removed while messages wait | [ADR-0021](decisions/0021-static-relay-roster.md) |
 | A very busy computer can make a healthy relay look unreachable | [ADR-0022](decisions/0022-all-to-all-reachability-probing.md) |
 | Asking every relay suits about fifteen relays at most | [ADR-0025](decisions/0025-seven-relays-and-read-every-reachable-relay.md) |
