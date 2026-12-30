@@ -476,3 +476,15 @@ async def test_a_long_backlog_spread_over_the_relays_can_all_be_opened(
     for _ in range((3 * each + junk) // CHUNK_RECORDS + 2):
         await bob.receiver.receive_once(alice.me)
     assert texts(bob, alice.me) == [str(n) for n in range(3 * each)]
+
+
+async def test_starting_twice_adds_no_tasks(tmp_path: Path) -> None:
+    alice, _ = await two_friends(tmp_path, Relays())
+    await alice.start()
+    running = asyncio.all_tasks()
+
+    await alice.start()
+    extra = asyncio.all_tasks() - running
+    await alice.stop()
+
+    assert not extra

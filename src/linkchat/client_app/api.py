@@ -41,7 +41,7 @@ from linkchat.core.crypto.sessions import NoBundle, RelaysUnavailable
 from linkchat.core.envelope import PayloadTooLarge
 from linkchat.core.types import UserId
 
-_USER_ID = re.compile(r"^[0-9a-f]{64}$")
+_USER_ID = re.compile(r"[0-9a-f]{64}")
 """A UserId: BLAKE2b-256 of an identity key, in lowercase hex."""
 
 log = logging.getLogger(__name__)
@@ -126,7 +126,7 @@ def create_app(
 
     @api.post("/contacts", status_code=status.HTTP_201_CREATED)
     async def add_contact(body: NewContact) -> dict[str, str]:
-        if not _USER_ID.match(body.user_id):
+        if not _USER_ID.fullmatch(body.user_id):
             raise HTTPException(
                 status.HTTP_422_UNPROCESSABLE_CONTENT,
                 "a UserId is 64 lowercase hex digits",
