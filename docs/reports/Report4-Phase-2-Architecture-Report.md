@@ -6,9 +6,7 @@
 
 LinkChat is one-to-one messaging for people whose devices may be switched off, with no server that keeps their conversations. This report explains how it works once Ray is removed: which processes exist, what each one is responsible for, how they cooperate, and why any two of them can fail together, or the network can split, without losing a message that was reported as sent.
 
-**Status of the implementation, 26 December 2026.** This report describes the whole design, and part of it is built. Ray is removed. The client core (cryptography, outbox, ordering, history) and the HTTP interface carry over from part 1, and the client now reads from every relay. The transport with its fault injection (3.7, 3.17) is written, and so is the relay (3.9 to 3.16): seven relays run as separate processes, notice when one is killed, copy its share onto others, and refill it if it comes back. The client is connected to them, and a relay checks that an envelope's id matches its bytes (3.11).
-
-Relays prove who they are with TLS (3.8), and the scenarios on real containers (5.6) pass. Unless a time is marked as *measured*, it is a design value.
+**How to read the times.** Those marked as *measured* come from our own tests. The others are design values.
 
 **Companion documents.** Each decision has a record with its alternatives and sources in [`../decisions/`](../decisions/), numbered 0020 to 0034 for this part. The exact messages between processes are in the [interface document](../design/phase-2-interface-freeze.md).
 
@@ -38,15 +36,32 @@ The service has clients at two levels.
 
 These operations are unchanged from part 1. They are the behavioural contract that both implementations are measured against ([full text](../design/behavioral-contract.md)). Part 2 made six amendments to it, such as adding partitions. The contract lists them with their reasons.
 
-| Operation | Route | On success | When it cannot be done |
-|---|---|---|---|
-| Learn my id | `GET /api/me` | The user id | |
-| Add a contact | `POST /api/contacts` | `201` | `422` not a valid id; `400` it is your own |
-| List contacts | `GET /api/contacts` | The list | |
-| Send a message | `POST /api/conversations/{peer}/messages` | `201`, state `pending` | `404` not a contact; `413` longer than about 3 900 bytes. Only for the first message to a contact: `409` no reachable relay has their keys, `503` no relay answered |
-| Read a conversation | `GET /api/conversations/{peer}` | Messages in order, once each | `404` not a contact |
-| Watch for changes | `WS /api/ws` | One event per change | The socket closes |
-| Inspect the relays | `GET /api/relays` | Each relay's state and counts | Never fails because a relay is down |
+| Operation | Route | On success |
+|---|---|---|
+| Learn my id | `GET /api/me` | The user id |
+| Add a contact | `POST /api/contacts` | `201` |
+| List contacts | `GET /api/contacts` | The list |
+| Send a message | `POST /api/conversations/{peer}/messages` | `201`, state `pending` |
+| Read a conversation | `GET /api/conversations/{peer}` | Messages in order, once each |
+| Watch for changes | `WS /api/ws` | One event per change |
+| Inspect the relays | `GET /api/relays` | Each relay's state and counts |
+
+When an operation cannot be done, the answer says why:
+
+| On doing this | If this happens | The answer is |
+|---|---|---|
+| Add a contact | The id is not valid | `422` |
+| Add a contact | The id is the user's own | `400` |
+| Send a message | That person is not a contact | `404` |
+| Send a message | The message is empty | `422` |
+| Send a message | The message is longer than about 3 900 bytes | `413` |
+| Send the first message to a contact | Relays answered, but none has their keys | `409` |
+| Send the first message to a contact | No relay answered | `503` |
+| Read a conversation | That person is not a contact | `404` |
+
+`409` and `503` can appear only with the first message to a contact. Starting a conversation needs their public keys, and the relays keep them. Later messages do not need them any more: they are accepted as `pending` even if no relay answers.
+
+Inspecting the relays does not fail when one is down: it appears as `unreachable`. If the connection for events is cut, the browser connects again and asks for everything once more.
 
 The client process in turn needs six operations from a relay: `store`, `fetch`, `ack`, `publish_prekeys`, `get_prekeys` and `status`. No operation returns history. A relay cannot be asked for history, so it cannot become the central archive the project forbids.
 
@@ -61,7 +76,7 @@ Every message has one delivery state.
 | `not_delivered` | Sender | Seven days passed before three relays confirmed it |
 | `received` | Recipient | It is in the recipient's own history |
 
-`sent` is the claim the rest of this report defends. It means that three distinct relays confirmed the message in one attempt. It does not mean that the relays agreed on anything: they never talk to each other to accept a message, so this is not a commit in the sense of a consensus protocol.
+`sent` is the claim the rest of this report defends. It means that three distinct relays confirmed the message in one attempt. **It is not a vote:** the relays do not talk to each other to accept it. Each one answers on its own, and the client counts three answers. No consensus protocol is needed, because a message never changes and nothing competes with it.
 
 ### 1.4 What the system promises
 
@@ -74,17 +89,18 @@ Every message has one delivery state.
 7. **History belongs to the users.** If every relay is wiped, both users still have their conversation.
 8. **Partitions.** While the network is split, a user who can reach at least three relays can send and see `sent`. A recipient on the same side receives normally. A recipient on the other side receives after the network heals, within the seven days.
 
-Promise 8 is new. The part 1 contract excluded partitions, and part 2 requires them. Removing Ray by itself changed nothing in the contract, which was the purpose of writing it without Ray concepts.
+Two promises change from part 1, because part 2 asks for more. Promise 8 is new: partitions used to be excluded. Promise 2 no longer has an exception: it used to leave out Ray's head node. Removing Ray, on the other hand, forced no change, because the promises say what a user sees and not how the system is built inside.
 
 ### 1.5 What it does not promise
 
 - **Delivery after seven days.** "Deliver to people who are offline" and "do not become an archive" conflict, so a limit has to be chosen.
-- **A read receipt.** A sender cannot tell a collected message from one that expired after being `sent`. In one rare case the opposite happens: during a split longer than seven days, a message can reach a recipient through one or two relays while the sender ends with `not_delivered`.
+- **Telling the sender that a message was collected.** The sender sees `sent`, and that does not change when the recipient collects it. If the message expires before anyone collects it, it also stays `sent`.
+- **That `not_delivered` always means that it did not arrive.** It means that three relays did not confirm it within seven days. If one or two had it, the recipient may have collected it from them, for example during a partition longer than seven days.
 - **Survival of a total power loss.** Relays keep messages in memory. Losing all seven at once loses undelivered mail, though no history. In our deployment the seven containers share one laptop, so losing the laptop is such a loss. What we tolerate is the failure of processes and containers.
-- **Immediate deletion everywhere.** A relay that was unreachable when the recipient acknowledged a message keeps its copy until the recipient is next online, or until it expires.
+- **Immediate deletion everywhere.** When the recipient acknowledges a message, the relays they can reach delete it. One they cannot reach keeps its copy until the recipient's client reaches it again, or until it expires.
 - **`sent` on a side of a partition with fewer than three relays.** Messages wait as `pending` there.
 - **Hiding who talks to whom from the relays.** A deletion request names both users, and the first messages of a conversation carry the sender's public key, so relays learn who the pair is. They never learn what was said.
-- **The same order after a permanent loss.** If a message never arrives, the gap marker stays, and what follows may be placed differently relative to the recipient's own messages than in the sender's view.
+- **The same order after a permanent loss.** If a message never arrives, the recipient sees a gap marker. Messages that the two wrote at the same time may then be in a different order on each screen.
 
 ---
 
@@ -92,7 +108,7 @@ Promise 8 is new. The part 1 contract excluded partitions, and part 2 requires t
 
 ### 2.1 Language
 
-The methodology recommends Go for native services. LinkChat uses Python with the examiners' permission ([ADR-0019](../decisions/0019-python-for-every-phase.md)). The domain reason is the end-to-end encryption. The client core already integrates and tests maintained Python libraries for its two protocols, X3DH and the Double Ratchet, together with the storage that keeps their state consistent. Porting that code to another language was the riskier choice, because an error in it would not show in a demonstration. No framework hides a distributed mechanism. The runtime is `asyncio` over TCP, and membership, failure detection, placement, replication, retry and repair are our own code. Between processes, libraries only serialize messages (`msgpack`) and encrypt (`cryptography`, `ssl` and the two protocol libraries). Inside the client node, FastAPI serves the user's own browser and SQLite stores their data.
+The methodology recommends Go for native services, and accepts another language when the problem gives a strong reason. LinkChat uses Python, and its reason is the end-to-end encryption ([ADR-0019](../decisions/0019-python-for-every-phase.md)). The client core already integrates and tests maintained Python libraries for its two protocols, X3DH and the Double Ratchet, together with the storage that keeps their state consistent. Porting that code to another language was the riskier choice, because an error in it would not show in a demonstration. No framework hides a distributed mechanism. The runtime is `asyncio` over TCP, and membership, failure detection, placement, replication, retry and repair are our own code. Between processes, libraries only serialize messages (`msgpack`) and encrypt (`cryptography`, `ssl` and the two protocol libraries). Inside the client node, FastAPI serves the user's own browser and SQLite stores their data.
 
 ### 2.2 Nodes, processes and paths
 
@@ -146,7 +162,7 @@ The part 1 [middleware dependency map](../design/middleware-dependency-map.md) l
 | Remote calls | Transport (3.7) | One TCP connection per call, always with a timeout |
 | Serialization | Transport (3.7) | A length-prefixed `msgpack` message, checked field by field on arrival |
 | Finding a relay by name | Roster (3.6) | Lookup in the local list |
-| Restarting a dead relay, possibly elsewhere | Repair (3.14) | Nothing restarts it. The survivors copy its share of the messages onto other relays |
+| Restarting a dead relay, possibly elsewhere | Repair (3.14) | Nothing restarts it. The relays that are still alive copy the messages that the dead one held onto others |
 | One relay per node | Deployment | One relay process per container |
 | Retrying calls across a restart | Outbox (3.3) | Retry with random back-off. Every operation can safely be repeated |
 | Concurrency limits inside a relay | Relay server (3.9) | One event loop and one limit on calls in progress. Over the limit, the answer is `busy` |
@@ -228,7 +244,7 @@ A relay that already has the message also counts as a confirmation. One that is 
 
 A relay answers once the message is in its memory, before any disk. That is safe for what we claim, because losing the message would need all three to fail, and we tolerate two.
 
-**When something fails.** If the client dies during a send, the outbox row is still there and the send resumes on restart. Relays that already stored the message recognise it. If relays fail, the sender works down the list, so a failure costs time and not the message. A relay that just failed is skipped for three seconds, so that a burst of messages does not wait for it repeatedly.
+**When something fails.** If the client dies during a send, the outbox row is still there and the send resumes on restart. Relays that already stored the message recognise it. If relays fail, the sender works down the list, so a failure costs time and not the message. A relay that just failed is skipped for three seconds, so that a burst of messages does not wait for it repeatedly. After that, a separate question checks whether it is back, and no message waits for the answer.
 
 ### 3.4 Receiver
 
@@ -259,7 +275,7 @@ If a relay sent a full 128 and the round brought something new, the next round s
 
 *Asking once a second.* Part 1 parked a call on a relay until something arrived. That is up to a second faster, but calls stay open, need a limit of their own, and are woken for ever by a message that cannot be read. Asking on a timer has none of these problems. It costs seven small calls per second for each conversation of a user who is online: about 0.7 ms of processor time each, or 4.7 ms with TLS, measured in a separate test with both ends on one laptop.
 
-**When something fails.** The order "commit, then acknowledge" is what makes a crash harmless. If the client dies between the two, the message is fetched again, recognised and acknowledged. A failed relay adds nothing to the merge, and a silent one can delay the round by its time limit of two seconds. An unexpected error in the loop is logged, and the loop continues after a second.
+**When something fails.** The order "commit, then acknowledge" is what makes a crash harmless. If the client dies between the two, the message is fetched again, recognised and acknowledged. A failed relay adds nothing to the merge, and one that goes silent delays one round by its time limit, two seconds. Later rounds already skip it (3.3). An unexpected error in the loop is logged, and the loop continues after a second.
 
 ### 3.5 History store and ordering
 
@@ -301,7 +317,7 @@ The preference list depends only on the mailbox and the names, so all processes 
 
 **Why this design.** We compared three ways of deciding who the members are. *Discovering relays by gossip* lets relays join at will, but in a partition the two sides could end up with different member lists and store a message where nobody looks for it. *Placing over the relays currently alive* has the same problem, and moves data at every brief failure. *A fixed list* cannot diverge. Dynamo makes the same separation: failures are temporary and handled locally, while membership changes are explicit.
 
-**When something fails.** The library cannot fail at run time. Its failure is wrong configuration: a relay with a different list would misplace messages. Relays compare roster fingerprints in every call between them and refuse any exchange with one that differs. A client reads the fingerprint in each relay's `status` and warns the user if it differs from its own.
+**When something fails.** The library cannot fail at run time. Its failure is wrong configuration: a relay with a different list would misplace messages. Relays compare roster fingerprints in every call between them and refuse any exchange with one that differs. A client reads the fingerprint in each relay's `status` and, if it differs from its own, records it in its log.
 
 ### 3.7 Transport
 
@@ -310,7 +326,7 @@ The preference list depends only on the mailbox and the names, so all processes 
 | Responsibility | Turn "call this operation on that relay" into bytes on the network, and any problem into a clear error |
 | Placement | Every process |
 | Inputs and outputs | Relay name, operation, arguments and time limit in; a result or an error out |
-| State owned | None. In clients, a note of which relays failed in the last 3 s |
+| State owned | None. In clients, a note of the relays that did not answer, until they answer again |
 | Dependencies | Roster, TLS |
 | Protocol | Described below |
 
@@ -347,7 +363,7 @@ A relay may be listed with two addresses, one per network, which our network-spl
 | Placement | Every process |
 | Inputs and outputs | Certificate files in; authenticated connections out |
 | State owned | In a relay, its own key and certificate; in every process, the certificate of the authority that signed them |
-| Dependencies | Python's `ssl` module |
+| Dependencies | Python's `ssl` module, and `cryptography` to check its own certificate when it starts |
 | Protocol | TLS under the transport's protocol |
 
 **How it decides.** Between relays, both ends present a certificate, and the name on it must be in the roster and be the one the caller says. A client checks the relay's certificate against the name it meant to call. Clients present none, because relays do not need to know who is storing or fetching.
@@ -455,7 +471,7 @@ When two relays compare bundles, each keeps those it has and takes those it lack
 
 **Why this design.** Losing someone's bundle would make them unreachable to new contacts, and a bundle is tiny, so every relay keeps all of them. Messages, by contrast, go to only three relays each.
 
-**When something fails.** A restarted relay gets its bundles back in the initial `pull`, and each online user also republishes every minute. Bundles are never deleted, so someone who stops using LinkChat remains contactable. That is a known limit; bundles contain only public keys.
+**When something fails.** A restarted relay gets its bundles back in the initial `pull`, and each online user also republishes every minute, or every second while fewer than three relays have it. Bundles are never deleted, so someone who stops using LinkChat remains contactable. That is a known limit; bundles contain only public keys.
 
 ### 3.13 Prober
 
@@ -489,13 +505,13 @@ Each relay keeps its own verdicts and does not share them.
 
 This component replaces Ray's supervision. The technique is *anti-entropy*: relays compare what they hold in pairs, and copy what is missing.
 
-**How it copies.** Every two seconds a relay picks the next reachable relay in turn, so it visits all of them in about twelve seconds. When the prober reports a change (a relay lost, back, or restarted), it visits all of them at once, without pauses. In one visit from relay X to relay P:
+**How it copies.** Every two seconds a relay picks the next reachable relay in turn, so it visits all of them in about twelve seconds. When the prober reports a change (a relay lost, back, or restarted), it visits all of them right away, one after another. In one visit from relay X to relay P:
 
 1. X takes the mailboxes it holds something for and for which P is in the target set, and sends a hash summarising the ids in each one.
 2. P compares these with its own. It names the mailboxes that match, and lists its ids for each one that differs.
 3. X sends P the envelopes P lacks. It also requests those it lacks itself, if it belongs to the target set.
 
-If the hashes match, nothing else is sent, so an idle system exchanges only summaries. Key bundles travel in the same visit: X lists the users whose bundle it has, P names those it lacks, and X sends them.
+If the hashes match, no envelope is sent, so an idle system exchanges only summaries and the list of users whose keys it has. Key bundles travel in the same visit: X lists the users whose bundle it has, P names those it lacks, and X sends them.
 
 **How it knows that it has finished.** Each relay remembers what the others confirmed, and in which run (epoch) of theirs. A message is safe when the first three reachable relays of its list hold it, counting only confirmations of their present run. `status` reports how many are not safe yet. Nothing else uses that number: a mistake in it would mislead an observer and lose nothing. It lags behind the copies. A relay that has just received one counts it after its own next visits, up to twelve seconds later.
 
@@ -695,7 +711,7 @@ This is the request of section 4. As Alice presses send, one command kills **r4'
 | 0 s | Alice's client calls r4, r1 and r6. Only r6 confirms | `pending` |
 | Within 5 s | The calls to r4 and r1 fail or time out. The client moves down the list to r0 and r2, and both confirm. Three different relays have the message | **`sent`** |
 | About 3 s | The other relays have each missed three probes and mark r4 and r1 unreachable. The target set of the mailbox becomes r6, r0, r2 | The relay view shows two relays `unreachable` |
-| Moments later | r6 is the only holder of the older message. Since r0 and r2 have just entered the target set, r6 contacts them at once and copies it to them. It has three copies again | Nothing |
+| Moments later | r6 is the only holder of the older message. Its prober has just reported a change, so r6 visits every relay it can reach right away, and copies it to r0 and r2. It has three copies again | Nothing |
 | From here on | The system could lose two more relays without losing either message. New messages go to r6, r0 and r2 | Sending works as before. Every few seconds the client asks r4 and r1 whether they are back, and no message waits for the answer |
 
 **Recovery of r1.** The operator starts r1 again. It comes up empty, with a new epoch, and collects its share from the others, including both messages. After two successful probes the others consider it reachable, and the target set becomes r1, r6, r0. Relay r2 no longer belongs to it and keeps its copies, so each message is now on four relays. When r4 returns, on five.
@@ -704,7 +720,7 @@ This is the request of section 4. As Alice presses send, one command kills **r4'
 
 **If r1 had returned within two seconds**, the probes would not have shown it as missing. Its new epoch does. The others stop counting it as a holder of anything, and refill it.
 
-**In short,** Alice sees `sent` a few seconds later than usual. While a relay is silent, Bob's messages may also arrive up to two seconds later than usual, because a round waits for every relay to answer or time out. Neither sees an error, a duplicate or a missing message.
+**In short,** Alice sees `sent` a few seconds later than usual. Bob's messages may also arrive up to two seconds later, once: the round in which a relay goes silent waits for it to time out, and the next ones already skip it. Neither sees an error, a duplicate or a missing message.
 
 ### 5.5 Partitions
 
@@ -726,10 +742,11 @@ On a side with two relays, someone may *receive* a message that its sender still
 
 ### 5.6 How we verify it
 
-**Scenarios on real containers.** Each kills or separates nodes with one command and then checks the outcome.
+**Scenarios on real containers.** Almost all of them kill or separate nodes with a command, and all of them check the outcome afterwards.
 
 | Scenario | What is done |
 |---|---|
+| `baseline`, `send-while-down` | The two users write to each other with no failure, and with two relays already dead |
 | `two-nodes`, `two-processes`, `one-of-each` | Two relays killed during a burst of messages, in the three combinations the methodology names |
 | `restart-fast` | A relay killed and started again before the others can notice |
 | `recipient-offline`, `client-mid-send` | A client stopped before receiving, or during a burst |
@@ -753,13 +770,13 @@ After each one, a script checks that:
 - `under_replicated` returned to zero on every relay;
 - once Bob has been online for one full round of repair, no relay still holds the messages.
 
-**How the network is split.** In `symmetric-partition` the split is a real one: the containers of one side are moved to a second Docker network. Each relay has a fixed address on both networks, listens on both, and the roster lists the two, so relays on the same side still find each other. The other partition scenarios block links with the fault file (3.17), and the report of each run says so. It also records which pairs could talk, taken from what each relay said it could reach.
+**How the network is split.** In `symmetric-partition` and `heal-and-reconcile` the split is a real one: the containers of one side are moved to a second Docker network. Each relay has a fixed address on both networks, listens on both, and the roster lists the two, so relays on the same side still find each other. The other partition scenarios block links with the fault file (3.17), and the report of each run says so. It also records which pairs could talk, taken from what each relay said it could reach.
 
-**Randomised testing.** Seven real relays and two real clients run in one process, and only the network between them is simulated. They exchange thousands of messages, with random pairs of failures, partitions of several shapes, one-way links and restarts. After the network heals, every `sent` message must have been shown exactly once, and every message that nobody has read must be on three relays. Each run is determined by a seed, which also gives the keys, so a failure can be replayed.
+**Randomised testing.** Seven real relays and two real clients run in one process. The network and the clock are simulated, and the test decides when each relay probes and when it repairs. The clients exchange thousands of messages, with random pairs of failures, partitions of several shapes, one-way links and restarts. After the network heals, every `sent` message must have been shown exactly once, and every message that nobody has read must be on three relays. Each run is determined by a seed, which also gives the keys, so a failure can be replayed.
 
 **A test of the test.** We deliberately make repair stop at two copies where it needs three, and require the randomised test to fail. It does, in 39 of its 48 runs. If the test is not allowed to count copies, 11 still fail because a `sent` message is really gone: the test destroys two holders of the scarcest message as soon as the relays report that repair has finished. If the senders' limit is applied to repair, 43 of 48 fail. In part 1 the same technique proved the test capable of finding a planted error. It also found a weakness in the tests of part 2. They used a simplified copy of the relay, so a real relay that kept nothing passed all of them. Now they run the real relay, and the same planted error makes every one of the 41 tests with random failures fail.
 
-**Measurements.** Time to detect a failure, time to restore three copies, time to converge after a partition, and the distribution of sending times, compared with those of part 1.
+**What we will measure in part 3.** Time to detect a failure, time to restore three copies, time to converge after a partition, and the distribution of sending times, compared with those of part 1.
 
 ### 5.7 Known limits
 
@@ -767,7 +784,7 @@ After each one, a script checks that:
 - **Outsiders can use up capacity,** because storing needs no authorisation. Someone who knows two users' ids can fill the mailbox between them. Someone with more resources can fill whole relays, or keep all 256 places of a relay busy with slow calls. The limits keep relays running. When a mailbox is full of junk, what is already `sent` still arrives, because the receiver skips the junk, and new messages wait as `pending` until it expires. While relays are kept busy, both wait. Requiring authorisation would mean telling relays who is sending. Deriving mailbox ids from the users' shared secret would protect a chosen conversation, since outsiders could not compute the id. Protecting whole relays needs a cost or a quota per sender. We have done neither.
 - **A relay is trusted to keep what it confirms.** One that lied could confirm a message and discard it. It could not delete the copies of others, because only the recipient's signature does that.
 - **Extra copies use memory** until the message is acknowledged or expires. In the worst case a message is on all seven relays for seven days.
-- **Only one partition scenario uses a real network split.** In the others our own transport refuses to make the call. That tests how the system reacts to a split, and not how Docker's network behaves during one.
+- **Only two partition scenarios use a real network split.** In the others our own transport refuses to make the call. That tests how the system reacts to a split, and not how Docker's network behaves during one.
 
 ---
 
@@ -816,7 +833,7 @@ There is no guarantee of real-time order, and none across different conversation
 
 When a mailbox is full the sender keeps the message and tries later. Overload produces delay and never loss. (3.3, 3.9, 3.11)
 
-**Observability.** Each relay reports its state, its view of the others and how many of its messages lack three confirmed copies. Structured logs record every change of reachability and every copy. (3.16)
+**Observability.** Each relay reports its state, its view of the others and how many of its messages lack three confirmed copies. Structured logs record every change of reachability and how many copies each visit makes. (3.16)
 
 **Security.** Trust is limited as follows:
 
@@ -832,26 +849,26 @@ Sections 1.5 and 5.7 list what this does not cover.
 
 ## 7. Decision table
 
-Alternatives are compared, with sources, in the linked records.
+The *reason* is why we chose it, and the *cost* is what we lose in exchange. Alternatives are compared, with sources, in the linked records.
 
-| Requirement | Ray, part 1 | Native candidates | Selected | Reason and trade-off |
-|---|---|---|---|---|
-| Communication | Actor calls | TCP with `msgpack` / HTTP with JSON / gRPC | TCP with `msgpack`, one request per connection ([0023](../decisions/0023-asyncio-tcp-wire-protocol.md)) | No connection outlives a partition. Costs a handshake per call |
-| Discovery | Head node | Static / registry / gossip / DHT | Static ([0021](../decisions/0021-static-relay-roster.md)) | A registry could fail, and gossip could diverge in a partition. Relays cannot join freely |
-| Failure detection | Head node (31 s to recover) | SWIM / direct probing / phi accrual | Direct probing, about 3 s ([0022](../decisions/0022-all-to-all-reachability-probing.md)) | Each relay needs to know only what *it* can reach. Cost grows with the square of the number of relays |
-| Placement | Hashing over 5 fixed names | Ring / rendezvous / jump hash | Rendezvous over 7 names ([0025](../decisions/0025-seven-relays-and-read-every-reachable-relay.md)) | Best measured balance, and one ranking for everyone |
-| State | Actor memory | Local disk / primary / replicated log / CRDT | Clients on disk; relays a replicated set in memory | Messages never change, so sets merge without coordination. Relays forget on restart |
-| Replication | 3 copies | Fixed owners / first reachable / majority | First three reachable ([0020](../decisions/0020-ap-sloppy-quorum-under-partitions.md)) | Available with any three relays. Leaves extra copies |
-| Reading | 3 relays | 3 / 5 / all | All ([0025](../decisions/0025-seven-relays-and-read-every-reachable-relay.md)) | Needs no agreement between reader and writer. Seven requests per round |
-| Receiving | Parked call | Parked call / relay pushes / pull on a timer | Pull, once a second ([0033](../decisions/0033-simplify-the-phase-2-design.md)) | No call stays open. Up to a second slower, and calls even when idle |
-| Deletion | Signed `ack`, and tombstones | Tombstones copied between relays / signed `ack` only | Signed `ack` only ([0033](../decisions/0033-simplify-the-phase-2-design.md)) | Relays agree on nothing. A copy that missed the `ack` is offered again, and recognised |
-| Surplus copies | Returned to their owner | Remove after three confirmations / keep | Keep ([0033](../decisions/0033-simplify-the-phase-2-design.md)) | No relay can delete a last copy by mistake. Uses memory until expiry |
-| Overload | Ray concurrency groups | One limit per kind of call / one limit | One limit, answering `busy` ([0033](../decisions/0033-simplify-the-phase-2-design.md)) | One number to explain. One kind of call can crowd out another |
-| Retry | Runtime policy | Idempotency / deduplication / none | Idempotent operations and a persistent outbox | An unknown outcome is resolved by repeating |
-| Failover | Restart on a spare node | Restart / election / reroute | Reroute to the next relay, then re-copy ([0024](../decisions/0024-repair-converges-to-the-target-set.md)) | Nothing needs to come back. No leader to elect |
-| Recovery | Restart, then refill | Checkpoint / refill from peers | Refill from peers, with an epoch ([0026](../decisions/0026-no-relay-supervisor-boot-epochs.md)) | A checkpoint would be the forbidden archive |
-| Reconciliation | None needed | Hash per mailbox / hash trees / full exchange | Hash per mailbox ([0024](../decisions/0024-repair-converges-to-the-target-set.md)) | Enough for thousands of messages; trees would suit millions |
-| Partition policy | Excluded | Majority side only / both sides | Both sides ([0020](../decisions/0020-ap-sloppy-quorum-under-partitions.md)) | Messages cannot conflict. The other side's messages arrive after healing |
-| Scheduling | Custom resource | Scheduler / none | None | No work to assign |
-| Observability | Dashboard | JSON logs / tracing system | JSON logs and `status` ([0028](../decisions/0028-structured-logs-and-inspection.md)) | Nothing extra to run. No single view of all relays |
-| Security | Isolated network | Shared key / TLS certificates / signed data | TLS between relays, signed deletions ([0027](../decisions/0027-mutual-tls-between-relays.md)) | Stops outsiders. Relays still trust one another |
+| Requirement | Ray, part 1 | Native candidates | Selected | Reason | Cost |
+|---|---|---|---|---|---|
+| Communication | Actor calls | TCP with `msgpack` / HTTP with JSON / gRPC | TCP with `msgpack`, one request per connection ([0023](../decisions/0023-asyncio-tcp-wire-protocol.md)) | Each call opens its own connection, so a partition leaves none hanging | A connection handshake on every call |
+| Discovery | Head node | Static / registry / gossip / DHT | Static ([0021](../decisions/0021-static-relay-roster.md)) | A registry could fail, and with gossip the two sides of a partition could end with different lists | Relays cannot be added while the system runs |
+| Failure detection | Head node (31 s to recover) | SWIM / direct probing / phi accrual | Direct probing, about 3 s ([0022](../decisions/0022-all-to-all-reachability-probing.md)) | Each relay needs to know only what *it* can reach | The number of probes grows with the square of the number of relays |
+| Placement | Hashing over 5 fixed names | Ring / rendezvous / jump hash | Rendezvous over 7 names ([0025](../decisions/0025-seven-relays-and-read-every-reachable-relay.md)) | Better balanced than the ring (measured), and every process computes the same order. Jump hash chooses a single relay, and here several are needed, in order | All seven relays must be scored for each mailbox, though the result is remembered |
+| State | Actor memory | Local disk / primary / replicated log / CRDT | Clients on disk; relays a replicated set in memory | Messages never change, so sets merge without coordination | A relay forgets everything when it restarts. If the three that hold a message fail at once, it is lost |
+| Replication | 3 copies | Fixed owners / first reachable / majority | First three reachable ([0020](../decisions/0020-ap-sloppy-quorum-under-partitions.md)) | Sending works while any three relays can be reached | After a failure, extra copies remain |
+| Reading | 3 relays | 3 / 5 / all | All ([0025](../decisions/0025-seven-relays-and-read-every-reachable-relay.md)) | The reader does not need to know where the writer stored | Seven requests per round in each conversation, and the same message is downloaded about three times |
+| Receiving | Parked call | Parked call / relay pushes / pull on a timer | Pull, once a second ([0033](../decisions/0033-simplify-the-phase-2-design.md)) | No call stays open | Up to a second of delay, and it asks even when there is nothing |
+| Deletion | Signed `ack`, and tombstones | Tombstones copied between relays / signed `ack` only | Signed `ack` only ([0033](../decisions/0033-simplify-the-phase-2-design.md)) | Relays do not have to agree on anything | A copy that missed the `ack` is offered again, and the client recognises it |
+| Surplus copies | Returned to their owner | Remove after three confirmations / keep | Keep ([0033](../decisions/0033-simplify-the-phase-2-design.md)) | No relay can delete the last copy by mistake | They use memory until the message is acknowledged or expires |
+| Overload | Ray concurrency groups | One limit per kind of call / one limit | One limit, answering `busy` ([0033](../decisions/0033-simplify-the-phase-2-design.md)) | One number to explain | One kind of call can crowd out another. Probes are spared, because they do not count towards the limit |
+| Retry | Runtime policy | Idempotency / deduplication / none | Idempotent operations and a persistent outbox | If it is not known whether a call worked, repeating it is safe | Repeats must be recognised: the client keeps the ids it has seen on disk, and never deletes them |
+| Failover | Restart on a spare node | Restart / election / reroute | Reroute to the next relay, then re-copy ([0024](../decisions/0024-repair-converges-to-the-target-set.md)) | Nothing needs to come back, and there is no leader to elect | Sending takes a few seconds longer while the failure is noticed, and what was lost must be copied again |
+| Recovery | Restart, then refill | Checkpoint / refill from peers | Refill from peers, with an epoch ([0026](../decisions/0026-no-relay-supervisor-boot-epochs.md)) | A checkpoint on disk would be the archive that the project forbids | A relay that returns must ask for its share over the network, and takes up to five seconds to serve |
+| Reconciliation | None needed | Hash per mailbox / hash trees / full exchange | Hash per mailbox ([0024](../decisions/0024-repair-converges-to-the-target-set.md)) | It is simple, and enough for thousands of messages | Each visit compares one hash per mailbox, even if nothing changed. If a mailbox differs in a single message, the whole list of its ids is sent. Trees would suit millions |
+| Partition policy | Excluded | Majority side only / both sides | Both sides ([0020](../decisions/0020-ap-sloppy-quorum-under-partitions.md)) | Messages cannot conflict, so both sides can accept them | Messages from the other side do not arrive until the partition heals. On a side with fewer than three relays, what is sent stays `pending` |
+| Scheduling | Custom resource | Scheduler / none | None | There is no work to assign | Nobody moves the relay of a failed node to another one |
+| Observability | Dashboard | JSON logs / tracing system | JSON logs and `status` ([0028](../decisions/0028-structured-logs-and-inspection.md)) | No other program to keep running | The logs are spread out, one per relay, and must be joined to follow a failure. `status` shows only how each relay is now |
+| Security | Isolated network | Shared key / TLS certificates / signed data | TLS between relays, signed deletions ([0027](../decisions/0027-mutual-tls-between-relays.md)) | Nobody outside can pass for a relay or delete the messages of others | Relays still trust one another, and with TLS a send takes about twice as long (measured, 3.8) |
