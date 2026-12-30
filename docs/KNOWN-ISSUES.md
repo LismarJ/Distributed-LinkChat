@@ -191,9 +191,8 @@ K2 as well. Remember it when phase 3 compares the two versions.
 | K26h: documents named scripts that no longer exist, or lacked some | `CONTRIBUTING.md`, `methodology-compliance.md` and this record |
 | K12: a program that said it was a relay was believed. A stranger could download mailboxes, store without limits and confirm messages that it threw away | `2d58f99`: relays prove who they are with certificates (`native/tls.py`) |
 | K5, first half: `LINKCHAT_CERTS_DIR` did nothing, and a relay without its folder started and did not say so | `2d58f99`: it does not start |
-| K43: in `two-down-then-split`, bob usually had all the messages before the split, so two failures, a split and waiting messages were never tried together | The network splits while bob is offline, and he comes back on the side that never had his messages. It fails if he has one before the heal |
-| K44: `restart-fast` printed PASS when the others had seen the relay down | It tries again, three times at most, and fails if no restart was fast enough |
-| K33: a stranger with 256 pieces of junk could make a client lose `sent` messages, if more than 1 000 were waiting. When all that it had from one relay was junk, it went on with newer messages from the others, and threw away keys that it still needed. On real containers, with 1 980 waiting, 360 were lost | The client opens nothing newer while a relay may hold something older, whatever the older ones are. It asks again at once, and gets past the junk. The same attack loses none now |
+| K43: in `two-down-then-split`, bob usually had all the messages before the split, so two failures, a split and waiting messages were never tried together | `28211d8`: the network splits while bob is offline, and he comes back on the side that never had his messages. It fails if he has one before the heal |
+| K44: `restart-fast` printed PASS when the others had seen the relay down | `28211d8`: it tries again, three times at most, and fails if no restart was fast enough |
 
 The defects found in the review of 25 November, before the submission, are in
 [their own guide](guides/2026-11-25-review-and-durability-fixes.md).
