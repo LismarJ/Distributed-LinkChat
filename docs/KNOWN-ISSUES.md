@@ -37,6 +37,7 @@ in some conditions. **Low:** an annoyance.
 | K48 | A full relay downloads the same records on every repair visit | Low | Not assigned |
 | K49 | A reply can be missing from your own conversation for a while | Low | Not assigned |
 | K50 | The log does not say which relay missed an `ack` | Low | Not assigned |
+| K52 | A stranger who refills a relay without pause can make a client lose messages of a long backlog | Medium | Not assigned |
 
 K34 to K50 come from the [reviews of phase 2](reports/phase-2-review/README.md), and each names
 its review and finding. On 29 December we checked the code behind the Medium ones again, and they
@@ -86,6 +87,19 @@ runs Linux. We have not looked for the cause.
 - **K48** (S5, 7). It cannot store them, asks again on the next visit and logs nothing.
 - **K49** (S5, 11). It happens while an older message from the other person is held.
 - **K50** (S5, 12). The line says that an `ack` failed, without the name of the relay.
+
+### K52. Refilling a relay without pause can lose messages of a long backlog
+
+After 63 full answers in a row, a client stops waiting for what is older and opens everything
+([ADR-0035](decisions/0035-relays-name-a-copy-by-its-expiry-too.md)). With more than 1 000 messages
+waiting on several relays, it then jumps over more keys than it keeps. A stranger can cause it with
+one message that the client has already read: they store 128 copies of it, each with another expiry,
+again after every round.
+
+Tried on the fake network, with 2 100 messages waiting, a third on each of three relays, one copy
+each: 144 `sent` messages could never be opened. With 40 rounds of it, or with 1 200 waiting, none was
+lost. We did not try it with three copies of each message, or on containers, where the stranger must
+be faster than the client in every round.
 
 ## 2. Not built yet
 
@@ -193,6 +207,7 @@ K2 as well. Remember it when phase 3 compares the two versions.
 | K5, first half: `LINKCHAT_CERTS_DIR` did nothing, and a relay without its folder started and did not say so | `2d58f99`: it does not start |
 | K43: in `two-down-then-split`, bob usually had all the messages before the split, so two failures, a split and waiting messages were never tried together | `28211d8`: the network splits while bob is offline, and he comes back on the side that never had his messages. It fails if he has one before the heal |
 | K44: `restart-fast` printed PASS when the others had seen the relay down | `28211d8`: it tries again, three times at most, and fails if no restart was fast enough |
+| K33: a stranger could make a client lose `sent` messages with 256 pieces of junk, if more than 1 000 were waiting. When all that it had from one relay was junk, it went on with newer messages from the others, and threw away keys that it still needed | `dfb7f1e`: junk no longer ends the wait for older messages. For up to 63 full answers in a row, the client opens nothing newer and asks again at once. `tests/test_client.py` repeats the attack. What remains is K52 |
 
 The defects found in the review of 25 November, before the submission, are in
 [their own guide](guides/2026-11-25-review-and-durability-fixes.md).

@@ -89,6 +89,10 @@ Each of the eleven conditions involved was removed in turn, and a test failed ev
 - **An outsider who never stops can still delay new mail**, by up to 63 rounds, and needs only one
   saved envelope for it. Last row of the evidence: slower than before for that one attack. We prefer a
   delay to a loss.
+- **A relay that ignores the skip list** and always gives the same full answer holds back the mail of
+  the others for 63 rounds, a second each. Measured on the fake network: the message came in round 64.
+- After those 63 rounds, a client with a long backlog can lose messages
+  ([K52](../KNOWN-ISSUES.md)).
 - It did not fix [K33](../KNOWN-ISSUES.md), and did not make it worse. A later change fixed it.
 
 ## Assumptions and open questions
