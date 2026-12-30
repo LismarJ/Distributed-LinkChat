@@ -1,6 +1,6 @@
 ---
 name: code-reviewer
-description: Expert code review specialist. Proactively reviews code for quality, security, and maintainability. Use immediately after writing or modifying code.
+description: Expert code review specialist. Proactively reviews code for quality, security, and maintainability. Use immediately after writing or modifying code. Use when instructed to review code. Use when asked to  code review a PR or commit. Use when asked to review a diff or patch. Use when asked to review a file or directory. Use when asked to review a project or repo.
 tools: Read, Grep, Glob, Bash
 ---
 
