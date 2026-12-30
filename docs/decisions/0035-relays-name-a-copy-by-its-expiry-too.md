@@ -89,7 +89,7 @@ Each of the eleven conditions involved was removed in turn, and a test failed ev
 - **An outsider who never stops can still delay new mail**, by up to 63 rounds, and needs only one
   saved envelope for it. Last row of the evidence: slower than before for that one attack. We prefer a
   delay to a loss.
-- It does not fix [K33](../KNOWN-ISSUES.md), and does not make it worse.
+- It did not fix [K33](../KNOWN-ISSUES.md), and did not make it worse. A later change fixed it.
 
 ## Assumptions and open questions
 

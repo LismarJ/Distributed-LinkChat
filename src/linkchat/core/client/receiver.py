@@ -114,10 +114,7 @@ class Receiver:
         endless = self._full_rounds.get(peer, 0) >= MOST_FULL_ROUNDS
         limit = NOTHING_BEHIND if endless else _complete_until(answered.values())
         old_enough = [r for r in merged if _age_key(r) <= limit]
-        too_new = [r for r in merged if _age_key(r) > limit]
         new, to_ack = await self._open(peer, old_enough, skipped)
-        if not to_ack:  # junk filled that relay, and must not hold back the rest
-            new, to_ack = await self._open(peer, too_new, skipped)
 
         taken: Set[RelayName] = frozenset()
         if to_ack:

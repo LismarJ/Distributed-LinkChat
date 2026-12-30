@@ -20,8 +20,8 @@ examiners' permission ([ADR-0019](docs/decisions/0019-python-for-every-phase.md)
 **Phase 2 is built** (29 December 2026). The Ray
 runtime has been removed. The relays and the clients run on our own runtime,
 talk over TLS, and users can chat over it from the browser: see
-[Running it](#running-it). The 23 container scenarios passed on this code, twice
-in a row, on Linux ([logs](docs/experiments/runs/)). The measurements and the
+[Running it](#running-it). The 23 container scenarios passed on Linux in three
+complete runs, the last one on this code ([logs](docs/experiments/runs/)). The measurements and the
 comparison with Ray are not taken. The open
 problems are in [`docs/KNOWN-ISSUES.md`](docs/KNOWN-ISSUES.md), and the steps
 in [`docs/planning/phase-2-blueprint.md`](docs/planning/phase-2-blueprint.md).

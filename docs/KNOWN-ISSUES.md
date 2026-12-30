@@ -22,7 +22,6 @@ in some conditions. **Low:** an annoyance.
 | # | Problem | Severity | Who fixes it, and when |
 |---|---|---|---|
 | K8 | One test fails on Windows | Low | Not assigned |
-| K33 | Junk can make a client lose messages of a long backlog | High | Not assigned |
 | K34 | After a restart, a client sends everything that waits at once | Medium | Not assigned |
 | K35 | Many messages to one offline contact keep the client busy | Medium | Not assigned |
 | K36 | Small requests make a relay use very large memory | Medium | Not assigned |
@@ -48,22 +47,6 @@ smaller findings of the other reviews are only in their records.
 
 `test_an_answer_nobody_takes_does_not_keep_its_place` always fails there and passes in CI, which
 runs Linux. We have not looked for the cause.
-
-### K33. Junk can make a client lose messages of a long backlog
-
-A client opens nothing newer than the end of a full answer, because it keeps the keys of at most
-1 000 messages that it jumps over (K32). There is one exception: if nothing older opened, it goes on
-with the newer ones, so that junk cannot stop a mailbox. A stranger can use that exception. They store
-128 pieces of junk that expire before the real messages, the client sees only junk from that relay,
-opens newer messages from the others, and throws away keys that it still needed.
-
-Measured on 28 December on the fake network, with the real limits: 2 100 messages waited, a third on
-each of three relays, one copy each. Junk went to the first relay in two rounds, 256 pieces. When it
-was gone, 1 828 messages could be opened and 272 never could. Without junk all 2 100 opened, and with
-1 500 waiting none was lost.
-
-It needs more than 1 000 waiting messages, and room for the junk on every relay that has the oldest
-ones. We did not try it with three copies of each message, or in Docker.
 
 ### K34 to K39: faults in the programs
 
@@ -114,9 +97,10 @@ ones. We did not try it with three copies of each message, or in Docker.
 ## 3. Not tested since Ray was removed
 
 - **Docker Desktop:** the 23 scenarios, with a real network split among them, have run on Linux
-  only. There they passed twice in a row on 29 December, on the code with TLS, the newer envelope
-  id and the corrections to repair ([first](experiments/runs/2026-12-30-012938-native-all.log),
-  [second](experiments/runs/2026-12-30-015339-native-all.log); the logs use UTC). CI does not run
+  only. There they passed twice in a row on the code with TLS, the newer envelope id and the
+  corrections to repair ([first](experiments/runs/2026-12-30-012938-native-all.log),
+  [second](experiments/runs/2026-12-30-015339-native-all.log)), and a third time after the fix of
+  K33 ([third](experiments/runs/2026-12-30-043243-native-all.log)). CI does not run
   them, so run them again after a change to a relay, a client or a script.
 - **Measurements:** none of those in Report 4 §5.6 has been taken, nor the comparison with Ray
   (S7, S9).

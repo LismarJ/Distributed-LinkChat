@@ -44,8 +44,8 @@ passed on containers with TLS as well, twice in a row, on 29 December.
 
 **Rows 1 and 3 go together.** The fix of the first makes the second worse on its own.
 
-The fifth high finding, [S0](S0-review.md) 8, came up while comparing fixes. It is K33 in
-[KNOWN-ISSUES](../../KNOWN-ISSUES.md). The open medium findings are K34 to K42 there, and some low
+The fifth high finding, [S0](S0-review.md) 8, came up while comparing fixes. It was K33 in
+[KNOWN-ISSUES](../../KNOWN-ISSUES.md), and it is fixed. The open medium findings are K34 to K42 there, and some low
 ones are K45 to K50.
 
 ## How each step is reviewed

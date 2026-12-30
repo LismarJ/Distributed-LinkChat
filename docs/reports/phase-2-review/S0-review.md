@@ -150,8 +150,8 @@ skipped (no SIGTERM).
 
 #### 8. HIGH: junk can make a client lose messages of a long backlog
 
-Found while comparing fixes for finding 2. It is [K33](../../KNOWN-ISSUES.md), which has the
-measurements. None of the fixes above changes it.
+Found while comparing fixes for finding 2. None of the fixes above changes it. It was
+[K33](../../KNOWN-ISSUES.md), and a later change fixed it.
 
 ## Checked and found correct
 

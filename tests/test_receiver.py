@@ -451,7 +451,8 @@ async def test_junk_that_fills_a_relay_does_not_hold_back_the_rest(
     [good] = backlog(cluster, 1)
     put(cluster, good, other)
 
-    assert await receiver.receive_once(PEER) == 1
+    await turns(receiver, 200)
+
     assert texts(history) == ["hola-1"]
 
 
