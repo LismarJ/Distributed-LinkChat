@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import functools
+import os
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -19,7 +20,7 @@ from linkchat.core.constants import CHUNK_RECORDS
 from linkchat.core.crypto import suite
 from linkchat.core.crypto.acks import identity_signer, sign_ack
 from linkchat.core.crypto.sessions import NoBundle, RelaysUnavailable
-from linkchat.core.envelope import ENVELOPE_SIZE, envelope_id
+from linkchat.core.envelope import ENVELOPE_SIZE, envelope_id, record_id
 from linkchat.core.payload import Clock2, Payload
 from linkchat.core.ports import CredentialRejected, Record
 from linkchat.core.replication import SendResult, send_to_three
@@ -239,7 +240,7 @@ async def test_a_held_message_is_announced_again_when_released(tmp_path) -> None
 
     second = await asyncio.wait_for(events.get(), 2.0)
     shown = bob.ordered_messages(alice.me)
-    assert (first.envelope_id, second.envelope_id) == (held.envelope_id,) * 2
+    assert (first.envelope_id, second.envelope_id) == (envelope_id(held.envelope),) * 2
     assert [(d.message.text, d.after_gap) for d in shown] == [("held", True)]
 
 
@@ -280,8 +281,8 @@ async def test_a_message_held_when_the_client_stopped_is_announced_after_it_star
 
     released = await asyncio.wait_for(events.get(), 2.0)
     shown = [d.message.envelope_id for d in again.ordered_messages(alice.me)]
-    assert released.envelope_id == held.envelope_id
-    assert shown == [held.envelope_id]
+    assert released.envelope_id == envelope_id(held.envelope)
+    assert shown == [envelope_id(held.envelope)]
     await again.stop()
     again.history.close()
 
@@ -299,7 +300,8 @@ async def test_mallory_cannot_write_as_alice(tmp_path) -> None:
         bob.me, Payload(text="it's alice", clock=Clock2(1, 0), prev=None, sent_at=0.0)
     )
     mailbox = mailbox_for(alice.me, bob.me)
-    record = Record(mailbox, envelope_id(forged), forged, relays.cluster.clock.now() + 60)
+    expiry = relays.cluster.clock.now() + 60
+    record = Record(mailbox, record_id(forged, expiry), forged, expiry)
     for name in primaries(mailbox, DEFAULT_RELAY_NAMES):
         await relays.cluster.directory().gateway(name).store(record)
 
@@ -433,13 +435,17 @@ async def test_exchange_with_two_relays_down(tmp_path) -> None:
     assert alice.history.messages(bob.me)[0].state is MessageState.SENT
 
 
+@pytest.mark.parametrize(
+    ("junk", "keys"), [(0, CHUNK_RECORDS + 10), (2 * CHUNK_RECORDS, 2 * CHUNK_RECORDS)]
+)
 async def test_a_long_backlog_spread_over_the_relays_can_all_be_opened(
-    tmp_path, monkeypatch
+    tmp_path, monkeypatch, junk, keys
 ) -> None:
     """More messages than one relay keeps for a user go to the relays that follow. If
     bob opened what those hold first, he would skip more keys than the ratchet keeps,
-    and never be able to open the messages that are before."""
-    monkeypatch.setattr(suite, "MAX_SKIPPED_MESSAGE_KEYS", CHUNK_RECORDS + 10)
+    and never be able to open the messages that are before. Junk that hides the oldest
+    ones must not make him do it."""
+    monkeypatch.setattr(suite, "MAX_SKIPPED_MESSAGE_KEYS", keys)
     relays = Relays()
     alice = make_client(tmp_path / "alice.db", relays, relays.hold_only)
     bob = make_client(tmp_path / "bob.db", relays)
@@ -455,12 +461,18 @@ async def test_a_long_backlog_spread_over_the_relays_can_all_be_opened(
         await alice.send(bob.me, str(n))
         clock.advance(0.01)  # a relay gives the oldest first
     await alice.outbox.run_once()
-    written = {record.envelope_id: record for record in relays.stored}
+    written = {envelope_id(record.envelope): record for record in relays.stored}
     for n, sent in enumerate(alice.history.messages(bob.me)):
         relays.cluster.stores[DEFAULT_RELAY_NAMES[n // each]].store(
             written[sent.envelope_id]
         )
+    mailbox = mailbox_for(alice.me, bob.me)
+    for n in range(junk):
+        envelope, expires_at = os.urandom(ENVELOPE_SIZE), clock.now() + 1 + n
+        relays.cluster.stores[DEFAULT_RELAY_NAMES[0]].store(
+            Record(mailbox, record_id(envelope, expires_at), envelope, expires_at)
+        )
 
-    while await bob.receiver.receive_once(alice.me):
-        pass
+    for _ in range((3 * each + junk) // CHUNK_RECORDS + 2):
+        await bob.receiver.receive_once(alice.me)
     assert texts(bob, alice.me) == [str(n) for n in range(3 * each)]

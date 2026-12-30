@@ -30,7 +30,7 @@ from collections.abc import Iterable
 from pathlib import Path
 
 from linkchat.core.client.mailbox_ids import mailbox_for
-from linkchat.core.envelope import ENVELOPE_SIZE, envelope_id
+from linkchat.core.envelope import ENVELOPE_SIZE, record_id
 from linkchat.core.ports import PushBatch, Record, RelayDirectory, RelayError
 from linkchat.core.types import EnvelopeId, MailboxId, RelayName, UserId
 from linkchat.native import tls
@@ -48,7 +48,7 @@ CALLS_AT_ONCE = 8
 def junk(mailbox: MailboxId, count: int, expires_at: float) -> list[Record]:
     """Of the right size and with the right ids, or no relay would take it."""
     envelopes = [os.urandom(ENVELOPE_SIZE) for _ in range(count)]
-    return [Record(mailbox, envelope_id(e), e, expires_at) for e in envelopes]
+    return [Record(mailbox, record_id(e, expires_at), e, expires_at) for e in envelopes]
 
 
 async def store_everywhere(directory: RelayDirectory, records: Iterable[Record]) -> int:
@@ -86,7 +86,8 @@ def as_line(record: Record) -> str:
 def from_line(mailbox: MailboxId, line: str) -> Record:
     fields = json.loads(line)
     envelope = base64.b64decode(fields["envelope"])
-    return Record(mailbox, envelope_id(envelope), envelope, fields["expires_at"])
+    expires_at = fields["expires_at"]
+    return Record(mailbox, record_id(envelope, expires_at), envelope, expires_at)
 
 
 async def pass_for(relay: RelayName, settings: InspectSettings) -> dict[str, int]:

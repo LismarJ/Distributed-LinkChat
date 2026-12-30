@@ -60,7 +60,7 @@ from .faults import FaultTable
 # The wire
 # ---------------------------------------------------------------------------
 
-WIRE_VERSION = 1
+WIRE_VERSION = 2
 """Goes up only if an old and a new process could misunderstand each other.
 
 A new optional field does not do that: decoders ignore fields they do not know.

@@ -1,4 +1,4 @@
-"""The three decisions of repair, one by one (`core/repair_plan.py`, blueprint S5).
+"""The three decisions of repair, one by one (`core/repair_plan.py`).
 
 `test_fuzz_partitions.py` says whether the three are enough together.
 """
@@ -86,6 +86,10 @@ def test_a_relay_that_is_not_a_target_does_not_count() -> None:
     assert a_book(SECOND, FOURTH).under_replicated(HELD, EVERYONE, EPOCHS) == 1
 
 
+def test_two_relays_can_never_hold_three_copies() -> None:
+    assert a_book(SECOND).under_replicated(HELD, {ME, SECOND}, EPOCHS) == 1
+
+
 def test_a_holder_that_is_not_a_target_needs_all_three() -> None:
     holder = ORDER[5]
     two = a_book(ME, SECOND, me=holder)
@@ -115,6 +119,28 @@ def test_a_target_whose_run_is_not_known_does_not_count() -> None:
     assert a_book(SECOND, THIRD).under_replicated(HELD, EVERYONE, unseen) == 1
 
 
+def test_a_new_run_starts_with_nothing_confirmed() -> None:
+    """A restarted relay is empty. What its last run confirmed must not be carried
+    over by the first thing the new one confirms."""
+    book = a_book(SECOND, THIRD)
+    book.confirm(THIRD, Epoch(99), MAILBOX, [TWO])
+    now = EPOCHS | {THIRD: Epoch(99)}
+    assert book.under_replicated(HELD, EVERYONE, now) == 1
+
+
+def test_a_confirmation_in_one_mailbox_says_nothing_of_another() -> None:
+    """Rule 9, where only the mailbox tells the two records apart: the same three
+    relays are the targets of both."""
+    twin = next(
+        mailbox
+        for n in range(10_000)
+        if (mailbox := MailboxId(f"{n:064x}")) != MAILBOX
+        and set(preference_list(mailbox, NAMES)[:3]) == {ME, SECOND, THIRD}
+    )
+    held = {MAILBOX: [ONE], twin: [ONE]}
+    assert a_book(SECOND, THIRD).under_replicated(held, EVERYONE, EPOCHS) == 1
+
+
 def test_the_same_envelope_in_another_mailbox_is_another_record() -> None:
     """Rule 9: the id alone does not say which copy was confirmed."""
     held = {MAILBOX: [ONE], OTHER: [ONE]}
@@ -136,6 +162,19 @@ def test_a_record_we_no_longer_hold_is_forgotten() -> None:
     book.keep_only({})
     assert len(book) == 0
     assert book.under_replicated(HELD, EVERYONE, EPOCHS) == 1
+
+
+def test_a_refusal_is_forgotten_with_the_mailbox() -> None:
+    """Or the memory of them would grow with every mailbox that ever met a full relay."""
+    book = a_book()
+    book.refused(SECOND, MAILBOX)
+    book.refused(SECOND, OTHER)
+
+    book.keep_only({OTHER: [ONE]})
+
+    assert book.full == {OTHER: {SECOND}}
+    book.made_room(SECOND, OTHER)
+    assert not book.full.get(OTHER)
 
 
 def test_a_confirmation_that_is_repeated_is_kept_once() -> None:

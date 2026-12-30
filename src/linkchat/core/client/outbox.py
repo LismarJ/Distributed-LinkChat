@@ -14,6 +14,7 @@ from collections.abc import Awaitable, Callable
 
 from linkchat.core.client.history import History, OutboxItem
 from linkchat.core.client.receiver import LOGGED_ID_CHARS
+from linkchat.core.envelope import record_id
 from linkchat.core.ports import Clock, Record
 from linkchat.core.replication import SendResult
 from linkchat.core.types import EnvelopeId
@@ -75,7 +76,7 @@ class Outbox:
             return
         record = Record(
             mailbox_id=item.mailbox_id,
-            envelope_id=item.envelope_id,
+            envelope_id=record_id(item.envelope, item.expires_at),
             envelope=item.envelope,
             expires_at=item.expires_at,
         )

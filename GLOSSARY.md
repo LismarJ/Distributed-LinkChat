@@ -13,7 +13,7 @@ What a person wrote to a **Contact**, as both of them see it in their history.
 _Avoid_: envelope, record, when you mean the text
 
 **Envelope**:
-A **Message** after it is encrypted and padded to one fixed size. Its content gives it its id, so it never changes.
+A **Message** after it is encrypted and padded to one fixed size. Its content gives it its id, so it never changes. In a client, that id names the **Message**.
 _Avoid_: packet, payload
 
 **Mailbox**:
@@ -21,7 +21,7 @@ Where the **Envelopes** from one user to another wait. Each conversation has two
 _Avoid_: queue, inbox
 
 **Record**:
-An **Envelope** together with its **Mailbox** and its expiry, in the form that relays keep and exchange.
+An **Envelope** together with its **Mailbox** and its expiry, in the form that relays keep and exchange. Its id covers the envelope and the expiry, so the same envelope with another expiry is another record.
 _Avoid_: message, when you count what relays hold
 
 **Copy**:

@@ -48,6 +48,7 @@ async def supervise(
             failures += 1
             log.warning(
                 "loop.failed",
+                exc_info=exc,  # the formatter writes the type and the line, not the text
                 extra={
                     "fields": {
                         "loop": name,

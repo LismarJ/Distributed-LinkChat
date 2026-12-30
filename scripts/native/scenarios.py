@@ -71,7 +71,10 @@ def _two_failures(bed: Testbed, kill: Callable[[int, int], None]) -> None:
     bed.kill_nodes(bed.bob)
     burst = bed.burst(bed.alice)
     kill(first, second)
-    burst.join()
+    too_late = burst.done()
+    burst.result()
+    if too_late:
+        raise ScenarioFailed("alice was not sending any more when the relays died")
     bed.wait_sent(bed.alice)
     bed.start_user(bed.bob)
     bed.wait_delivered()
@@ -100,12 +103,31 @@ def restart_fast(bed: Testbed) -> None:
     bed.kill_nodes(bed.bob)
     bed.send(bed.alice, 20)
     bed.wait_sent(bed.alice)
+    for _ in range(RESTART_TRIES):
+        if not (missed_by := _restart(bed, relay)):
+            break
+        bed.say(f"too slow: relays {missed_by} called it unreachable meanwhile")
+    else:
+        raise ScenarioFailed("no restart was fast enough, so this would prove nothing")
+    bed.say("no relay called it unreachable meanwhile")
+    bed.start_user(bed.bob)
+    bed.finish()
+
+
+RESTART_TRIES = 3
+"""A busy machine can take longer than the three seconds after which a relay is missed."""
+
+
+def _restart(bed: Testbed, relay: int) -> list[int]:
+    """Kill its program, start it again and check it. Returns the relays that missed it.
+
+    Without bob the messages stay on the relays, so it must have them all again.
+    """
     before = bed.inspect(bed.alice, [relay])[relay]
     killed_at = time.time()
     bed.kill_processes(relay)
     bed.restart_container(relay)
     bed.say(f"relay {relay} was away for {time.time() - killed_at:.1f} s at most")
-    # Without bob the messages stay on the relays, so they cannot be at zero yet.
     bed.wait_relays(view_problem)
     after = bed.inspect(bed.alice, [relay])[relay]
     if before is None or after is None:
@@ -115,14 +137,10 @@ def restart_fast(bed: Testbed) -> None:
     # Not compared with `before`: alice may have used a stand-in while it started.
     if after["records"] < 20:
         raise ScenarioFailed(f"relay {relay} has {after['records']} of the 20 messages")
-    # On a slow machine some may miss it. It must work then too, but it is another test.
-    missed_by = bed.missed_by(relay, since=killed_at)
-    bed.say(f"relays that called it unreachable meanwhile: {missed_by or 'none'}")
     bed.say(
         f"all noticed its new epoch, and it has its {after['records']} messages again"
     )
-    bed.start_user(bed.bob)
-    bed.finish()
+    return bed.missed_by(relay, since=killed_at)
 
 
 def wipe_all_relays(bed: Testbed) -> None:
@@ -172,7 +190,10 @@ def _client_dies(bed: Testbed, user: User, *relays: int) -> None:
     if not waiting:
         raise ScenarioFailed("nothing was half sent, so this would prove nothing")
     bed.kill_nodes(user, *relays)
-    burst.join()
+    error = burst.exception()
+    # Only the client that was killed may stop answering.
+    if error and not (user is bed.alice and isinstance(error, OSError)):
+        raise error
     bed.say(f"{waiting} messages of alice were `pending` just before")
     bed.heal()
     bed.start_user(user)
@@ -200,16 +221,32 @@ def symmetric_partition(bed: Testbed) -> None:
 
 
 def two_down_then_split(bed: Testbed) -> None:
-    """Two relays die, and then the other five split: two for bob, three for alice."""
-    dead = bed.alice.primaries()[:2]
+    """Two relays die, the other five split, and bob comes back where his mail is not."""
+    order = bed.alice.preference()
+    # With the first two dead, his messages belong on the next three, and never on the
+    # last two. So he gets none, however soon the relays repair.
+    dead, other, side = order[:2], order[2:5], order[5:]
     bed.kill_nodes(bed.bob)
     bed.send(bed.alice, 10)
     bed.wait_sent(bed.alice)
     bed.kill_nodes(*dead)
+    bed.split(side, other, real=False)
     bed.start_user(bed.bob)
-    alive = [relay for relay in RELAYS if relay not in dead]
-    bed.split(alive[:2], alive[2:], real=False)
+
+    def silent() -> str | None:
+        # The split was checked without him. Cut off from all, he would get nothing too.
+        answers = bed.inspect(bed.bob, side).items()
+        unheard = [number for number, status in answers if status is None]
+        return f"bob cannot reach relays {unheard}" if unheard else None
+
+    bed.wait("bob to reach his side", silent)
     _write_on_both_sides(bed, bob_can_send=False)
+    early = len(bed.texts(bed.bob, "received")) - 1  # he has the greeting
+    if early:
+        raise ScenarioFailed(
+            f"bob already had {early} messages of alice, so this would prove nothing"
+        )
+    bed.say("two relays dead, a split, and 15 messages of alice still wait for bob")
     bed.heal()
     bed.wait_delivered()
     bed.say("everything crossed, with two relays still dead")
@@ -330,12 +367,21 @@ def slow_and_lossy(bed: Testbed) -> None:
     """Every call takes 0.2 s more, and one in five is lost, or its answer is."""
     bed.write_faults([{"from": "*", "to": "*", "delay_s": 0.2, "lose": 0.2}])
     bed.say("every call between any two programs is now slow and may be lost")
-    bed.send(bed.alice, 20)
-    bed.send(bed.bob, 20)
+    before = bed.outcomes().total()
+    each = 20
+    bed.send(bed.alice, each)
+    bed.send(bed.bob, each)
     # Every call lost costs five seconds, and a message may lose several.
     bed.wait_sent(bed.alice, limit_s=3 * WAIT_S)
     bed.wait_sent(bed.bob, limit_s=3 * WAIT_S)
     bed.wait_delivered()
+    # A lost answer makes the client offer one more copy. Without faults it never does.
+    offered, needed = bed.outcomes().total() - before, 3 * 2 * each
+    if offered <= needed:
+        raise ScenarioFailed("no answer was lost, so this would prove nothing")
+    bed.say(
+        f"the relays were given {offered} copies, and {needed} would have been enough"
+    )
     bed.say("each has what the other wrote, and the network is still bad")
     bed.heal()
     bed.finish()
@@ -574,7 +620,10 @@ def run(name: str, log: Log) -> bool:
 
 
 def _version() -> str:
-    """The commit under test, and whether the files are different from it."""
+    """The commit under test, and whether the files are different from it.
+
+    The logs of runs do not count: this run has just made one.
+    """
 
     def git(*arguments: str) -> str:
         done = subprocess.run(
@@ -582,7 +631,9 @@ def _version() -> str:
         )
         return done.stdout.strip()
 
-    changed = " with uncommitted changes" if git("status", "--porcelain") else ""
+    but_logs = f":(exclude){RUNS.relative_to(ROOT).as_posix()}"
+    dirty = git("status", "--porcelain", "--", ".", but_logs)
+    changed = " with uncommitted changes" if dirty else ""
     return f"commit {git('rev-parse', '--short', 'HEAD')}{changed}"
 
 
@@ -606,14 +657,15 @@ def main(arguments: list[str]) -> int:
     what = "all" if arguments == ["all"] else "-".join(names)[:60]
     log = Log(RUNS / f"{now:%Y-%m-%d-%H%M%S}-native-{what}.log")
     log.line(f"{now:%Y-%m-%d %H:%M:%S} UTC, {_version()}")
-    results = {name: run(name, log) for name in names}
+    results = [(name, run(name, log)) for name in names]  # a name may come twice
 
     log.line()
-    for name, passed in results.items():
+    for name, passed in results:
         log.line(f"{'PASS' if passed else 'FAIL'} {name}")
-    log.line(f"{sum(results.values())} of {len(results)} passed")
+    passes = sum(passed for _, passed in results)
+    log.line(f"{passes} of {len(results)} passed")
     print(f"log: {log.path.relative_to(ROOT)}")
-    return 0 if all(results.values()) else 1
+    return 0 if passes == len(results) else 1
 
 
 if __name__ == "__main__":

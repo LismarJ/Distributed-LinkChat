@@ -73,6 +73,8 @@ def _row(name: RelayName, answer: RelayStatus | str, roster: Roster) -> str:
     notes = [f"does not see {', '.join(unseen)}"] if unseen else []
     if answer.roster_fingerprint != roster.fingerprint:
         notes.append("has another roster")
+    if answer.under_replicated:
+        notes.append(f"{answer.under_replicated} under-replicated")
     return _ROW.format(
         name,
         answer.state.value,

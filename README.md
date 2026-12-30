@@ -17,10 +17,14 @@ due **2027-01-01**. Phase 3 (35%) is the fault campaign, the Ray/native
 comparison and the individual oral defence. Every phase is in Python, for
 the reason in [ADR-0019](docs/decisions/0019-python-for-every-phase.md).
 
-**Phase 2 is being built.** The Ray runtime has been removed. The relays and the
-clients run on our own runtime, and users can chat over it from the browser: see
-[Running it](#running-it). What is done and what is next is in
-[`docs/planning/phase-2-blueprint.md`](docs/planning/phase-2-blueprint.md).
+**Phase 2 is built** (29 December 2026). The Ray
+runtime has been removed. The relays and the clients run on our own runtime,
+talk over TLS, and users can chat over it from the browser: see
+[Running it](#running-it). The 23 container scenarios passed on Linux in three
+complete runs, the last one on this code ([logs](docs/experiments/runs/)). The measurements and the
+comparison with Ray are not taken. The open
+problems are in [`docs/KNOWN-ISSUES.md`](docs/KNOWN-ISSUES.md), and the steps
+in [`docs/planning/phase-2-blueprint.md`](docs/planning/phase-2-blueprint.md).
 
 To run phase 1 as submitted, use the `ray-prototype` branch or the
 `phase-1-submission` tag.
@@ -33,8 +37,8 @@ src/linkchat/core/         all application logic. No sockets, no Ray (ADR-0013)
                            RelayPeers, Clock, and the errors that cross it
   client/                  outbox, ordering, SQLite history, the overlay view
   crypto/                  X3DH and the Double Ratchet (ADR-0009, ADR-0015)
-src/linkchat/native/       our own runtime: wire format, transport, server, the
-                           relay with its probes and logs, and how a client
+src/linkchat/native/       our own runtime: wire format, TLS, transport, server,
+                           the relay with its probes and logs, and how a client
                            reaches the relays
 src/linkchat/client_app/   FastAPI, the WebSocket, and the built browser UI
                            under static/ (committed: ADR-0017)

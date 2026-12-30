@@ -10,10 +10,11 @@ tests' cluster and over the real network:
 - **`Repair`, while it runs.** Relays compare what they hold two by two, and copy what
   is missing. One rule covers a relay that dies, one that returns and a partition that
   heals: a record belongs on the first three relays of its preference list that can be
-  reached.
+  reached and have room for it.
 
-Neither ever deletes a copy (ADR-0033). What to compare, what to copy and what counts
-as confirmed is decided in `repair_plan.py`.
+Neither ever deletes a copy (ADR-0033). `repair_plan.py` decides whom to compare with,
+what to copy and what counts as safe. Which answers of a peer confirm a copy is read
+here (freeze, section 4, rules 9 to 13).
 """
 
 from __future__ import annotations
@@ -26,7 +27,7 @@ from dataclasses import dataclass
 from itertools import zip_longest
 from typing import NamedTuple, TypeVar
 
-from .constants import CHUNK_BUNDLES, CHUNK_RECORDS, DIGEST_BATCH, WRITE_COPIES
+from .constants import CHUNK_BUNDLES, CHUNK_RECORDS, DIGEST_BATCH
 from .digests import mailbox_digest
 from .mailbox import MailboxStore
 from .ports import (
@@ -39,8 +40,7 @@ from .ports import (
     RelayPeers,
     StoreOutcome,
 )
-from .repair_plan import ConfirmationBook, difference, to_compare
-from .ring import target_set
+from .repair_plan import ConfirmationBook, difference, targets, to_compare
 from .types import EnvelopeId, Epoch, MailboxId, RelayName, UserId
 
 SYNC_DEADLINE_S = 5.0
@@ -104,20 +104,24 @@ async def resync(
 
 @dataclass(slots=True)
 class RoundReport:
-    """What one round did. A peer that goes silent half way leaves the rest at zero."""
+    """What one round did. A round that ends early counts what was done until then."""
 
     compared: int = 0
     """Mailboxes the peer compared with ours."""
 
     differing: int = 0
     given: int = 0
-    """Records the peer took."""
+    """Records the peer did not have and now does."""
 
     taken: int = 0
     """Records we did not have and now do."""
 
     bundles: int = 0
     """Key bundles sent to it."""
+
+    failed: str | None = None
+    """The kind of error that ended the round early. The name of a class, so it holds
+    no id."""
 
 
 class Repair:
@@ -152,8 +156,10 @@ class Repair:
         report = RoundReport()
         held = self._store.held()
         self._book.keep_only(held)
-        with suppress(RelayError):
+        try:
             await self._round(peer, reachable | {self._this}, held, report)
+        except RelayError as error:
+            report.failed = type(error).__name__
         return report
 
     def under_replicated(
@@ -161,11 +167,9 @@ class Repair:
     ) -> int:
         """`RelayStatus.under_replicated`: how many of our records are not known to be
         on three targets. `epochs` is the run each peer is in, as last seen."""
-        held = self._store.held()
-        everywhere = reachable | {self._this}
-        if len(everywhere) < WRITE_COPIES:
-            return sum(len(ids) for ids in held.values())
-        return self._book.under_replicated(held, everywhere, epochs)
+        return self._book.under_replicated(
+            self._store.held(), reachable | {self._this}, epochs
+        )
 
     # -- one round ----------------------------------------------------------
 
@@ -176,7 +180,7 @@ class Repair:
         held: Mapping[MailboxId, Sequence[EnvelopeId]],
         report: RoundReport,
     ) -> None:
-        mailboxes = to_compare(peer, held, self._names, reachable)
+        mailboxes = to_compare(peer, held, self._names, reachable, self._book.full)
         users = self._store.users()
         while mailboxes or users:
             asked = mailboxes[:DIGEST_BATCH]
@@ -193,7 +197,8 @@ class Repair:
                 m for m in asked if m not in answer.equal and m not in answer.differing
             ]
             if asked and len(absent) == len(asked):
-                return  # It compares at least one, so this peer does not answer us.
+                report.failed = "ComparedNothing"  # it compares at least one, always
+                return
             report.compared += len(asked) - len(absent)
             mailboxes = absent + mailboxes[DIGEST_BATCH:]
             users = users[DIGEST_BATCH:]
@@ -201,17 +206,22 @@ class Repair:
                 if mailbox in answer.equal:
                     # Only what the digest covered, not what arrived since (rule 10).
                     self._book.confirm(peer, reply.epoch, mailbox, held[mailbox])
-            await self._settle(peer, reply, asked, reachable, report)
+                    self._book.made_room(peer, mailbox)
+            await self._settle(peer, reply, asked, held, reachable, report)
 
     async def _settle(
         self,
         peer: RelayName,
         reply: PeerReply[DigestAnswer],
         asked: Sequence[MailboxId],
+        held: Mapping[MailboxId, Sequence[EnvelopeId]],
         reachable: AbstractSet[RelayName],
         report: RoundReport,
     ) -> None:
-        """Copy what one answer says is missing. First give, then take."""
+        """Copy what one answer says is missing. First give, then take.
+
+        `held` is what we had when we asked.
+        """
         give: list[Record] = []
         ask: list[tuple[MailboxId, list[EnvelopeId]]] = []
         for mailbox in asked:
@@ -220,12 +230,19 @@ class Repair:
                 continue
             report.differing += 1
             self._book.confirm(peer, reply.epoch, mailbox, theirs)  # rule 12
-            targets = target_set(mailbox, self._names, reachable)
-            missing = difference(
-                self._store.ids(mailbox), theirs, we_belong=self._this in targets
+            chosen = targets(
+                mailbox, self._names, reachable, self._book.full, trying=peer
             )
+            missing = difference(
+                self._store.ids(mailbox), theirs, we_belong=self._this in chosen
+            )
+            if not missing.give:
+                self._book.made_room(peer, mailbox)
             give += self._store.records(mailbox, missing.give)
-            ask.append((mailbox, missing.ask))
+            # What we had when we asked and have no more was read or has expired, and
+            # the answer was made before: it must not come back.
+            had = set(held[mailbox])
+            ask.append((mailbox, [e for e in missing.ask if e not in had]))
 
         bundles = self._store.bundles(reply.value.missing_users)
         await self._give(peer, give, bundles, report)
@@ -242,6 +259,8 @@ class Repair:
         bundles: Mapping[UserId, bytes],
         report: RoundReport,
     ) -> None:
+        taken: set[MailboxId] = set()
+        refused: set[MailboxId] = set()
         for some, users in zip_longest(
             _chunks(records, CHUNK_RECORDS),
             _chunks(list(bundles), CHUNK_BUNDLES),
@@ -255,11 +274,17 @@ class Repair:
             reply = await self._peers.push(peer, batch)
             report.bundles += len(batch.bundles)
             for record, outcome in zip(batch.records, reply.value, strict=True):
-                if outcome.accepted:  # one that is full is offered again next time
-                    report.given += 1
+                if outcome.accepted:
+                    report.given += outcome is StoreOutcome.STORED
+                    taken.add(record.mailbox_id)
                     self._book.confirm(
                         peer, reply.epoch, record.mailbox_id, [record.envelope_id]
                     )
+                elif outcome is StoreOutcome.FULL:  # offered again at the next visit
+                    refused.add(record.mailbox_id)
+                    self._book.refused(peer, record.mailbox_id)
+        for mailbox in taken - refused:
+            self._book.made_room(peer, mailbox)
 
 
 Item = TypeVar("Item")

@@ -1,0 +1,394 @@
+2026-12-30 04:32:43 UTC, commit ffab534 with uncommitted changes
+
+=== baseline: Nothing breaks.
+     6.7 s  seven relays and two clients are up, and alice and bob have talked
+     8.0 s  all delivered after 1.0 s
+     8.4 s  both histories are equal: 22 messages, same order, none twice, none missing
+     8.4 s  the seven relays are ready, see each other and hold nothing more
+PASS baseline
+
+=== two-nodes: Two relay containers die together while alice sends and bob is offline.
+     9.0 s  seven relays and two clients are up, and alice and bob have talked
+     9.0 s  alice's messages go to relays 5, 3 and 1
+     9.7 s  killed together, whole containers: bob
+    11.6 s  killed together, whole containers: relay 5, relay 3
+    21.4 s  every message of alice is `sent`, after 0.0 s
+    25.3 s  bob is back
+    27.5 s  bob has everything, with two relays still dead
+    28.2 s  started new, empty relays: relay 5, relay 3
+    28.2 s  all delivered after 0.0 s
+    30.9 s  both histories are equal: 102 messages, same order, none twice, none missing
+    30.9 s  the seven relays are ready, see each other and hold nothing more
+PASS two-nodes
+
+=== two-processes: Two relay programs die together while alice sends and bob is offline.
+     6.7 s  seven relays and two clients are up, and alice and bob have talked
+     6.7 s  alice's messages go to relays 5, 2 and 6
+     6.9 s  killed together, whole containers: bob
+     8.2 s  killed together, only the programs: relay 5, relay 2
+    17.7 s  every message of alice is `sent`, after 0.0 s
+    19.0 s  bob is back
+    21.2 s  bob has everything, with two relays still dead
+    22.0 s  started new, empty relays: relay 5, relay 2
+    22.0 s  all delivered after 0.0 s
+    24.8 s  both histories are equal: 102 messages, same order, none twice, none missing
+    24.8 s  the seven relays are ready, see each other and hold nothing more
+PASS two-processes
+
+=== one-of-each: A relay container and a relay program die together, in the same conditions.
+     6.4 s  seven relays and two clients are up, and alice and bob have talked
+     6.4 s  alice's messages go to relays 0, 6 and 1
+     6.6 s  killed together, whole containers: bob
+     7.9 s  killed together: container of relay 0, program of relay 6
+    17.5 s  every message of alice is `sent`, after 0.0 s
+    18.7 s  bob is back
+    20.8 s  bob has everything, with two relays still dead
+    21.5 s  started new, empty relays: relay 0, relay 6
+    21.5 s  all delivered after 0.0 s
+    24.0 s  both histories are equal: 102 messages, same order, none twice, none missing
+    24.0 s  the seven relays are ready, see each other and hold nothing more
+PASS one-of-each
+
+=== send-while-down: Two relays are dead, and then both users write.
+     6.6 s  seven relays and two clients are up, and alice and bob have talked
+     6.9 s  killed together, whole containers: relay 2, relay 1
+    12.2 s  every message of alice is `sent`, after 5.1 s
+    12.2 s  every message of bob is `sent`, after 0.0 s
+    12.7 s  each has what the other wrote, with two relays still dead
+    13.4 s  started new, empty relays: relay 2, relay 1
+    13.4 s  all delivered after 0.0 s
+    16.1 s  both histories are equal: 22 messages, same order, none twice, none missing
+    16.1 s  the seven relays are ready, see each other and hold nothing more
+PASS send-while-down
+
+=== restart-fast: A relay program dies and is back, empty, before the others can miss it.
+     6.4 s  seven relays and two clients are up, and alice and bob have talked
+     6.7 s  killed together, whole containers: bob
+     7.1 s  every message of alice is `sent`, after 0.3 s
+     7.8 s  killed together, only the programs: relay 4
+     8.0 s  relay 4 was away for 0.4 s at most
+    10.1 s  all noticed its new epoch, and it has its 20 messages again
+    10.2 s  no relay called it unreachable meanwhile
+    11.4 s  bob is back
+    11.4 s  all delivered after 0.0 s
+    11.8 s  both histories are equal: 22 messages, same order, none twice, none missing
+    11.8 s  the seven relays are ready, see each other and hold nothing more
+PASS restart-fast
+
+=== wipe-all-relays: The seven relays die together and come back empty.
+     6.4 s  seven relays and two clients are up, and alice and bob have talked
+     8.2 s  killed together, whole containers: relay 0, relay 1, relay 2, relay 3, relay 4, relay 5, relay 6
+     8.2 s  alice wrote 5 more with no relay alive
+    10.3 s  started new, empty relays: relay 0, relay 1, relay 2, relay 3, relay 4, relay 5, relay 6
+    11.6 s  all delivered after 1.3 s
+    14.8 s  both histories are equal: 27 messages, same order, none twice, none missing
+    14.8 s  the seven relays are ready, see each other and hold nothing more
+PASS wipe-all-relays
+
+=== recipient-offline: Bob is offline while alice writes.
+     6.4 s  seven relays and two clients are up, and alice and bob have talked
+     6.6 s  killed together, whole containers: bob
+     7.1 s  every message of alice is `sent`, after 0.3 s
+     8.3 s  bob is back
+     8.3 s  all delivered after 0.0 s
+     8.7 s  both histories are equal: 22 messages, same order, none twice, none missing
+     8.7 s  the seven relays are ready, see each other and hold nothing more
+PASS recipient-offline
+
+=== client-mid-send: Alice's client dies with messages half sent.
+     6.3 s  seven relays and two clients are up, and alice and bob have talked
+     7.6 s  killed together, whole containers: alice
+     7.6 s  10 messages of alice were `pending` just before
+     7.7 s  healed
+     9.0 s  alice is back
+     9.5 s  all delivered after 0.5 s
+     9.9 s  both histories are equal: 12 messages, same order, none twice, none missing
+     9.9 s  the seven relays are ready, see each other and hold nothing more
+PASS client-mid-send
+
+=== relay-and-client: A relay and a client die together during a burst: alice's client, then bob's.
+     6.4 s  seven relays and two clients are up, and alice and bob have talked
+     7.7 s  killed together, whole containers: alice, relay 4
+     7.7 s  10 messages of alice were `pending` just before
+     7.8 s  healed
+     9.0 s  alice is back
+     9.5 s  started new, empty relays: relay 4
+    14.1 s  all delivered after 4.6 s
+    15.2 s  both histories are equal: 13 messages, same order, none twice, none missing
+    15.2 s  the seven relays are ready, see each other and hold nothing more
+    16.9 s  killed together, whole containers: bob, relay 4
+    26.2 s  12 messages of alice were `pending` just before
+    26.2 s  healed
+    27.4 s  bob is back
+    27.8 s  started new, empty relays: relay 4
+    29.5 s  all delivered after 1.7 s
+    37.5 s  both histories are equal: 113 messages, same order, none twice, none missing
+    37.5 s  the seven relays are ready, see each other and hold nothing more
+PASS relay-and-client
+
+=== minority-partition: Bob is left with two relays, and alice with five.
+     6.3 s  seven relays and two clients are up, and alice and bob have talked
+     6.4 s  split (simulated, by the fault file): bob [0, 1] | alice [2, 3, 4, 5, 6]
+    10.3 s  which relays each relay can talk to, as they report it:
+    11.1 s    relay 0: [1]
+    11.1 s    relay 1: [0]
+    11.1 s    relay 2: [3, 4, 5, 6]
+    11.1 s    relay 3: [2, 4, 5, 6]
+    11.1 s    relay 4: [2, 3, 5, 6]
+    11.1 s    relay 5: [2, 3, 4, 6]
+    11.1 s    relay 6: [2, 3, 4, 5]
+    11.5 s  every message of alice is `sent`, after 0.3 s
+    16.5 s  the 5 messages of bob are `pending`: two relays are not enough
+    16.5 s  nothing crossed
+    16.6 s  healed
+    26.4 s  all delivered after 9.9 s
+    27.0 s  both histories are equal: 12 messages, same order, none twice, none missing
+    27.0 s  the seven relays are ready, see each other and hold nothing more
+PASS minority-partition
+
+=== symmetric-partition: Bob is left with three relays, and alice with four, on two real networks.
+     6.8 s  seven relays and two clients are up, and alice and bob have talked
+     7.6 s  split (real, two Docker networks): bob [0, 1, 2] | alice [3, 4, 5, 6]
+    11.6 s  which relays each relay can talk to, as they report it:
+    12.4 s    relay 0: [1, 2]
+    12.4 s    relay 1: [0, 2]
+    12.4 s    relay 2: [0, 1]
+    12.4 s    relay 3: [4, 5, 6]
+    12.4 s    relay 4: [3, 5, 6]
+    12.4 s    relay 5: [3, 4, 6]
+    12.4 s    relay 6: [3, 4, 5]
+    12.7 s  every message of alice is `sent`, after 0.3 s
+    12.7 s  every message of bob is `sent`, after 0.0 s
+    17.7 s  nothing crossed
+    18.8 s  healed
+    24.1 s  all delivered after 5.4 s
+    24.6 s  both histories are equal: 12 messages, same order, none twice, none missing
+    24.6 s  the seven relays are ready, see each other and hold nothing more
+PASS symmetric-partition
+
+=== two-down-then-split: Two relays die, the other five split, and bob comes back where his mail is not.
+     6.3 s  seven relays and two clients are up, and alice and bob have talked
+     6.5 s  killed together, whole containers: bob
+     6.9 s  every message of alice is `sent`, after 0.3 s
+     7.2 s  killed together, whole containers: relay 3, relay 6
+     7.3 s  split (simulated, by the fault file): bob [4, 2] | alice [5, 1, 0]
+    11.2 s  which relays each relay can talk to, as they report it:
+    11.9 s    relay 0: [1, 5]
+    11.9 s    relay 1: [0, 5]
+    11.9 s    relay 2: [4]
+    11.9 s    relay 4: [2]
+    11.9 s    relay 5: [0, 1]
+    13.2 s  bob is back
+    13.5 s  every message of alice is `sent`, after 0.3 s
+    18.5 s  the 5 messages of bob are `pending`: two relays are not enough
+    18.5 s  nothing crossed
+    18.5 s  two relays dead, a split, and 15 messages of alice still wait for bob
+    18.6 s  healed
+    24.9 s  everything crossed, with two relays still dead
+    25.6 s  started new, empty relays: relay 3, relay 6
+    25.6 s  all delivered after 0.0 s
+    28.2 s  both histories are equal: 22 messages, same order, none twice, none missing
+    28.2 s  the seven relays are ready, see each other and hold nothing more
+PASS two-down-then-split
+
+=== heal-and-reconcile: Alice writes on a side with one of the three right relays, and it heals.
+     6.4 s  seven relays and two clients are up, and alice and bob have talked
+     7.2 s  split (real, two Docker networks): bob [5, 0, 1] | alice [2, 3, 4, 6]
+    11.2 s  which relays each relay can talk to, as they report it:
+    12.0 s    relay 0: [1, 5]
+    12.0 s    relay 1: [0, 5]
+    12.0 s    relay 2: [3, 4, 6]
+    12.0 s    relay 3: [2, 4, 6]
+    12.0 s    relay 4: [2, 3, 6]
+    12.0 s    relay 5: [0, 1]
+    12.0 s    relay 6: [2, 3, 4]
+    12.2 s  killed together, whole containers: bob
+    12.6 s  every message of alice is `sent`, after 0.3 s
+    12.6 s  relays [5, 0] should have them too, and are on the other side
+    13.1 s  healed
+    15.6 s  repaired in 2.5 s: relays [4, 5, 0] have the 20 messages, and every relay knows it
+    16.9 s  bob is back
+    16.9 s  all delivered after 0.0 s
+    17.3 s  both histories are equal: 22 messages, same order, none twice, none missing
+    17.3 s  the seven relays are ready, see each other and hold nothing more
+PASS heal-and-reconcile
+
+=== two-and-then-two: Two relays die, the others repair, and two of those die too. Bob is offline.
+     6.4 s  seven relays and two clients are up, and alice and bob have talked
+     6.7 s  killed together, whole containers: bob
+     7.2 s  every message of alice is `sent`, after 0.3 s
+     7.5 s  killed together, whole containers: relay 6, relay 3
+    18.2 s  repaired in 8.7 s: relays [4, 2, 1] have the 20 messages, and every relay knows it
+    18.6 s  killed together, whole containers: relay 4, relay 2
+    18.6 s  the three relays that took the messages from alice are dead
+    20.1 s  bob is back
+    22.2 s  bob has everything, from copies that only the repair made
+    23.9 s  started new, empty relays: relay 6, relay 3, relay 4, relay 2
+    23.9 s  all delivered after 0.0 s
+    26.9 s  both histories are equal: 22 messages, same order, none twice, none missing
+    26.9 s  the seven relays are ready, see each other and hold nothing more
+PASS two-and-then-two
+
+=== task-failure: The repair of a relay fails again and again, while another relay dies.
+     6.9 s  seven relays and two clients are up, and alice and bob have talked
+     7.3 s  killed together, whole containers: bob, relay 2
+     9.3 s  started a new, empty relay 2 whose repair always fails
+    12.2 s  every message of alice is `sent`, after 0.3 s
+    12.6 s  killed together, whole containers: relay 5
+    29.9 s  relay 2 gave up by itself, after 11 failures in its log
+    33.0 s  repaired in 1.1 s: relays [0, 3, 6] have the 20 messages, and every relay knows it
+    34.3 s  bob is back
+    37.1 s  started new, empty relays: relay 2, relay 5
+    37.1 s  all delivered after 0.0 s
+    39.7 s  both histories are equal: 22 messages, same order, none twice, none missing
+    39.7 s  the seven relays are ready, see each other and hold nothing more
+PASS task-failure
+
+=== churn-same-names: Every relay is killed and replaced by an empty one, while alice writes.
+     8.9 s  seven relays and two clients are up, and alice and bob have talked
+     9.2 s  killed together, whole containers: bob
+    10.4 s  killed together, whole containers: relay 5
+    15.8 s  started new, empty relays: relay 5
+    16.9 s  every message of alice is `sent`, after 0.0 s
+    18.9 s  repaired in 1.9 s: relays [5, 0, 3] have the 70 messages, and every relay knows it
+    20.2 s  killed together, whole containers: relay 0, relay 3
+    25.9 s  started new, empty relays: relay 0, relay 3
+    27.0 s  every message of alice is `sent`, after 0.0 s
+    29.0 s  repaired in 1.9 s: relays [5, 0, 3] have the 145 messages, and every relay knows it
+    30.2 s  killed together, whole containers: relay 4
+    35.6 s  started new, empty relays: relay 4
+    36.6 s  every message of alice is `sent`, after 0.0 s
+    37.8 s  repaired in 1.1 s: relays [5, 0, 3] have the 217 messages, and every relay knows it
+    39.1 s  killed together, whole containers: relay 1, relay 6
+    44.8 s  started new, empty relays: relay 1, relay 6
+    45.8 s  every message of alice is `sent`, after 0.0 s
+    47.7 s  repaired in 1.9 s: relays [5, 0, 3] have the 292 messages, and every relay knows it
+    48.9 s  killed together, whole containers: relay 2
+    54.4 s  started new, empty relays: relay 2
+    55.5 s  every message of alice is `sent`, after 0.0 s
+    56.7 s  repaired in 1.1 s: relays [5, 0, 3] have the 365 messages, and every relay knows it
+    58.0 s  killed together, whole containers: relay 5, relay 0
+    63.6 s  started new, empty relays: relay 5, relay 0
+    64.7 s  every message of alice is `sent`, after 0.0 s
+    66.7 s  repaired in 2.0 s: relays [5, 0, 3] have the 439 messages, and every relay knows it
+    68.0 s  killed together, whole containers: relay 3, relay 4
+    73.7 s  started new, empty relays: relay 3, relay 4
+    74.8 s  every message of alice is `sent`, after 0.1 s
+    76.9 s  repaired in 2.1 s: relays [5, 0, 3] have the 513 messages, and every relay knows it
+    76.9 s  no relay has lived since the start, and bob has not been here at all
+    78.6 s  bob is back
+    79.5 s  all delivered after 0.9 s
+    80.0 s  both histories are equal: 515 messages, same order, none twice, none missing
+    80.0 s  the seven relays are ready, see each other and hold nothing more
+PASS churn-same-names
+
+=== slow-and-lossy: Every call takes 0.2 s more, and one in five is lost, or its answer is.
+     6.7 s  seven relays and two clients are up, and alice and bob have talked
+     6.7 s  every call between any two programs is now slow and may be lost
+    54.1 s  every message of alice is `sent`, after 47.1 s
+    54.1 s  every message of bob is `sent`, after 0.0 s
+    54.4 s  the relays were given 146 copies, and 120 would have been enough
+    54.4 s  each has what the other wrote, and the network is still bad
+    54.5 s  healed
+    54.5 s  all delivered after 0.0 s
+    62.5 s  both histories are equal: 42 messages, same order, none twice, none missing
+    62.5 s  the seven relays are ready, see each other and hold nothing more
+PASS slow-and-lossy
+
+=== duplicate-and-replay: Every call arrives twice, and a stranger stores old messages again.
+     6.3 s  seven relays and two clients are up, and alice and bob have talked
+     6.5 s  killed together, whole containers: bob
+     7.1 s  every message of alice is `sent`, after 0.3 s
+     7.2 s  the relays were given 60 copies that they had
+     8.0 s  a stranger copied 20 messages, still encrypted
+     9.2 s  bob is back
+     9.2 s  all delivered after 0.0 s
+     9.7 s  both histories are equal: 22 messages, same order, none twice, none missing
+     9.7 s  the seven relays are ready, see each other and hold nothing more
+    10.7 s  the stranger stored them again: the relays took 140 copies
+    10.8 s  healed
+    10.8 s  all delivered after 0.0 s
+    11.9 s  both histories are equal: 22 messages, same order, none twice, none missing
+    11.9 s  the seven relays are ready, see each other and hold nothing more
+PASS duplicate-and-replay
+
+=== mailbox-spam: A stranger fills bob's mailbox with junk, on every relay.
+     6.2 s  seven relays and two clients are up, and alice and bob have talked
+     6.4 s  killed together, whole containers: bob
+     6.7 s  every message of alice is `sent`, after 0.3 s
+    21.5 s  a stranger stored 6985 pieces of junk, which live 45 s
+    27.8 s  bob is back
+    28.4 s  bob read the 5 that came before the junk. 10 wait, and alice sees it
+    77.1 s  all delivered 70 s after the junk came
+    77.1 s  all delivered after 0.0 s
+    77.5 s  both histories are equal: 17 messages, same order, none twice, none missing
+    77.5 s  the seven relays are ready, see each other and hold nothing more
+PASS mailbox-spam
+
+=== unauthorized: A stranger calls as a relay, and then answers in the place of a dead one.
+     7.0 s  seven relays and two clients are up, and alice and bob have talked
+     7.3 s  killed together, whole containers: bob
+     7.6 s  every message of alice is `sent`, after 0.3 s
+     8.4 s  it said that it was relay 6: {'no certificate: Unauthenticated': 12, 'forged: RelayUnreachable': 12}
+     8.6 s  killed together, whole containers: relay 6
+     9.0 s  a stranger answers now in the place of relay 6
+    14.8 s  every message of alice is `sent`, after 0.3 s
+    17.6 s  the impostor runs, and nobody gave it a message or took one from it
+    17.8 s  killed together, whole containers: relay 6
+    18.2 s  started new, empty relays: relay 6
+    19.4 s  bob is back
+    19.4 s  all delivered after 0.0 s
+    20.6 s  both histories are equal: 17 messages, same order, none twice, none missing
+    20.6 s  the seven relays are ready, see each other and hold nothing more
+PASS unauthorized
+
+=== long-backlog: 1 000 messages wait for bob, and he comes back with two of their relays dead.
+     6.2 s  seven relays and two clients are up, and alice and bob have talked
+     6.4 s  killed together, whole containers: bob
+    15.4 s  alice wrote 1000 messages in 9 s
+    15.7 s  every message of alice is `sent`, after 0.3 s
+    16.0 s  killed together, whole containers: relay 3, relay 4
+    17.2 s  bob is back
+    21.1 s  bob collected them in 3.9 s
+    21.8 s  started new, empty relays: relay 3, relay 4
+    21.8 s  all delivered after 0.1 s
+    24.4 s  both histories are equal: 1002 messages, same order, none twice, none missing
+    24.4 s  the seven relays are ready, see each other and hold nothing more
+PASS long-backlog
+
+=== overload: Alice writes more than all the relays together may keep for bob.
+     6.4 s  seven relays and two clients are up, and alice and bob have talked
+     6.7 s  killed together, whole containers: bob
+    73.3 s  alice wrote 3100 messages in 67 s
+    78.4 s  103 messages do not fit, and alice sees them as `pending`
+    98.9 s  in 20 s, alice tried each of them 2.5 times
+   100.5 s  bob is back
+   129.0 s  all delivered after 0.1 s
+   129.6 s  both histories are equal: 3102 messages, same order, none twice, none missing
+   129.6 s  the seven relays are ready, see each other and hold nothing more
+PASS overload
+
+PASS baseline
+PASS two-nodes
+PASS two-processes
+PASS one-of-each
+PASS send-while-down
+PASS restart-fast
+PASS wipe-all-relays
+PASS recipient-offline
+PASS client-mid-send
+PASS relay-and-client
+PASS minority-partition
+PASS symmetric-partition
+PASS two-down-then-split
+PASS heal-and-reconcile
+PASS two-and-then-two
+PASS task-failure
+PASS churn-same-names
+PASS slow-and-lossy
+PASS duplicate-and-replay
+PASS mailbox-spam
+PASS unauthorized
+PASS long-backlog
+PASS overload
+23 of 23 passed

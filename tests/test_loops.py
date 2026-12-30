@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from collections.abc import Awaitable, Callable
 
 import pytest
 
 from linkchat.core.loops import MAX_LOOP_FAILURES, supervise
+from linkchat.native.logs import JsonLines
 
 from .fakes.clock import FakeClock
 
@@ -62,3 +64,7 @@ async def test_the_log_of_a_failed_round_leaves_the_error_text_out(
         await run({}, False)
     (record,) = caplog.records
     assert record.__dict__["fields"]["error"] == "RuntimeError"
+    line = JsonLines("linkchat-relay-0").format(record)
+    assert "bad round" not in line
+    # Without the line of code, visits that always fail to one peer cannot be traced.
+    assert "test_loops.py:" in json.loads(line)["where"]

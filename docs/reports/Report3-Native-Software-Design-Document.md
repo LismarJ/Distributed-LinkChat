@@ -1487,7 +1487,7 @@ fuzz never ran it. The same bug now makes all 41 fail.
 
 The phase 1 fuzz harness caught a planted bug at seed 21. The one with
 partitions gets the same check: with repair made to stop at two copies,
-39 of 48 seeds fail.
+37 of 48 seeds fail.
 
 The partition shapes are taken from Jepsen's nemesis library, which partitions
 by `iptables` rules: halves, a single isolated node, a "bridge" node that sees

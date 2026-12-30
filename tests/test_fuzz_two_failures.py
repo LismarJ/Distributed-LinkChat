@@ -1,4 +1,4 @@
-"""S5: randomized fault injection against the fake transport.
+"""Randomized fault injection against the fake transport.
 
 This is the test the central correctness claim rests on. `fault-tolerance.md`
 section 5 argues that a reader always finds a confirmed record, and then says
@@ -24,13 +24,13 @@ pending, and the outbox retries it. Only `sent` is a promise.
 `MAX_DOWN` relays out at once, because that is the limit the three-copy
 argument is built on (`constants.py`: 3 + 2 = 5). A relay that is SYNCING
 counts as down, since it refuses client calls exactly as a dead one does.
-Transient faults (a dropped call, a duplicated write, latency) are *not*
+Transient faults (a dropped call, latency) are *not*
 counted against the limit: they make a single call fail, which costs a retry
 rather than a copy, and injecting them on top of two failures is what finds the
 timing hole the argument admits to.
 
 Seeds are fixed, so a run that fails fails again: keep the seed as a regression
-test (work plan S5).
+test.
 """
 
 from __future__ import annotations
@@ -149,7 +149,6 @@ class _Chaos:
     async def heal_everything(self) -> None:
         self.cluster.faults.drop_next.clear()
         self.cluster.faults.latency.clear()
-        self.cluster.faults.duplicate.clear()
         for name in DEFAULT_RELAY_NAMES:
             await self.heal(name)
 

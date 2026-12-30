@@ -1,6 +1,5 @@
 {
   "enabledPlugins": {
-    "example-skills@anthropic-agent-skills": true,
-    "ecc@ecc": true
+    "example-skills@anthropic-agent-skills": false
   }
 }

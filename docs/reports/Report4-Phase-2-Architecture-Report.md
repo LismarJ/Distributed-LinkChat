@@ -2,13 +2,13 @@
 
 **Architecture report, part 2** · P08, Mensajería segura descentralizada · Sistemas Distribuidos 2026, Universidad de La Habana
 **Authors:** Jocdan Lismar López Mantecón, Lianet Soto Aguirre
-**Version:** 2026-12-25
+**Version:** 2026-12-29
 
 LinkChat is one-to-one messaging for people whose devices may be switched off, with no server that keeps their conversations. This report explains how it works once Ray is removed: which processes exist, what each one is responsible for, how they cooperate, and why any two of them can fail together, or the network can split, without losing a message that was reported as sent.
 
 **How to read the times.** Those marked as *measured* come from our own tests. The others are design values.
 
-**Companion documents.** Each decision has a record with its alternatives and sources in [`../decisions/`](../decisions/), numbered 0020 to 0034 for this part. The exact messages between processes are in the [interface document](../design/phase-2-interface-freeze.md).
+**Companion documents.** Each decision has a record with its alternatives and sources in [`../decisions/`](../decisions/), numbered 0020 to 0035 for this part. The exact messages between processes are in the [interface document](../design/phase-2-interface-freeze.md).
 
 | Section | Content |
 |---|---|
@@ -215,7 +215,7 @@ Three terms recur:
 
 **How it works.** X3DH lets Alice start an encrypted session with Bob while he is offline, using a small set of public keys that he published earlier (his *prekey bundle*). The Double Ratchet then gives every message its own key. Before encryption the text is padded, so every envelope is exactly 4 090 bytes and its size reveals nothing.
 
-The envelope's id is the BLAKE2b hash of its bytes. Much of the distributed design rests on this: storing the same envelope twice is the same as storing it once, and nobody can attach a known id to different content without being noticed.
+A message's id is the BLAKE2b hash of its envelope's bytes. Relays use a second id, which also covers the expiry time. Much of the distributed design rests on this: storing the same copy twice is the same as storing it once, and nobody can attach a known id to different content without being noticed. The expiry is included because anyone may store in a mailbox. Otherwise an outsider could store a real envelope again to expire in a minute, and that copy would count as one of the three.
 
 **How it decides.** Messages need not arrive in the order they were written, so the second message of a session may be read before the first. The initiator therefore attaches the session's opening keys to every envelope until it has seen a reply, and any of them can open the session. If both users start a session at the same moment, both are kept, and both sides send on the one started by the smaller user id.
 
@@ -259,13 +259,13 @@ A relay answers once the message is in its memory, before any disk. That is safe
 
 **How it decides.** Once a second it runs a round of three steps:
 
-1. **Ask every relay** for the mailbox, at once. Each answers immediately with at most 128 messages, the oldest first. Any copy whose bytes do not match its id is discarded, and the rest are merged by id.
+1. **Ask every relay** for the mailbox, at once. Each answers immediately with at most 128 messages, the oldest first. Any copy whose bytes and expiry do not match its id is discarded, and the rest are merged by id.
 2. **Commit** each new message to the local database, decrypted. Ids seen before are skipped. If a relay sent a full 128, it may hold more, and all of that is newer than what it sent. So anything newer waits for the next round.
 3. **Acknowledge** to every relay that answered, with one signature covering all the ids, including those already seen, since an earlier acknowledgement may have been lost.
 
-If a relay sent a full 128 and the round brought something new, the next round starts at once. A long backlog therefore arrives without pauses.
+If a relay sent a full 128, and the round brought something new or that relay took the acknowledgement, the next round starts at once. A long backlog therefore arrives without pauses, and so does a new message behind many that were already read.
 
-**Why newer messages wait.** When a mailbox holds more than 1 000 messages, the first ones are on some relays and the later ones on others, so one round brings the beginning and the middle together. To open a message out of turn, the client must keep the key of every message it jumps over, and it keeps at most 1 000. Jumping further would throw away keys of messages that are `sent` and still on the relays, and nobody could ever open them.
+**Why newer messages wait.** When a mailbox holds more than 1 000 messages, the first ones are on some relays and the later ones on others, so one round brings the beginning and the middle together. To open a message out of turn, the client must keep the key of every message it jumps over, and it keeps at most 1 000. Jumping further would throw away keys of messages that are `sent` and still on the relays, and nobody could ever open them. The wait has an end. A full mailbox takes 63 rounds to empty, so after 63 full answers in a row somebody is most likely filling the relay, and the receiver stops waiting.
 
 **Envelopes that cannot be opened.** The receiver never acknowledges what it could not read, so such an envelope stays on the relays. Left alone, 128 of them would fill every answer and hide the good messages behind them. This is the *poison message* problem of message queues. The receiver therefore keeps a list of them and sends it with each request, and relays leave them out. Some of them may only have arrived before another that they depend on, so the list is emptied from time to time and they are all tried again. This happens when the receiver has reached the end of the mailbox, and at most every 20 seconds. Waiting for the end matters: otherwise the oldest unreadable envelopes would return before it got past the others, and the messages behind them would never arrive.
 
@@ -333,9 +333,9 @@ The preference list depends only on the mailbox and the names, so all processes 
 **The protocol.** One TCP connection carries one request and one response. Each message is a four-byte length followed by a `msgpack` map:
 
 ```
-request    { v: 1, op: "store", id: 7, from: "client", body: { ... } }
-response   { v: 1, id: 7, epoch: 9183..., ok: true,  body: "stored" }
-       or  { v: 1, id: 7, epoch: 9183..., ok: false, err: "full", msg: "..." }
+request    { v: 2, op: "store", id: 7, from: "client", body: { ... } }
+response   { v: 2, id: 7, epoch: 9183..., ok: true,  body: "stored" }
+       or  { v: 2, id: 7, epoch: 9183..., ok: false, err: "full", msg: "..." }
 ```
 
 `epoch` identifies the running instance of the relay that answered (3.10). A message may not exceed 1 MiB, about 250 envelopes, while a mailbox may hold thousands. No message therefore carries more than 128.
@@ -437,12 +437,12 @@ It never waits longer and never exits for lack of peers. A relay that is alone, 
 
 **How it decides.** An incoming envelope is checked in this order:
 
-1. **Is it exactly 4 090 bytes, and is the id their hash?** If not, it is refused.
+1. **Is it exactly 4 090 bytes, and is the id the hash of those bytes and of the time it expires?** If not, it is refused. So a copy stored with another expiry gets another id, and cannot take the place of the real one ([0035](../decisions/0035-relays-name-a-copy-by-its-expiry-too.md)).
 2. **Has it expired, or does a client ask for it to live longer than seven days and five minutes?** Then it is refused. The five minutes allow for clocks that differ slightly. Copies from other relays passed this limit when they were first stored, so it is not applied to them again.
 3. **Is it already here?** Then nothing changes, and the answer is success.
 4. **Is there room?** The limits are 1 000 envelopes per mailbox and 50 000 per relay, about 200 MB.
 
-**The limit of 1 000 applies to senders and not to repair.** After a partition, the two sides of a full mailbox can hold different messages, all of them already `sent`. If the relays refused each other's copies at 1 000, some would never regain three copies. A simulation of exactly this case lost 1 000 messages of 2 000. Seven relays that each took 1 000 different messages bring 7 000 together, so repair stops at 8 000 per mailbox, or when the whole relay is full.
+**The limit of 1 000 applies to senders and not to repair.** After a partition, the two sides of a full mailbox can hold different messages, all of them already `sent`. If the relays refused each other's copies at 1 000, some would never regain three copies. A simulation of exactly this case lost 1 000 messages of 2 000. Seven relays that each took 1 000 different messages bring 7 000 together, and stand-ins that restart can take more, so repair stops at 8 000 per mailbox, or when the whole relay is full.
 
 **How it deletes.** An envelope leaves in two ways: the recipient acknowledges it with a valid signature, or it expires. The relay keeps no note of what it deleted. A relay that missed the acknowledgement still offers the envelope, and may copy it back to others. The recipient's client recognises it and acknowledges it again.
 
@@ -521,9 +521,9 @@ If the hashes match, no envelope is sent, so an idle system exchanges only summa
 
 **Why this design.** Part 1 had two mechanisms: a restarted relay collected its share, and a stand-in returned what it had kept for an absent relay. Both assumed that Ray would bring the absent relay back. Neither replaces copies lost for good, and neither merges the two sides of a partition. The single rule "messages belong on the first three reachable relays" covers all of these cases. A relay dying, returning, or reappearing after a partition simply changes the target set, and the same procedure copies messages to it.
 
-Merging is a union of sets. Two sides of a partition can hold *different* messages but never different *versions* of one, because an envelope's id is its content. That is why relays need neither a leader nor a consensus protocol. One hash per mailbox is enough for a few thousand messages in memory. The hash trees of Dynamo and Cassandra pay off with millions.
+Merging is a union of sets. Two sides of a partition can hold *different* messages but never different *versions* of one, because an id is the hash of the content and its expiry. A copy with another expiry is simply another record. That is why relays need neither a leader nor a consensus protocol. One hash per mailbox is enough for a few thousand messages in memory. The hash trees of Dynamo and Cassandra pay off with millions.
 
-**When something fails.** An unreachable relay ends the visit normally, and the next visit tries again. If a target is full it refuses the copy, and the relay that offered it keeps its own and tries again. If the relay running repair dies, the other holders of the same messages are doing the same work.
+**When something fails.** An unreachable relay ends the visit normally, and the next visit tries again. If a target is full it refuses the copy. The relay that offered it keeps its own, and offers it to the next relay on the list, until the full one takes a copy again. If the relay running repair dies, the other holders of the same messages are doing the same work.
 
 ### 3.15 Expiry sweeper and loop supervisor
 
@@ -532,7 +532,7 @@ Merging is a union of sets. Two sides of a partition can hold *different* messag
 | Responsibility | Remove expired messages, and keep the background tasks running |
 | Placement | Relay process |
 | Inputs and outputs | The clock and task errors in; removals, restarts and log events out |
-| State owned | When each background task last succeeded |
+| State owned | When each background task last finished a round |
 | Dependencies | Mailbox store, the clock |
 | Protocol | None |
 
@@ -553,7 +553,7 @@ Merging is a union of sets. Two sides of a partition can hold *different* messag
 | Dependencies | All relay components |
 | Protocol | `status`; one JSON object per log line |
 
-**What it reports.** `status` gives the relay's state, epoch, roster fingerprint, which relays it can reach, how many messages it holds, when each background task last succeeded, and `under_replicated`: how many of its messages are not yet confirmed on three targets. It also gives the last epoch seen of each of the other relays. Repair has finished when every relay has noticed the failure and that number is zero on all of them. Zero alone is not enough, because just after a failure nobody has noticed it yet.
+**What it reports.** `status` gives the relay's state, epoch, roster fingerprint, which relays it can reach, how many messages it holds, when each background task last finished a round (for repair, a visit that got no answer counts too), and `under_replicated`: how many of its messages are not yet confirmed on three targets. It also gives the last epoch seen of each of the other relays. Repair has finished when every relay has noticed the failure and that number is zero on all of them. Zero alone is not enough, because just after a failure nobody has noticed it yet.
 
 Log events have fixed names (`probe.unreachable`, `probe.epoch_changed`, `sync.done`, `ae.push` and others), so a test can check the sequence of events after a failure.
 
@@ -628,12 +628,12 @@ sequenceDiagram
 **4. The sender calls the three primaries at once.** To r4, r1 and r6:
 
 ```
-{ v: 1, op: "store", id: 7, from: "client",
+{ v: 2, op: "store", id: 7, from: "client",
   body: { mailbox_id: m, envelope_id: "5f2c...", envelope: <4090 bytes>, expires_at: <now + 7 days> } }
 ```
 
 **5. Each relay checks and stores.**
-*Decision:* the size is right and the id matches the bytes, the expiry is acceptable, the message is new, and there is room.
+*Decision:* the size is right, the id matches the bytes and the expiry, the expiry is acceptable, the message is new, and there is room.
 *State change:* the envelope is in the relay's memory, with its expiry time. The answer is `stored`.
 
 **6. Three confirmations arrive.**
@@ -648,7 +648,7 @@ sequenceDiagram
 Three return the envelope and four return nothing.
 
 **9. The message is opened.**
-*Decision:* the three copies have the same id and correct bytes, so they are one message. It has not been seen before. It carries the session's opening keys, and their identity key hashes to Alice's id, so it is from her. It depends on nothing earlier, so it can be shown.
+*Decision:* the three copies have the same id and match it, so they are one message. It has not been seen before. It carries the session's opening keys, and their identity key hashes to Alice's id, so it is from her. It depends on nothing earlier, so it can be shown.
 *State change, in one transaction:* the message as `received`, its id as seen, and the session. Bob sees "hola".
 
 **10. Bob's client asks for deletion.** It sends `ack` to every relay that answered, with Bob's signature over the mailbox and the id. The request also names Alice, so that a relay can check that *m* is indeed the mailbox from Alice to the signer.
@@ -746,8 +746,9 @@ On a side with two relays, someone may *receive* a message that its sender still
 
 | Scenario | What is done |
 |---|---|
-| `baseline`, `send-while-down` | The two users write to each other with no failure, and with two relays already dead |
+| `baseline` | Nothing is broken: ten messages each way |
 | `two-nodes`, `two-processes`, `one-of-each` | Two relays killed during a burst of messages, in the three combinations the methodology names |
+| `send-while-down` | Two relays killed, and then both users write. Each gets the other's messages while the two are still dead |
 | `restart-fast` | A relay killed and started again before the others can notice |
 | `recipient-offline`, `client-mid-send` | A client stopped before receiving, or during a burst |
 | `relay-and-client` | A primary relay and the sender's client killed together during a burst; repeated with the recipient's client |
@@ -774,16 +775,17 @@ After each one, a script checks that:
 
 **Randomised testing.** Seven real relays and two real clients run in one process. The network and the clock are simulated, and the test decides when each relay probes and when it repairs. The clients exchange thousands of messages, with random pairs of failures, partitions of several shapes, one-way links and restarts. After the network heals, every `sent` message must have been shown exactly once, and every message that nobody has read must be on three relays. Each run is determined by a seed, which also gives the keys, so a failure can be replayed.
 
-**A test of the test.** We deliberately make repair stop at two copies where it needs three, and require the randomised test to fail. It does, in 39 of its 48 runs. If the test is not allowed to count copies, 11 still fail because a `sent` message is really gone: the test destroys two holders of the scarcest message as soon as the relays report that repair has finished. If the senders' limit is applied to repair, 43 of 48 fail. In part 1 the same technique proved the test capable of finding a planted error. It also found a weakness in the tests of part 2. They used a simplified copy of the relay, so a real relay that kept nothing passed all of them. Now they run the real relay, and the same planted error makes every one of the 41 tests with random failures fail.
+**A test of the test.** We deliberately make repair stop at two copies where it needs three, and require the randomised test to fail. It does, in 37 of its 48 runs. If the test is not allowed to count copies, 9 still fail because a `sent` message is really gone: the test destroys two holders of the scarcest message as soon as the relays report that repair has finished. If the senders' limit is applied to repair, 47 of 48 fail. In part 1 the same technique proved the test capable of finding a planted error. It also found a weakness in the tests of part 2. They used a simplified copy of the relay, so a real relay that kept nothing passed all of them. Now they run the real relay, and the same planted error makes every one of the 41 tests with random failures fail.
 
 **What we will measure in part 3.** Time to detect a failure, time to restore three copies, time to converge after a partition, and the distribution of sending times, compared with those of part 1.
 
 ### 5.7 Known limits
 
-- **More than two failures before repair completes** can lose messages. The time to repair, a few seconds by design, is therefore the period of reduced safety, and we measure it.
+- **More than two failures before repair completes** can lose messages. The time to repair, a few seconds by design, is therefore the period of reduced safety, and we will measure it.
 - **Outsiders can use up capacity,** because storing needs no authorisation. Someone who knows two users' ids can fill the mailbox between them. Someone with more resources can fill whole relays, or keep all 256 places of a relay busy with slow calls. The limits keep relays running. When a mailbox is full of junk, what is already `sent` still arrives, because the receiver skips the junk, and new messages wait as `pending` until it expires. While relays are kept busy, both wait. Requiring authorisation would mean telling relays who is sending. Deriving mailbox ids from the users' shared secret would protect a chosen conversation, since outsiders could not compute the id. Protecting whole relays needs a cost or a quota per sender. We have done neither.
 - **A relay is trusted to keep what it confirms.** One that lied could confirm a message and discard it. It could not delete the copies of others, because only the recipient's signature does that.
 - **Extra copies use memory** until the message is acknowledged or expires. In the worst case a message is on all seven relays for seven days.
+- **A relay that only answers `busy` keeps its place during repair.** One that is full is replaced, but one that stays overloaded is not. Until it answers, its messages have one copy less, and `under_replicated` shows it.
 - **Only two partition scenarios use a real network split.** In the others our own transport refuses to make the call. That tests how the system reacts to a split, and not how Docker's network behaves during one.
 
 ---
@@ -792,7 +794,7 @@ After each one, a script checks that:
 
 **Communication.** Length-prefixed `msgpack` messages over TCP, one request per connection, always with a timeout. Browsers use HTTP and WebSocket to reach their own client process. (3.7)
 
-**Identity.** A user is the hash of their public key. A relay is a fixed name, plus an epoch, a new random number each time it starts. A mailbox is the hash of the sender's and recipient's ids. A message is the hash of its encrypted bytes, checked by every relay and by the reader. Operations need no lasting identity, because what must not be repeated is recognised by the message's id. (3.2, 3.6, 3.10)
+**Identity.** A user is the hash of their public key. A relay is a fixed name, plus an epoch, a new random number each time it starts. A mailbox is the hash of the sender's and recipient's ids. A message is the hash of its encrypted bytes. Its copies on the relays are named by the hash of those bytes and their expiry, checked by every relay and by the reader. Operations need no lasting identity, because what must not be repeated is recognised by the message's id. (3.2, 3.6, 3.10)
 
 **Discovery and bootstrap.** Every process starts with the list of relays and their addresses. A relay that is not yet running is just one that does not answer, so there is no start order. (3.6)
 
@@ -831,7 +833,7 @@ There is no guarantee of real-time order, and none across different conversation
 - *Network:* a maximum message size, at most 128 envelopes in a call, and repair with one relay at a time.
 - *Retries:* random waits that grow to 30 seconds.
 
-When a mailbox is full the sender keeps the message and tries later. Overload produces delay and never loss. (3.3, 3.9, 3.11)
+When a mailbox is full the sender keeps the message and tries later. Overload delays the sender. A full relay gives up its place during repair, so copies stay missing only if no other relay has room (5.7). (3.3, 3.9, 3.11)
 
 **Observability.** Each relay reports its state, its view of the others and how many of its messages lack three confirmed copies. Structured logs record every change of reachability and how many copies each visit makes. (3.16)
 

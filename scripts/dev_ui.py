@@ -44,6 +44,7 @@ from linkchat.core.client.client import DEFAULT_TTL_S, ChatClient  # noqa: E402
 from linkchat.core.client.history import History  # noqa: E402
 from linkchat.core.client.ordering import DEFAULT_HOLD_TIMEOUT_S  # noqa: E402
 from linkchat.core.clock import SystemClock  # noqa: E402
+from linkchat.core.envelope import envelope_id  # noqa: E402
 from linkchat.core.ports import Record  # noqa: E402
 from linkchat.core.replication import SendResult, send_to_three  # noqa: E402
 from linkchat.core.ring import primaries  # noqa: E402
@@ -82,7 +83,7 @@ class DevCluster:
         async def send(record: Record) -> SendResult:
             if name in self.lose_next:
                 self.lose_next.discard(name)
-                say(f"lost {name}'s message {record.envelope_id[:8]}")
+                say(f"lost {name}'s message {envelope_id(record.envelope)[:8]}")
                 return SendResult(
                     confirmed_relays=primaries(record.mailbox_id, DEFAULT_RELAY_NAMES)
                 )
