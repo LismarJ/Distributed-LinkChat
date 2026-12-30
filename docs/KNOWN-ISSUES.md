@@ -32,8 +32,6 @@ in some conditions. **Low:** an annoyance.
 | K40 | No test checks the bytes of a mailbox digest | Medium | Not assigned |
 | K41 | No test notices if the client stops cutting its skip list | Medium | Not assigned |
 | K42 | No test notices if a relay stops deleting expired messages | Medium | Not assigned |
-| K43 | The scenario `two-down-then-split` does not try what it names | Medium | Not assigned |
-| K44 | The scenario `restart-fast` can pass without a fast restart | Medium | Not assigned |
 | K45 | `certs.sh` says that certificates exist when a relay cannot start with them | Low | Not assigned |
 | K46 | A strict `umask` on Linux may stop the clients | Low | Not assigned |
 | K47 | A repair visit that was urgent is not urgent after it fails | Low | Not assigned |
@@ -85,7 +83,7 @@ ones. We did not try it with three copies of each message, or in Docker.
 - **K39** (S0, 5). `c=fe80::1` becomes the host `fe80:` and the port 1, and `c=http://x:7400` is
   accepted. The program starts, and that relay looks unreachable for ever.
 
-### K40 to K44: things the tests would not notice
+### K40 to K42: things the tests would not notice
 
 - **K40** (S0, 4). With another domain string, or without `sorted`, no test fails. Without `sorted`,
   two relays with the same messages in another order never agree.
@@ -93,10 +91,6 @@ ones. We did not try it with three copies of each message, or in Docker.
   still passes, K8 apart.
 - **K42** (S3, 1). Without the sweeper task, a relay keeps expired messages for ever, and a mailbox
   full of them refuses new ones. The only test calls the sweep by hand.
-- **K43** (S6, 4). Bob starts before the split, so he usually has all the messages by then. Two
-  failures, a split and waiting messages together are not tried on containers.
-- **K44** (S6, 5). If the other relays did see the relay down, the scenario only says so and still
-  prints PASS.
 
 ### K45 to K50: small faults
 
@@ -212,6 +206,8 @@ K2 as well. Remember it when phase 3 compares the two versions.
 | K26h: documents named scripts that no longer exist, or lacked some | `CONTRIBUTING.md`, `methodology-compliance.md` and this record |
 | K12: a program that said it was a relay was believed. A stranger could download mailboxes, store without limits and confirm messages that it threw away | `2d58f99`: relays prove who they are with certificates (`native/tls.py`) |
 | K5, first half: `LINKCHAT_CERTS_DIR` did nothing, and a relay without its folder started and did not say so | `2d58f99`: it does not start |
+| K43: in `two-down-then-split`, bob usually had all the messages before the split, so two failures, a split and waiting messages were never tried together | The network splits while bob is offline, and he comes back on the side that never had his messages. It fails if he has one before the heal |
+| K44: `restart-fast` printed PASS when the others had seen the relay down | It tries again, three times at most, and fails if no restart was fast enough |
 
 The defects found in the review of 25 November, before the submission, are in
 [their own guide](guides/2026-11-25-review-and-durability-fixes.md).

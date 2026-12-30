@@ -45,7 +45,7 @@ passed on containers before TLS was merged in. The two together have not run.
 **Rows 1 and 3 go together.** The fix of the first makes the second worse on its own.
 
 The fifth high finding, [S0](S0-review.md) 8, came up while comparing fixes. It is K33 in
-[KNOWN-ISSUES](../../KNOWN-ISSUES.md). The open medium findings are K34 to K44 there, and some low
+[KNOWN-ISSUES](../../KNOWN-ISSUES.md). The open medium findings are K34 to K42 there, and some low
 ones are K45 to K50.
 
 ## How each step is reviewed
