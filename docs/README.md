@@ -20,8 +20,8 @@ files that you will not find on `main`.
 
 **Phase 2 is built.** Ray is removed, and seven relays and their
 clients run on our own runtime, over TLS. `scripts/native/up.sh` starts them
-([how to run it](../README.md#running-it)). The 23 container scenarios passed on this code,
-twice in a row, on Linux ([logs](experiments/runs/)). The measurements are not taken
+([how to run it](../README.md#running-it)). The 23 container scenarios passed on Linux
+in three complete runs, the last one on this code ([logs](experiments/runs/)). The measurements are not taken
 ([KNOWN-ISSUES](KNOWN-ISSUES.md)). The state of each
 step is in the [blueprint](planning/phase-2-blueprint.md), section 4. The report is due on
 1 January, and the system is defended on 1 February 2027. The project is submitted through a GitHub issue,

@@ -97,9 +97,10 @@ runs Linux. We have not looked for the cause.
 ## 3. Not tested since Ray was removed
 
 - **Docker Desktop:** the 23 scenarios, with a real network split among them, have run on Linux
-  only. There they passed twice in a row on 29 December, on the code with TLS, the newer envelope
-  id and the corrections to repair ([first](experiments/runs/2026-12-30-012938-native-all.log),
-  [second](experiments/runs/2026-12-30-015339-native-all.log); the logs use UTC). CI does not run
+  only. There they passed twice in a row on the code with TLS, the newer envelope id and the
+  corrections to repair ([first](experiments/runs/2026-12-30-012938-native-all.log),
+  [second](experiments/runs/2026-12-30-015339-native-all.log)), and a third time after the fix of
+  K33 ([third](experiments/runs/2026-12-30-043243-native-all.log)). CI does not run
   them, so run them again after a change to a relay, a client or a script.
 - **Measurements:** none of those in Report 4 §5.6 has been taken, nor the comparison with Ray
   (S7, S9).
