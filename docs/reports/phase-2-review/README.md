@@ -38,7 +38,7 @@ No critical finding, 5 high, 16 medium and 36 low. One medium of S1 is a high of
 
 **Fixed:** row 1 and the part of row 3 from S0
 ([ADR-0035](../../decisions/0035-relays-name-a-copy-by-its-expiry-too.md)), and row 2. The scenarios
-passed on containers with TLS as well, three times in a row.
+passed on containers with TLS as well, in four complete runs.
 
 **Rows 1 and 3 go together.** The fix of the first makes the second worse on its own.
 

@@ -92,7 +92,7 @@ Findings 1, 2 and 3 are fixed in `main`. Findings 4 and 5 are K45 and K46 in the
 - **2:** the line given above.
 - **3:** tests for the relay, `inspect` and the client. Each fails if that program drops TLS.
 
-The 23 scenarios passed afterwards on Linux with Docker, with these fixes
+The 23 scenarios passed afterwards, with these fixes
 ([logs](../../experiments/runs/)).
 
 ## Checked

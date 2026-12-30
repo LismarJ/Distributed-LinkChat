@@ -192,8 +192,6 @@ cryptography, which the methodology allows.
   records. Only the Docker 1.11 release note says so. Not used by the design.
 - **Whether netem loads under Docker Desktop on WSL2 with a 6.x kernel.**
   Needs a live test. Not used by the design.
-- **Whether a client container keeps its published port after moving
-  networks on Docker Desktop.** On Linux it does.
 - The s6-overlay licence.
 
 ## Sources

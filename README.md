@@ -20,7 +20,7 @@ the reason in [ADR-0019](docs/decisions/0019-python-for-every-phase.md).
 **Phase 2 is built.** The Ray
 runtime has been removed. The relays and the clients run on our own runtime,
 talk over TLS, and users can chat over it from the browser: see
-[Running it](#running-it). The 23 container scenarios passed on Linux in three
+[Running it](#running-it). The 23 container scenarios passed in four
 complete runs ([logs](docs/experiments/runs/)). The measurements and the
 comparison with Ray belong to phase 3. The known
 problems are in [`docs/KNOWN-ISSUES.md`](docs/KNOWN-ISSUES.md), and the steps

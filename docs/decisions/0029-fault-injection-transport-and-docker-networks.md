@@ -76,4 +76,4 @@ Hazards that the scripts and the code take care of:
 
 ### Risks
 - A socket opened outside the transport escapes injection. Mitigated by a test asserting that `linkchat.native` opens connections only in `transport.py`.
-- A client could lose its published port when it changes networks. It keeps it on Linux. On Docker Desktop, the alternative is to partition the client with the fault file.
+- A client could lose its published port when it changes networks. In our runs it kept it. The alternative is to partition the client with the fault file.

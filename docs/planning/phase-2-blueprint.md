@@ -29,7 +29,7 @@ freeze, it is wrong.
 | Language of the report | English is accepted |
 | Headings of the report | The five sections of the [methodology's template](methodology-phase-2-report-template.md) |
 | Submission of phase 1 | Commit `3887ae9`, tagged `phase-1-submission` |
-| Does a client keep its published port after a network move? | Yes on Linux. Not tried on Docker Desktop |
+| Does a client keep its published port after a network move? | Yes |
 | Memory without Ray | 28 MiB per relay with a few messages, and 42 MiB per client |
 
 ## 2. Rules that hold for every step
@@ -479,7 +479,7 @@ native relays. `baseline`, `send-while-down`, `recipient-offline`,
 `two-nodes` and `two-processes` pass. Redundancy is restored only
 after S5, but nothing confirmed is lost: read-all finds the surviving copy.
 
-**Result.** All met, on Linux with Docker. Two users exchanged messages through the
+**Result.** All met. Two users exchanged messages through the
 browser. The five scenarios pass with `scripts/native/scenario.sh` of S6, which
 checks each message: none lost, none twice, all in order.
 
@@ -660,7 +660,7 @@ scripts/native/scenario.sh all
 
 **Owner:** both · **Phase 3** · **Depends on:** S5, S6
 
-**Context.** `scenario.sh all` passes three times in a row on Linux
+**Context.** `scenario.sh all` passed in four complete runs
 ([logs](../experiments/runs/)). What is left is to put numbers on it, for the fault campaign.
 
 **Tasks.**

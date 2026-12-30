@@ -121,7 +121,7 @@ Appendix A.
 - **A1.** The team is two developers, the same split as phase 1: a relay track
   and a client track ([`../planning/phase-1-work-plan.md`](../planning/phase-1-work-plan.md) §3).
 - **A3.** Python 3.12 and asyncio ([ADR-0019](../decisions/0019-python-for-every-phase.md)).
-- **A4.** Everything runs on one laptop under Docker Desktop with WSL2, as in phase 1. All containers share the host's clock.
+- **A4.** Everything runs on one laptop with Docker, as in phase 1. All containers share the host's clock.
 - **A5.** Serialization libraries (msgpack) and cryptography libraries
   (`cryptography`, the stdlib `ssl`) are allowed. Anything that picks
   replicas, detects failures or reroutes is not (ADR-0019, quoting the
@@ -260,7 +260,7 @@ it, or a way to make it visible.
 ### 5.3 Deployment view
 
 ```
- host: Docker Desktop (WSL2) — no Compose; one `docker run` per container
+ host: one laptop with Docker — no Compose; one `docker run` per container
  ┌──────────────────────────── network linkchat-net ─────────────────────────────┐
  │ linkchat-relay-0 … linkchat-relay-6   image linkchat:native, role "relay"     │
  │   --init  (tini as PID 1, the relay as its only child)                         │
@@ -1525,7 +1525,7 @@ measured.
 | F18 (churn) is graded in phase 3, and new relay identities are unsupported without X1 | Low: the campaign uses only disclosed scenarios, and the methodology warns against inventing elements to satisfy one | An examiner asks how to add a relay | `churn-same-names` covers the churn our design has; X1 is designed (§7.2) and not built | — |
 | An outsider blocks a mailbox by filling it (P25) | Low in a demo; real in a deployment | Availability, not loss | The limit is stated; X3 (recipient deletes junk) and secret-derived mailbox ids are named as fixes | — |
 | Anti-entropy has a subtle durability bug | Medium | Graded guarantee false | Pure functions, a seeded fuzz with a planted bug | Fuzz fails |
-| Docker Desktop port publishing breaks when a client container changes networks | Unknown. It works on Linux | The partition demo loses a client UI | Partition clients with the fault file | The page of that client does not load |
+| A client container loses its published port when it changes networks | Low. It kept it in our runs | The partition demo loses a client UI | Partition clients with the fault file | The page of that client does not load |
 | False suspicion under laptop load | Medium | Data movement, slower sends | Hysteresis; no blocking work on the loop | `probe.unreachable` with no kill |
 
 ---
@@ -1598,7 +1598,7 @@ amendment noted in the original.
 | Q4 | May the design use Docker's restart policy and DNS? | It uses neither (§7.1, §7.2) |
 | Q5 | Spanish or English? | English is accepted |
 | Q6 | Must relays be treated as mutually distrusting? | We assume that they are honest but curious (A7). [Report 4](Report4-Phase-2-Architecture-Report.md) says who trusts whom |
-| Q7 | Does a container keep its published port after it changes networks? | Yes on Linux. Not tried on Docker Desktop |
+| Q7 | Does a container keep its published port after it changes networks? | Yes |
 | Q8 | What would carry the version of a key bundle, if keys were rotated? | Keys are not rotated (A10) |
 | Q9 | How much memory does a relay use without Ray? | 28 MiB with a few messages, and 42 MiB per client. Seven relays and two clients take about 280 MiB (`docker stats`) |
 | Q10 | Which commit is the phase 1 submission? | `3887ae9`, tagged `phase-1-submission` |
