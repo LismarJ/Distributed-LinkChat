@@ -13,6 +13,8 @@ build/
 .ruff_cache/
 .coverage
 htmlcov/
+# Knowledge graph and lessons of the Understand-Anything plugin
+.ua/
 
 # Client data: identity keys, ratchet state and message history.
 # Never commit any of this. It is the one copy of a user's conversations, and
