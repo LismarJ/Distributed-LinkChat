@@ -1,7 +1,6 @@
 # Review of S3: the relay node
 
-For Jocdan and Lianet. `main` at `3686878`, reviewed on 28 December 2026. It joins the
-`code-review` skill and one review agent that applied the ECC and ponytail rules. No code was
+The code is `main` at `3686878`. No code was
 changed.
 
 **In short:** S3 works. The review found no way to lose a `sent` message in its code. What is
@@ -32,7 +31,7 @@ left is one gap in the tests and some silent or untested places.
 
 #### 1. MEDIUM: no test fails if the relay stops deleting expired mail
 
-- **Where:** `src/linkchat/native/relay.py`, `run`; the existing test calls `_sweep` by hand.
+- **Where:** `src/linkchat/native/relay.py`, `run`; the existing test calls `_sweep` itself.
 - **What happens:** without the `ttl_sweeper` task, a relay keeps expired mail for ever, against
   requirement R9. Expired records count towards the limits, so a mailbox with 1,000 of them refuses
   every new message.
@@ -79,7 +78,7 @@ check its fields.
 - Store changes cannot be seen half done by sync, repair, `ack` or `store`.
 - Bad configuration exits with code 2, a loop that gives up with code 1. About 6,000 malformed key
   bundles were refused cleanly.
-- The findings of the first `code-review` pass on envelope checks, refill time, key bundles and
+- The findings of a first pass on envelope checks, refill time, key bundles and
   fractional settings are fixed (K1, K3, K2, K5).
 
 ## Seen and not counted

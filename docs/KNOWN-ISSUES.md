@@ -1,46 +1,40 @@
 # Known problems and limits
 
-What fails, what is missing and what the system will not do. Written on 25 December 2026 from
-the code of the branch `feat/p2-s3-relay-node`, and updated on 26 and 29 December. "Tested" and
-"measured" mean that we ran it on one of those days on one Windows laptop, unless a line says
-otherwise.
+What fails, what is missing and what the system will not do. "Tested" and "measured" mean that
+we ran it on one Windows laptop, unless a line says otherwise.
 
 **How to use this record**
 
 - **New problem:** add it with the next free number. Say what happens and how you know.
-- **Fixed problem:** move it to section 6 with its commit. Never reuse a number.
-- **Questions the team has not decided** are not here. They are in the
-  [interface freeze](design/phase-2-interface-freeze.md) §2, the
-  [blueprint](planning/phase-2-blueprint.md) §1 and
-  [ADR-0033](decisions/0033-simplify-the-phase-2-design.md).
+- **Fixed problem:** move it to section 5 with its commit. Never reuse a number.
 
 ## 1. Problems in the code
 
 **High:** someone can stop messages from arriving. **Medium:** a rule or a promise is broken
 in some conditions. **Low:** an annoyance.
 
-| # | Problem | Severity | Who fixes it, and when |
-|---|---|---|---|
-| K8 | One test fails on Windows | Low | Not assigned |
-| K34 | After a restart, a client sends everything that waits at once | Medium | Not assigned |
-| K35 | Many messages to one offline contact keep the client busy | Medium | Not assigned |
-| K36 | Small requests make a relay use very large memory | Medium | Not assigned |
-| K37 | A bad number in the fault file stops a relay | Medium | Not assigned |
-| K38 | One relay process can count as three copies | Medium | Not assigned |
-| K39 | A malformed relay address is accepted | Medium | Not assigned |
-| K40 | No test checks the bytes of a mailbox digest | Medium | Not assigned |
-| K41 | No test notices if the client stops cutting its skip list | Medium | Not assigned |
-| K42 | No test notices if a relay stops deleting expired messages | Medium | Not assigned |
-| K45 | `certs.sh` says that certificates exist when a relay cannot start with them | Low | Not assigned |
-| K46 | A strict `umask` on Linux may stop the clients | Low | Not assigned |
-| K47 | A repair visit that was urgent is not urgent after it fails | Low | Not assigned |
-| K48 | A full relay downloads the same records on every repair visit | Low | Not assigned |
-| K49 | A reply can be missing from your own conversation for a while | Low | Not assigned |
-| K50 | The log does not say which relay missed an `ack` | Low | Not assigned |
-| K52 | A stranger who refills a relay without pause can make a client lose messages of a long backlog | Medium | Not assigned |
+| # | Problem | Severity |
+|---|---|---|
+| K8 | One test fails on Windows | Low |
+| K34 | After a restart, a client sends everything that waits at once | Medium |
+| K35 | Many messages to one offline contact keep the client busy | Medium |
+| K36 | Small requests make a relay use very large memory | Medium |
+| K37 | A bad number in the fault file stops a relay | Medium |
+| K38 | One relay process can count as three copies | Medium |
+| K39 | A malformed relay address is accepted | Medium |
+| K40 | No test checks the bytes of a mailbox digest | Medium |
+| K41 | No test notices if the client stops cutting its skip list | Medium |
+| K42 | No test notices if a relay stops deleting expired messages | Medium |
+| K45 | `certs.sh` says that certificates exist when a relay cannot start with them | Low |
+| K46 | A strict `umask` on Linux may stop the clients | Low |
+| K47 | A repair visit that was urgent is not urgent after it fails | Low |
+| K48 | A full relay downloads the same records on every repair visit | Low |
+| K49 | A reply can be missing from your own conversation for a while | Low |
+| K50 | The log does not say which relay missed an `ack` | Low |
+| K52 | A stranger who refills a relay without pause can make a client lose messages of a long backlog | Medium |
 
 K34 to K50 come from the [reviews of phase 2](reports/phase-2-review/README.md), and each names
-its review and finding. On 29 December we checked the code behind the Medium ones again, and they
+its review and finding. We checked the code behind the Medium ones again, and they
 are still there. We read it, and ran only K41. The Low ones are as their review left them. The
 smaller findings of the other reviews are only in their records.
 
@@ -101,12 +95,12 @@ each: 144 `sent` messages could never be opened. With 40 rounds of it, or with 1
 lost. We did not try it with three copies of each message, or on containers, where the stranger must
 be faster than the client in every round.
 
-## 2. Not built yet
+## 2. Not built
 
-| # | Missing | What it means today | Step |
-|---|---|---|---|
-| K14 | Telling the user when a relay has another list of relays | The client only writes `roster.mismatch` in its log, while the relay panel is open (Report 4 §3.6) | None (question F6 of the freeze) |
-| K15 | Deleting junk that nobody can open | A mailbox full of junk accepts nothing new until the junk expires | Not decided (candidate X3) |
+| # | Missing | What it means |
+|---|---|---|
+| K14 | Telling the user when a relay has another list of relays | The client only writes `roster.mismatch` in its log, while the relay panel is open (Report 4 §3.6) |
+| K15 | Deleting junk that nobody can open | A mailbox full of junk accepts nothing new until the junk expires. [ADR-0033](decisions/0033-simplify-the-phase-2-design.md) names the improvement (X3) |
 
 ## 3. Not tested since Ray was removed
 
@@ -116,13 +110,13 @@ be faster than the client in every round.
   [second](experiments/runs/2026-12-30-015339-native-all.log)), and a third time after the fix of
   K33 ([third](experiments/runs/2026-12-30-043243-native-all.log)). CI does not run
   them, so run them again after a change to a relay, a client or a script.
-- **Measurements:** none of those in Report 4 §5.6 has been taken, nor the comparison with Ray
-  (S7, S9).
+- **Measurements:** those of Report 4 §5.6 and the comparison with Ray belong to phase 3.
 - **Python 3.11:** the project accepts it, and CI and our runs use 3.12. The TLS handshake has a
   branch of its own for 3.11 that has not run.
 - **Repair under the random tests:** they never run two visits at once and never lose an answer
   (review of S5, 6). The review did both by hand and found no failure.
 - **The browser UI:** used by hand only to exchange messages, on Linux.
+- **Report 4 as a PDF** (K19): GitHub draws its Mermaid diagrams. We have not exported it.
 - **A hostile web page** (K20): the client refuses a false `Host`, but we sent it with a program
   and not from a real browser.
 
@@ -150,15 +144,7 @@ These follow from the design. The document in the last column explains each one.
 | A very busy computer can make a healthy relay look unreachable | [ADR-0022](decisions/0022-all-to-all-reachability-probing.md) |
 | Asking every relay suits about fifteen relays at most | [ADR-0025](decisions/0025-seven-relays-and-read-every-reachable-relay.md) |
 
-## 5. Pending in branches and documents
-
-| # | What | Before |
-|---|---|---|
-| K18 | [`phase-plan.md`](planning/phase-plan.md) has not been compared with the phase 2 design as it is now | S8 |
-| K19 | Report 4 has Mermaid diagrams. GitHub draws them, but we have not tried to export the report to PDF | 1 January, if it is submitted as a PDF |
-| K51 | [ADR-0035](decisions/0035-relays-name-a-copy-by-its-expiry-too.md) is in `main` and still says "proposed". It changes frozen rules, so Dev B has to agree | 1 January |
-
-## 6. Fixed
+## 5. Fixed
 
 The code submitted for phase 1 (tag `phase-1-submission`) still has the first three, and K1 and
 K2 as well. Remember it when phase 3 compares the two versions.
@@ -192,6 +178,7 @@ K2 as well. Remember it when phase 3 compares the two versions.
 | K32: with more than about 2 000 messages waiting from one person, some `sent` ones could never be opened. In a test, 744 of 2 100 | `15625e0`: the client opens nothing while a relay may still have something older, so it jumps over no keys. Collecting them also went from more than 50 seconds to 2 |
 | K29: the random tests ran a copy of the relay, so a real relay that kept nothing passed them | `9c7da4b`: they run the real one ([ADR-0034](decisions/0034-one-home-for-each-rule.md)) |
 | K20: a hostile web page could read and send the user's chats, because the client's page accepted any `Host` | `e1e9455`: it answers only to `localhost`, `127.0.0.1` and `LINKCHAT_HOST`. Any other name gets 400 |
+| K18: `phase-plan.md` still said that phase 2 would use gossip | The [plan](planning/phase-plan.md) describes phase 2 as it is |
 | K21: a client that started before the relays published its keys again only after 60 seconds | `e1e9455`: it tries every second until three relays have them |
 | K22: when the 3-second pause for a dead relay ended, every call went to it again | `e1e9455`: a question of its own goes to look, and no message waits for it. With two dead relays, 56 of 100 messages took more than 1 second, and now none does |
 | K8, second half: three script tests failed on Windows, because Python started the `bash` of WSL | `57da2a7`: they run the `bash` of the `PATH` |
@@ -209,5 +196,5 @@ K2 as well. Remember it when phase 3 compares the two versions.
 | K44: `restart-fast` printed PASS when the others had seen the relay down | `28211d8`: it tries again, three times at most, and fails if no restart was fast enough |
 | K33: a stranger could make a client lose `sent` messages with 256 pieces of junk, if more than 1 000 were waiting. When all that it had from one relay was junk, it went on with newer messages from the others, and threw away keys that it still needed | `dfb7f1e`: junk no longer ends the wait for older messages. For up to 63 full answers in a row, the client opens nothing newer and asks again at once. `tests/test_client.py` repeats the attack. What remains is K52 |
 
-The defects found in the review of 25 November, before the submission, are in
+The defects found before the submission of phase 1 are in
 [their own guide](guides/2026-11-25-review-and-durability-fixes.md).

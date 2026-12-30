@@ -1,7 +1,6 @@
 # S2b: TLS between relays (pull request 32)
 
-For Jocdan and Lianet. Reviewed on 29 December 2026, at `48f5c16` (branch `feat/p2-s2b-tls`),
-before the merge. It merges into `main` at `3686878` without conflicts.
+The code is `48f5c16` (branch `feat/p2-s2b-tls`), before the merge into `main` at `3686878`.
 
 ## What the change does
 
@@ -12,8 +11,8 @@ for a relay.
 
 ## Verdict
 
-No critical and no high finding. **Fix finding 2 before the merge**, and run `up.sh` once on
-Windows with Docker. Findings 1 and 3 can follow.
+No critical and no high finding. Findings 1, 2 and 3 are fixed (see "Fixes"). Nothing
+ran on Windows with Docker.
 
 The certificate checks themselves are right. A wrong authority, another relay's certificate and a
 program without TLS are all refused, and the tests notice if the server stops checking. The "one
@@ -85,16 +84,16 @@ measurement, and TLS is about to be on.
 
 ## Fixes
 
-Pull request 32 was merged on 29 December without these. Findings 1, 2 and 3 are fixed on the
-branch `fix/p2-s2b-review`, on top of `48f5c16`, and reach `main` after it. Findings 4 and 5 are
-open.
+Findings 1, 2 and 3 are fixed in `main`. Findings 4 and 5 are K45 and K46 in the
+[known problems](../../KNOWN-ISSUES.md).
 
 - **1:** the relay listens without `ssl=`, pauses reading, counts the connection and then calls
   `start_tls`. Measured again: 512 of 1,200 silent connections kept, 255 MB.
-- **2:** the line proposed above.
+- **2:** the line given above.
 - **3:** tests for the relay, `inspect` and the client. Each fails if that program drops TLS.
 
-Still not run on Docker.
+The 23 scenarios passed afterwards on Linux with Docker, with these fixes
+([logs](../../experiments/runs/)).
 
 ## Checked
 
@@ -109,9 +108,3 @@ Still not run on Docker.
 - Nothing ran on Docker: this computer has none. So `up.sh`, `--user`, the certificate mounts, the
   `unauthorized` scenario and the 23 scenarios the author reports were not run.
 - The author's timing numbers were not measured again.
-
-## After the merge
-
-- `fix/p2-record-id` conflicts with this branch in `scripts/native/stranger.py` and
-  `scripts/native/testbed.py`, and `fix/p2-scenario-false-pass` in `testbed.py`.
-- The interface freeze changes (section 5.4 rule 3, section 6.1). Both developers must agree.

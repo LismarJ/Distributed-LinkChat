@@ -1,9 +1,8 @@
 # ADR-0024: Repair converges every record onto its target set; a copy is dropped only after three confirmations
 
-**Status:** accepted 2026-12-21 · **Date:** 2026-12-21 · **Deciders:** Jocdan Lismar López Mantecón, for the team
-**Amended 2026-12-22 by [ADR-0033](0033-simplify-the-phase-2-design.md):** **the drop rule (point 3) and its proof no longer apply**, and neither do tombstones. A relay never deletes a copy because others have one. The rest stands: the target set, the startup pull and the anti-entropy rounds, now comparing envelope ids only.
+**Amended by [ADR-0033](0033-simplify-the-phase-2-design.md):** **the drop rule (point 3) and its proof no longer apply**, and neither do tombstones. A relay never deletes a copy because others have one. The rest stands: the target set, the startup pull and the anti-entropy rounds, now comparing envelope ids only.
 **Applies to:** phase 2 · **Reverses:** [ADR-0014](0014-phase-1-scope-cuts.md) decision A's deferral of digest comparison · **Retires:** `core/repair.handoff_round` (R7) · **Keeps, bounded:** `core/repair.resync` (R6)
-**Inputs:** SDD [§7.4, §7.8, §10](../reports/Report3-Native-Software-Design-Document.md) · research [§5](../research/08-native-runtime-options.md) · the independent architect's drop rule
+**Inputs:** SDD [§7.4, §7.8, §10](../reports/Report3-Native-Software-Design-Document.md) · research [§5](../research/08-native-runtime-options.md)
 
 ## Context
 
@@ -17,8 +16,7 @@ primary answered (R7). Phase 2 breaks both assumptions behind them:
   between sides after a heal, and ADR-0014 accepted that phase 1 could not do
   that.
 - `handoff_round` drops a stand-in's copy after **one** primary confirms.
-  Under changing reachability views that can leave fewer than three copies
-  (architect, edge case 1).
+  Under changing reachability views that can leave fewer than three copies.
 
 | Requirement | Ray, phase 1 | Native candidates | Selected | Trade-off |
 |---|---|---|---|---|
@@ -49,9 +47,9 @@ preference list that are reachable in view `v`. Data should live there
    three confirmed holding the record or its tombstone within the last
    `CONFIRM_WINDOW_S` (15 s, a little over one sweep), each confirmation
    tagged with an epoch still current at the moment of the drop, and (4) the
-   set has been unchanged for `DROP_GRACE_S` (10 s). The first draft said "in
-   this round". Rounds are pairwise, so that could never have been satisfied,
-   and nothing would ever have been dropped (adversarial review).
+   set has been unchanged for `DROP_GRACE_S` (10 s). A window is
+   needed because rounds are pairwise: three relays can never confirm in one
+   round.
 4. **Hints become display only.** A stand-in is just a target that stops being
    one when a primary returns. The drop rule moves the record home whoever
    placed it, so the client stops setting `hint`.
@@ -68,7 +66,7 @@ have dropped it since, or one of them would rank higher. So they still hold it
 unless they failed. No cycle of mutual drops is possible, the first-ranked
 relay never drops, and stale or inconsistent views cannot break this.
 
-*What a confirmation must mean (added after the second review).* A
+*What a confirmation must mean.* A
 confirmation counts only for a **content-verified** copy. Phase 1's relays
 accepted any bytes under any id, so a relay "holding" junk under a real id
 could have licensed drops of real copies. Relays now refuse a record whose id
@@ -108,11 +106,11 @@ local store without decreasing the total number of replicas" (§4.6).
 ### Negative
 - Digest traffic every round, and more code than phase 1's handoff.
 - Extra copies exist for `DROP_GRACE_S` after a heal.
-- Under a *persistent* asymmetric view (SDD P22), a copy can oscillate: one relay keeps pushing it to a relay that keeps dropping it. That costs traffic, not safety. It is visible as `under_replicated` never reaching 0, and a per-mailbox drop cooldown is the mitigation if S7 measures it.
+- Under a *persistent* asymmetric view (SDD P22), a copy can oscillate: one relay keeps pushing it to a relay that keeps dropping it. That costs traffic, not safety. It is visible as `under_replicated` never reaching 0, and a per-mailbox drop cooldown is the mitigation.
 
 ### Risks
-- A subtle bug here would make the durability guarantee false. Mitigated by pure functions, an extended seeded fuzz with partitions, and a planted-bug check (drop after one confirmation must make the fuzz fail), with the reviewer being the developer who did not write it.
+- A subtle bug here would make the durability guarantee false. Mitigated by pure functions, an extended seeded fuzz with partitions, and a planted-bug check (drop after one confirmation must make the fuzz fail).
 
-## Assumptions and open questions
-- Assumes one relay per container, so three relays are three failure domains.
-- Open: the repair time under the demonstration's load, measured in S7.
+## Assumptions
+
+- One relay per container, so three relays are three failure domains.

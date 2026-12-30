@@ -1,24 +1,22 @@
 # Checkpoints of the phase 2 review
 
-What is saved, so the review can go on from here if the session ends. The plan and the state of
-each step are in [README](README.md).
+How the review advanced. The result is in [README](README.md).
 
-**To go on:** review `main` at `3686878` in a separate worktree
+**To repeat it:** review `main` at `3686878` in a separate worktree
 (`git worktree add --detach <folder> origin/main`, then `uv sync --extra dev` in it). The baseline is
 in [S0-review](S0-review.md), "State of `main`".
 
-## Checkpoint 1: after S0 (28 December 2026)
+## Checkpoint 1: after S0
 
 | Step | State |
 |---|---|
 | S0 | Recorded in [S0-review](S0-review.md): 2 high, 4 medium, 1 low |
 | S1 | Since recorded in [S1-review](S1-review.md): 1 medium, 4 low |
 | S2a | Since recorded in [S2a-review](S2a-review.md): 2 medium, 3 low |
-| S3 to S6 | Not started |
 
-The lists below are first results. They move into the record of their step once it is written.
+The lists below are first results. The final ones are in the record of each step.
 
-### S1 (pull request 24), from `code-review`
+### S1 (pull request 24)
 
 | Finding | On `main` |
 |---|---|
@@ -29,20 +27,18 @@ The lists below are first results. They move into the record of their step once 
 | The same warning every second while three relays are down | Present. Read |
 | `_round` is over 50 lines | Present |
 
-### S2a (pull request 22), from `code-review`
-
-Not checked on `main` yet. The review agent is checking them.
+### S2a (pull request 22)
 
 | Finding | Note |
 |---|---|
 | `server.close` can hang on a connection that was cancelled before it ran | `c6d24b2` seems to fix it |
-| With TLS, `MAX_CONNECTIONS` does not count connections still in the handshake | TLS is not built yet |
+| With TLS, `MAX_CONNECTIONS` does not count connections still in the handshake | S2b came later |
 | A huge integer in the fault file raises `OverflowError` | Open |
 | An empty `LINKCHAT_FAULTS` stops the process | `4c1f225` refuses every empty variable, on purpose |
 
 ## Checkpoint 2: after S3
 
-Reached on 28 December 2026. S0 to S3 are recorded. The lists under checkpoint 1 are now part of
+S0 to S3 are recorded. The lists under checkpoint 1 are now part of
 those records.
 
 | Step | Record | High | Medium | Low | Fix first |
@@ -52,21 +48,18 @@ those records.
 | S2a | [S2a-review](S2a-review.md) | 0 | 2 | 3 | Small requests use very large memory |
 | S3 | [S3-review](S3-review.md) | 0 | 1 | 4 | No test notices if expired mail stays |
 
-**Next:** S4 (pull requests 26 and 30), S5 (28 and 29), S6 (31).
-
 ## Checkpoint 4: all seven steps recorded
 
-Reached on 28 December 2026. The review is finished. The order of the fixes is in
-[README](README.md), "What to fix first". The lists below are history: each row is now in the record
+The order of the fixes is in
+[README](README.md), "What mattered most". The lists below are history: each row is now in the record
 of its step, or left out there because K12 or an earlier finding already has it.
 
-## Checkpoint 3: S6 and S4 recorded, S5 running
+## Checkpoint 3: S6 and S4 recorded
 
 S6 is in [S6-review](S6-review.md): 2 high, 4 medium, 7 low. It finished before S4 and S5.
 S4 followed, in [S4-review](S4-review.md): 2 medium, 7 low. Its rows below are now in that record.
-Only S5 is left.
 
-`code-review` results for the two steps still running. Not yet checked, except where said:
+First results for S4 and S5:
 
 | Step | PR | Finding |
 |---|---|---|

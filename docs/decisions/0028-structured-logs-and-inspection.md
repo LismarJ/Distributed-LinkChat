@@ -1,8 +1,7 @@
 # ADR-0028: Structured JSON-lines logs, a richer `status`, and `linkchat inspect`
 
-**Status:** accepted 2026-12-21 · **Date:** 2026-12-21 · **Deciders:** Jocdan Lismar López Mantecón, for the team
-**Amended 2026-12-22 by [ADR-0033](0033-simplify-the-phase-2-design.md):** the `ae.drop` event is gone, and so are the tombstone counts.
-**Applies to:** phase 2 · **Closes:** the methodology audit's gap "structured logs and stable identifiers" ([`../planning/methodology-compliance.md`](../planning/methodology-compliance.md) §7)
+**Amended by [ADR-0033](0033-simplify-the-phase-2-design.md):** the `ae.drop` event is gone, and so are the tombstone counts.
+**Applies to:** phase 2 · **Meets:** the methodology's requirement "structured logs and stable identifiers" ([`../planning/methodology-compliance.md`](../planning/methodology-compliance.md) §7)
 **Inputs:** SDD [§7.13](../reports/Report3-Native-Software-Design-Document.md) · research [§8](../research/08-native-runtime-options.md)
 
 ## Context
@@ -43,7 +42,7 @@ would turn its logs into a record of who talks to whom, against R9.
 ### OpenTelemetry (traces and metrics)
 - **Pros:** traces across nodes; standard.
 - **Cons:** needs a collector container, which is one more component to run and to fail.
-- **Why not:** disproportionate for seven relays and eleven days.
+- **Why not:** disproportionate for seven relays.
 
 ### Keep printf logs
 - **Pros:** nothing to do.
@@ -61,6 +60,3 @@ would turn its logs into a record of who talks to whom, against R9.
 
 ### Risks
 - Someone logs a mailbox id while debugging. Mitigated by a test that scans log output in the native tests for 64-hex mailbox ids.
-
-## Assumptions and open questions
-- None blocking.

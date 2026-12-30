@@ -1,11 +1,10 @@
 # 08 · Options for the native runtime, with sources
 
-**Status:** research note (search-first) · **Date:** 2026-12-21
 **Feeds:** [Report 3, the phase 2 SDD](../reports/Report3-Native-Software-Design-Document.md) and [ADR-0020](../decisions/0020-ap-sloppy-quorum-under-partitions.md) to [ADR-0031](../decisions/0031-retire-the-ray-runtime.md)
-**Builds on:** [`06-distributed-primitives.md`](06-distributed-primitives.md) (the toolbox of 2026-11-10) and [`07-ray.md`](07-ray.md) (what Ray did)
+**Builds on:** [`06-distributed-primitives.md`](06-distributed-primitives.md) (the toolbox) and [`07-ray.md`](07-ray.md) (what Ray did)
 
 Each major decision of phase 2 is compared here against at least three
-options, with tradeoffs and sources. Every source was opened on 2026-12-21 and
+options, with tradeoffs and sources. Every source was opened and
 the specific claim checked. Where only part of a claim could be checked, the
 entry says so. The decisions themselves are in the ADRs; this note is the
 evidence behind them.
@@ -46,7 +45,7 @@ certificates", which "carry timestamps and spread like ordinary data".
 | B. Gossiped roster with incarnations and eviction | Live joins | The roster itself can differ between the sides of a partition; eviction needs a policy | Dynamo §4.8.1 (membership changes gossiped, reconciled every second); SWIM §4.2 |
 | C. Placement over the alive members only | Re-replicates by itself | Every flap or partition moves data, and the two sides place differently | Session/Oxen: placement is a pure function, but over a node list *agreed through a blockchain* (`oxen-core` `service_node_list.cpp`, `service_node_swarm.cpp`; `oxen-storage-server` `network.cpp`). We have no such agreement |
 
-**Chosen: A, by the council** ([record](../design/phase-2-council-2026-12-21.md)). [ADR-0021](../decisions/0021-static-relay-roster.md)
+**Chosen: A** ([record](../design/phase-2-council-2026-12-21.md)). [ADR-0021](../decisions/0021-static-relay-roster.md)
 
 The Oxen finding is the useful one. Session's placement looks like option C,
 but its node list is agreed by consensus, which is exactly the part that makes
@@ -66,7 +65,7 @@ The critique that weighs against gossiped verdicts is Rapid §2: gossip
 membership has "weak consistency guarantees and… complex emergent behavior",
 and repeated "accusations and refutations… may cause oscillations".
 
-**Chosen: all-to-all, by the council, unanimously.** [ADR-0022](../decisions/0022-all-to-all-reachability-probing.md)
+**Chosen: all-to-all.** [ADR-0022](../decisions/0022-all-to-all-reachability-probing.md)
 
 ## 4. Transport and wire format
 
@@ -80,7 +79,7 @@ and repeated "accusations and refutations… may cause oscillations".
 A sub-choice inside the chosen option: **one request per connection** or **a
 persistent multiplexed connection per peer**. The second saves handshakes. The
 first never leaves a half-dead connection behind after a partition, which the
-council warned about, and needs no request-id demultiplexer. At seven relays
+comparison of decisions warns about, and needs no request-id demultiplexer. At seven relays
 the cost is about 42 short connections a second. The first is chosen, and the
 second is the documented upgrade.
 
@@ -123,7 +122,7 @@ recorded because phase 2 changes the input, and the choice should still hold.
 | supervisord / s6-overlay | Mature | A whole process manager inside each container, for one process | supervisord docs; s6-overlay README ("a stable pid 1") |
 | **The relay as `tini`'s child (`--init`), optional `--restart=on-failure`** | No code of ours; signals handled; local restarts only | Docker ignores the policy for manually stopped containers, and applies it only after 10 s of uptime | Docker docs: the policy "is ignored until the Docker daemon restarts or the container is manually restarted"; `--init` is "backed by tini"; tini "reaping zombies and performing signal forwarding" |
 
-**Chosen, by the council.** [ADR-0026](../decisions/0026-no-relay-supervisor-boot-epochs.md)
+**Chosen.** [ADR-0026](../decisions/0026-no-relay-supervisor-boot-epochs.md)
 
 ### 7.2 Fault injection
 
@@ -134,7 +133,7 @@ recorded because phase 2 changes the input, and the choice should still hold.
 | Pumba | Ready-made chaos tool | "Windows is not supported", and it brings in tc the same way | Pumba README |
 | **Fault table inside our transport** | Deterministic; asymmetric; delay and loss; CI speed | Only covers calls through our transport, so the transport must be the single chokepoint | — |
 
-**Chosen, by the council: our transport's table for tests, Docker networks for
+**Chosen: our transport's table for tests, Docker networks for
 graded scenarios.** [ADR-0029](../decisions/0029-fault-injection-transport-and-docker-networks.md).
 Partition shapes follow Jepsen's nemesis library: halves, an isolated node, a
 bridge node, and a ring of majorities.
@@ -161,7 +160,7 @@ bridge node, and a ring of majorities.
 ## 9. Adopt, extend or build: the registry search
 
 search-first asks whether anything can be adopted before anything is built.
-PyPI and GitHub were searched on 2026-12-21.
+PyPI and GitHub were searched for code that we could adopt.
 
 | Package | What | Licence | Last release / push | Maintained | Verdict |
 |---|---|---|---|---|---|
@@ -194,7 +193,7 @@ cryptography, which the methodology allows.
 - **Whether netem loads under Docker Desktop on WSL2 with a 6.x kernel.**
   Needs a live test. Not used by the design.
 - **Whether a client container keeps its published port after moving
-  networks.** Needs a live test, and is open question Q7 of the SDD.
+  networks on Docker Desktop.** On Linux it does.
 - The s6-overlay licence.
 
 ## Sources

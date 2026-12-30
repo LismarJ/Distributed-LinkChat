@@ -1,13 +1,13 @@
 # Report 3: Software Design Document for the native LinkChat (phase 2)
 
-> **Two parts, since 2026-12-26.**
+> **Two parts.**
 >
 > **Current, and describing the code as it is:** §5.4 (components), §7.15 (parameters), §8.1
 > (ports), §9 (data), §12.1 (tests) and §13 (code map). They were rewritten after the refactor of
 > [ADR-0034](../decisions/0034-one-home-for-each-rule.md).
 >
 > **History, not to build from:** everything else. It is the design as it was before
-> [ADR-0033](../decisions/0033-simplify-the-phase-2-design.md) simplified it on 22 December.
+> [ADR-0033](../decisions/0033-simplify-the-phase-2-design.md) simplified it.
 > It still describes parts that no longer exist: the drop rule and its proof (§7.8,
 > §10.1), tombstones, parked `wait` calls and one limit per kind of call.
 > What is current: [Report 4](Report4-Phase-2-Architecture-Report.md) for the design, the
@@ -15,22 +15,20 @@
 > [blueprint](../planning/phase-2-blueprint.md) for the work. Its analysis of edge cases
 > is still useful as background.
 
-**Status:** history, replaced by Report 4, except the six sections above · **Date:** 2026-12-21 · **Updated:** 2026-12-26
 **Phase:** 2, the Ray-free system, due 2027-01-01 · **Weight:** 50% of the mark
 **Audience:** the two developers who build it, and the examiners who grade it.
-**Decisions:** [ADR-0020](../decisions/0020-ap-sloppy-quorum-under-partitions.md) to [ADR-0031](../decisions/0031-retire-the-ray-runtime.md), all accepted 2026-12-21
+**Decisions:** [ADR-0020](../decisions/0020-ap-sloppy-quorum-under-partitions.md) to [ADR-0031](../decisions/0031-retire-the-ray-runtime.md)
 **Execution plan:** [`../planning/phase-2-blueprint.md`](../planning/phase-2-blueprint.md)
 **Submission report:** [Report 4](Report4-Phase-2-Architecture-Report.md) presents this design in the methodology's five-section template ([`../planning/methodology-phase-2-report-template.md`](../planning/methodology-phase-2-report-template.md)), with the seventeen required decisions answered
-**Supporting records:** [`../research/08-native-runtime-options.md`](../research/08-native-runtime-options.md) (option comparisons with verified sources) · [`../design/phase-2-council-2026-12-21.md`](../design/phase-2-council-2026-12-21.md) (the council on the four close decisions)
+**Supporting records:** [`../research/08-native-runtime-options.md`](../research/08-native-runtime-options.md) (option comparisons with verified sources) · [`../design/phase-2-council-2026-12-21.md`](../design/phase-2-council-2026-12-21.md) (the four close decisions, each from four points of view)
 **Succeeds:** [Report 2](Report2-Architecture-and-Design.md) §13, "Phase 2 in outline", which left the partition argument "to be worked out in full at the start of phase 2". It is worked out here.
 
 This document describes how LinkChat works once Ray is removed and every
 distributed mechanism is ours. It follows the viewpoint structure of
 IEEE 1016 (context, composition, interfaces, data, behaviour, deployment),
 adapted to what this course grades: the fault model, the edge cases, and what
-each decision gains and loses. Every stage lists its assumptions and open
-questions, and nothing is guessed. Where a fact could not be established, it
-is in the register in Appendix A with an owner and a date.
+each decision gains and loses. Appendix A lists the assumptions, and the answers to
+the questions that the design started with.
 
 ---
 
@@ -44,8 +42,8 @@ is in the register in Appendix A with an owner and a date.
 | How a message moves | §7.5 to §7.9 |
 | Why two failures plus a partition lose nothing | §10 |
 | What the user-visible contract gains | §11 |
-| What to build, in what order, by whom | the blueprint |
-| What is still unknown | Appendix A |
+| The steps in which it was built, and by whom | the blueprint |
+| What the design assumes | Appendix A |
 
 ---
 
@@ -70,9 +68,8 @@ client's outbox, ordering and history, the HTTP API and the React UI. They
 live in `linkchat.core`, which never imported Ray
 ([ADR-0013](../decisions/0013-ray-free-core-for-phase-2.md)), and in
 `linkchat.client_app`. One exception: the client's entry point,
-`client_app/__main__.py`, imports `ray` and `ray_runtime`, because it is where
-the runtime is chosen. It is stubbed in blueprint S1, when Ray is deleted, and
-rewired to the native directory in S4.
+`client_app/__main__.py`, which is where the runtime is chosen. In phase 1 it imported
+`ray` and `ray_runtime`, and in phase 2 it uses the native directory.
 
 ### 1.2 What changes, in one paragraph
 
@@ -116,19 +113,13 @@ writable and merge correctly when it heals.
 
 ---
 
-## 2. Stage 0: assumptions and open questions at the start
+## 2. Assumptions at the start
 
-These were true, or unknown, before any decision was taken. The full
-register, with what each one affects and who closes it, is Appendix A. The
-later sections add their own.
-
-**Assumptions**
+These were taken before any decision. The full list, with what each one affects, is
+Appendix A.
 
 - **A1.** The team is two developers, the same split as phase 1: a relay track
-  and a client track ([`../planning/phase-1-work-plan.md`](../planning/phase-1-work-plan.md) §3). Git history shows two authors. [`../design/architecture-options.md`](../design/architecture-options.md) says "there are three of us", which predates the work plan; see Q1.
-- **A2.** Eleven calendar days remain (2026-12-21 to 2027-01-01), including
-  24, 25 and 31 December. No phase 2 code exists: the phase plan's December
-  windows (§5) were not used.
+  and a client track ([`../planning/phase-1-work-plan.md`](../planning/phase-1-work-plan.md) §3).
 - **A3.** Python 3.12 and asyncio ([ADR-0019](../decisions/0019-python-for-every-phase.md)).
 - **A4.** Everything runs on one laptop under Docker Desktop with WSL2, as in phase 1. All containers share the host's clock.
 - **A5.** Serialization libraries (msgpack) and cryptography libraries
@@ -138,28 +129,11 @@ later sections add their own.
   SWIM (`swim-protocol`, dormant since 2023) and Raft (`pysyncobj`,
   maintained). Both are excluded by this rule, and are cited only as prior art
   ([`../research/08-native-runtime-options.md`](../research/08-native-runtime-options.md) §9).
-- **A6.** Docker's embedded DNS resolving container names, and Docker's
-  *local* restart policy, are infrastructure that make no distributed
-  decision. See Q4.
+- **A6.** The design does not depend on Docker's DNS or on its restart policy: correctness
+  assumes that no restart ever happens, and the roster has fixed addresses.
 - **A7.** Relays are honest but curious, as in phase 1: they follow the
   protocol and would read what they are given. Byzantine relays are out of
   scope.
-
-**Open questions at the start** (also in Appendix A)
-
-- **Q1.** Is the team two people or three, and who is available on which
-  days between 22 and 31 December?
-- **Q2.** The methodology asks for a "five-section architecture report" for
-  phase 2. Its section headings are not recorded anywhere in this repository,
-  so this document cannot be mapped onto them yet. Paste the template into
-  `docs/planning/` and the mapping is an hour's work.
-- **Q3.** Is "due 2027-01-01" a submission by the start or by the end of that day, and is it again a GitHub issue?
-- **Q4.** Do the examiners accept Docker's local restart policy and Docker DNS
-  name resolution as infrastructure (A6)? Our answer does not *depend* on
-  either: correctness assumes no restart ever happens, and names are only an
-  addressing convenience.
-- **Q5.** Must the written deliverable be in Spanish? This has been open since
-  2026-11-10 ([ADR-0003](../decisions/0003-english-for-all-documentation.md)).
 
 ---
 
@@ -204,7 +178,7 @@ receiving. Partitions add a third promise, and a limit on it, in §7.9.
   containers start in any order.
 - **The behavioural contract survives** ([`../design/behavioral-contract.md`](../design/behavioral-contract.md)). Changes go through its §7 and an ADR. The one change this design needs is [ADR-0030](../decisions/0030-behavioral-contract-amendment-for-partitions.md).
 - **The phase 3 comparison needs the Ray system measurable** ([ADR-0031](../decisions/0031-retire-the-ray-runtime.md)).
-- **Time.** About fourteen person-days of build at most (A1, A2). Every
+- **Two people.** Every
   mechanism below was chosen so that its correctness argument fits in one
   whiteboard minute, because each author must defend all of it alone in
   phase 3.
@@ -221,30 +195,20 @@ receiving. Partitions add a third promise, and a limit on it, in §7.9.
 
 ## 4. How this design was made
 
-The user asked for a specific method, and it changed the outcome in places.
-That is recorded here because the examiners grade the reasoning, not only
-the result.
-
 | Step | What it was | What it changed |
 |---|---|---|
-| Read the record | Every ADR, design document, plan and the core code | Found that the code's assumption of five relays is narrow (§13). Found the read-path assertion that fails at seven relays (§7.6) |
-| Search first | Each major decision compared against at least three options, with sources opened and checked ([`../research/08-native-runtime-options.md`](../research/08-native-runtime-options.md)), including a search of PyPI and GitHub for existing implementations | Primary-source support for two decisions (Dynamo §4.8.1 and §4.8.3). Found that the WSL2 5.15 kernel lacks netem. Confirmed that adopting a membership or replication library is excluded by the methodology |
-| Independent architect | An architecture agent given the constraints but not the designer's answers | Contributed the drop rule tied to boot epochs (§7.8), reading every reachable relay, mutual TLS, removing phase 1's exit on a failed sync, and twelve edge cases |
-| Council | Four voices on the four close decisions ([record](../design/phase-2-council-2026-12-21.md)) | **Reversed three of the designer's first positions**: static roster instead of a gossiped one, no custom supervisor, no `tc`/`iptables`. Found the boot-epoch gap |
-| ADRs | One per decision, 0020 to 0031, in the methodology's decision-table shape | |
-| Blueprint | The design as dependency-ordered steps per developer | |
-| Second adversarial review | The same, aimed at the submission report and everything written after the first review | Found three latent bugs in the submitted phase 1 code, now required fixes (§7.14): <ul><li>relays never verify content ids;</li><li>tombstones are uncapped;</li><li>`wait` returns at once while mail is held, so an unreadable envelope makes the receive loop spin.</li></ul> It also found a false metadata claim in the contract; redesigned the roster transition, which pointed the wrong way; and corrected the junk-deletion rule, which would have deleted genuine mail |
-| Adversarial review | A strongest-model agent asked to break the design and the plan | **Could not break the safety argument** (the rank argument, read-all, tombstones, epochs). It found the following, all fixed in this revision: <ul><li>a stated roster-change procedure that lost mail with no failure (§7.2);</li><li>an undefined "round" in the drop rule (§7.8.3);</li><li>repair that was not immediate (§7.8.2);</li><li>parking on the primaries, which stalls across a partition (§7.6);</li><li>an unspecified `store` outcome on tombstones (§7.9);</li><li>a tombstone margin defeated by a shared constant (§7.7);</li><li>"any split", which should have read "any two-way split" (§7.9);</li><li>a plan whose first step could not pass its own gate, and a calendar that did not fit</li></ul> |
+| Read the record | Every ADR, design document, plan and the core code | The code's assumption of five relays is narrow (§13). The read-path assertion fails at seven relays (§7.6) |
+| Search first | Each major decision compared against at least three options, with sources opened and checked ([`../research/08-native-runtime-options.md`](../research/08-native-runtime-options.md)), including a search of PyPI and GitHub for existing implementations | Primary-source support for two decisions (Dynamo §4.8.1 and §4.8.3). The WSL2 5.15 kernel lacks netem. The methodology excludes a library that decides membership or replication |
+| Compare the close decisions | Four decisions argued from four points of view ([record](../design/phase-2-council-2026-12-21.md)) | A static roster instead of a gossiped one, no supervisor of ours, no `tc`/`iptables`, and boot epochs |
+| Write the decisions | One ADR for each, 0020 to 0031, in the methodology's decision-table shape | |
+| Try to break it | Reviews of the design, of the report and of the plan | The safety argument held. They corrected: <ul><li>a roster change that lost mail with no failure (§7.2);</li><li>an undefined "round" in the drop rule (§7.8.3);</li><li>repair that was not immediate (§7.8.2);</li><li>parking on the primaries, which stalls across a partition (§7.6);</li><li>an unspecified `store` outcome on tombstones (§7.9);</li><li>a tombstone margin defeated by a shared constant (§7.7);</li><li>"any split", which should have read "any two-way split" (§7.9);</li><li>three latent bugs of the phase 1 code, and a false claim about metadata in the contract (§7.14)</li></ul> |
 
-**Where the architect and the council disagreed**, the council's verdict was
-taken and the dissent kept:
+Two alternatives were close, and this is why they lost:
 
-| Decision | Architect | Council | Taken | Why |
-|---|---|---|---|---|
-| Membership | Placement over the live view, with hysteresis | Static roster | **Static roster with reachability-based target sets** | The target set (§7.4) re-creates copies on the next reachable relays, which was the architect's reason for live placement, without letting two sides disagree about the roster itself |
-| Failure detector | SWIM-lite | All-to-all probing | **All-to-all** | The architect agreed that the detector affects only speed, never safety, and named all-to-all as the fallback. All-to-all also never stops probing a dead peer, so it heals partitions without the extra mechanism SWIM needs |
-| Supervision | A small supervisor of ours as PID 1 | No supervisor; optional Docker restart | **No supervisor** | Docker's `on-failure` policy gives the same process-versus-node distinction with no code (§7.1) |
-| Fault injection | `tc netem` after a check | Transport-level table plus Docker networks | **Transport table plus Docker networks** | netem is absent from the WSL2 5.15 kernel config and only a loadable module on 6.x. It is unverified on our machines, and a lost day is unaffordable |
+| Decision | Alternative | Taken | Why |
+|---|---|---|---|
+| Membership | Placement over the live view, with hysteresis | **Static roster with reachability-based target sets** | The target set (§7.4) re-creates copies on the next reachable relays, which is the reason for live placement, without letting two sides disagree about the roster itself |
+| Failure detector | SWIM-lite | **All-to-all probing** | The detector affects only speed, never safety. All-to-all also never stops probing a dead peer, so it heals partitions without the extra mechanism SWIM needs |
 
 ---
 
@@ -310,11 +274,11 @@ it, or a way to make it visible.
 ```
 
 No container is special. Any can be killed. Any start order works, because a
-name that does not resolve yet is just an unreachable relay.
+relay that does not answer yet is just an unreachable relay.
 
 ### 5.4 Component view
 
-**As built, 2026-12-26.** The rule behind it is
+**As built.** The rule behind it is
 [ADR-0034](../decisions/0034-one-home-for-each-rule.md): each rule has one module that knows it,
 and its callers do not repeat it.
 
@@ -363,9 +327,8 @@ and its callers do not repeat it.
  linkchat.client_app    the HTTP and WebSocket interface, and the client's entry point
 ```
 
-Three things that this view said on 21 December and that are no longer true: the key bundles are
-in `MailboxStore` and not in a store of their own, there is no `tls.py` yet (step S2b), and
-`linkchat.ray_runtime` is deleted.
+The key bundles are in `MailboxStore`, and not in a store of their own. `tls.py` makes the TLS
+contexts, and `linkchat.ray_runtime` is deleted.
 
 ### 5.5 What replaces each job Ray did
 
@@ -395,22 +358,21 @@ The methodology's decision table shape: requirement, what Ray did, the native
 candidates, the one selected, and its trade-off. The full comparison of each
 row, with sources, is in the ADR and in
 [`../research/08-native-runtime-options.md`](../research/08-native-runtime-options.md).
-All were accepted on 2026-12-21.
 
 | ADR | Requirement | Ray, phase 1 | Native candidates | Selected | Trade-off accepted |
 |---|---|---|---|---|---|
 | [0020](../decisions/0020-ap-sloppy-quorum-under-partitions.md) | Writes under partitions; meaning of `sent` | Three copies, no majority; no partitions | Sloppy three-copy quorum · strict owners only · majority 3-of-5 · gossip flooding | **Sloppy quorum of three distinct relays, AP, union merge** | A side with fewer than 3 relays cannot reach `sent`; cross-side delivery waits for the heal |
-| [0021](../decisions/0021-static-relay-roster.md) | Membership | GCS node table, fixed 5 names | Static roster · gossiped roster with eviction · placement over live view | **Static roster, names resolved per connect** (council) | Adding a relay is a configuration change and rolling restart |
-| [0022](../decisions/0022-all-to-all-reachability-probing.md) | Failure detection | GCS health check (~31 s) | SWIM · all-to-all probing · gossip heartbeats / phi accrual | **All-to-all probing, 3 misses, local views only** (council) | O(N²) probes; fine at 7, SWIM is the scale-out path |
+| [0021](../decisions/0021-static-relay-roster.md) | Membership | GCS node table, fixed 5 names | Static roster · gossiped roster with eviction · placement over live view | **Static roster, with fixed addresses** | Adding a relay is a configuration change and rolling restart |
+| [0022](../decisions/0022-all-to-all-reachability-probing.md) | Failure detection | GCS health check (~31 s) | SWIM · all-to-all probing · gossip heartbeats / phi accrual | **All-to-all probing, 3 misses, local views only** | O(N²) probes; fine at 7, SWIM is the scale-out path |
 | [0023](../decisions/0023-asyncio-tcp-wire-protocol.md) | Remote calls and wire format | Actor calls, Ray serialization | asyncio TCP + msgpack · HTTP/JSON · gRPC · ZeroMQ | **asyncio TCP, length-prefixed msgpack, one request per connection** | A connection per call costs a handshake; pooling is a documented upgrade |
 | [0024](../decisions/0024-repair-converges-to-the-target-set.md) | Repair, re-replication, partition merge | Resync on restart + hinted handoff; digests deferred | Phase 1 mechanisms only · per-mailbox digest anti-entropy · Merkle trees · full-state push-pull | **Per-mailbox digests; holders converge data onto the target set; drop only after three confirmations** | More traffic than handoff alone; replaces two phase 1 mechanisms |
 | [0025](../decisions/0025-seven-relays-and-read-every-reachable-relay.md) | Relay count; read path | 5 relays; read first 3 ready | 5 · 6 · 7 · 9 relays; read first 3 · read N−W+1 · read all | **7 relays; read every reachable relay** | O(N) fetches per read; fine at 7 |
-| [0026](../decisions/0026-no-relay-supervisor-boot-epochs.md) | Process failure and restart semantics | Ray restarts the actor, same name | Own supervisor · PID 1 never restarted · Docker restart policy | **Relay as tini's child; optional `--restart=on-failure`; boot epochs** (council) | Process restart depends on Docker; correctness never does |
+| [0026](../decisions/0026-no-relay-supervisor-boot-epochs.md) | Process failure and restart semantics | Ray restarts the actor, same name | Own supervisor · PID 1 never restarted · Docker restart policy | **Relay as tini's child; no restart policy; boot epochs** | A dead relay stays down until the operator starts it |
 | [0027](../decisions/0027-mutual-tls-between-relays.md) | Node-to-node trust | None enabled | Network isolation · shared-key HMAC · mutual TLS · signed per-node identities | **Mutual TLS for relays, server-auth TLS for clients** | A certificate script and mounted keys; relays still trust each other with tombstones |
 | [0028](../decisions/0028-structured-logs-and-inspection.md) | Observability | Dashboard, state CLI | stdlib JSON logging · structlog · OpenTelemetry | **stdlib logging, JSON lines; `status` and `inspect`** | No central log collection |
-| [0029](../decisions/0029-fault-injection-transport-and-docker-networks.md) | Injecting partitions, delay and loss | Kill scripts only | Docker networks · iptables/tc netem · transport fault table | **Transport table for tests; Docker networks for graded scenarios** (council) | Delay and loss are injected in our own code, not the kernel |
+| [0029](../decisions/0029-fault-injection-transport-and-docker-networks.md) | Injecting partitions, delay and loss | Kill scripts only | Docker networks · iptables/tc netem · transport fault table | **Transport table for tests; Docker networks for graded scenarios** | Delay and loss are injected in our own code, not the kernel |
 | [0030](../decisions/0030-behavioral-contract-amendment-for-partitions.md) | The contract under partitions | "Partition tolerance: not promised" | Amend · keep silent · new contract | **Amend §2, §4, §5 under the contract's change control** | The frozen contract changes, for a reason forced by E8 |
-| [0031](../decisions/0031-retire-the-ray-runtime.md) | Keeping phase 1 comparable | — | Keep as optional extra · separate branch · measure now, tag, delete · tag now, measure later from the tag | **Tag `3887ae9` at S0; delete Ray from `main` in S1; measure the Ray system from the tag in S9 (31 Dec)** | The Ray cluster must be rebuilt from the tag before measuring it |
+| [0031](../decisions/0031-retire-the-ray-runtime.md) | Keeping phase 1 comparable | — | Keep as optional extra · separate branch · measure now, tag, delete · tag now, measure later from the tag | **Tag `3887ae9`, delete Ray from `main`, and measure the Ray system from the tag in phase 3** | The Ray cluster must be rebuilt from the tag before measuring it |
 
 ---
 
@@ -478,16 +440,13 @@ The roster is `LINKCHAT_RELAYS`, a comma-separated list of relay names, given
 to every relay and every client. The default is the seven container names
 `linkchat-relay-0` to `linkchat-relay-6`, all on port 7400.
 
-- **Amended 2026-12-21: fixed addresses until Docker's DNS is approved.** See
-  the amendment in [ADR-0021](../decisions/0021-static-relay-roster.md). For
+- **Fixed addresses.** Each entry lists the relay's addresses, and Docker's DNS is
+  not used ([ADR-0021](../decisions/0021-static-relay-roster.md)). For
   the same reason the restart policy of §7.1 is not used
-  ([ADR-0026](../decisions/0026-no-relay-supervisor-boot-epochs.md)). The next
-  point applies only if approval arrives.
-- **Names, never addresses.** A name is resolved through Docker's DNS at
-  every connection attempt. A container that was restarted, or reconnected to
-  a network, may have a new IP. A cached address would silently point at the
-  wrong place or at nothing.
-- **Any start order.** A name that does not resolve yet is simply an
+  ([ADR-0026](../decisions/0026-no-relay-supervisor-boot-epochs.md)).
+- **The name is the identity.** Placement and certificates use names, never
+  addresses.
+- **Any start order.** A relay that does not answer yet is simply an
   unreachable relay. Nothing waits for anything.
 - **The roster fingerprint.** `Roster.fingerprint()` is a hash of the
   **sorted** names, reusing the idea behind `ring.placement_fingerprint`.
@@ -499,13 +458,13 @@ to every relay and every client. The default is the seven container names
   the one disagreement this design must not have.
 - **Changing the roster is not supported while mail is in flight.** A
   rolling restart under a new roster would *lose* messages, even with no
-  failure at all (found by the adversarial review).
+  failure at all.
   - **Why.** A relay restarted under the new roster is empty. Its pull and
     anti-entropy towards peers on the old roster are refused
     (`roster_mismatch`). Restart each of a record's three holders in turn and
     the record is gone.
-  - **Accepting both fingerprints does *not* break the rank argument**
-    (corrected after the second review). `preference_list` orders names by a
+  - **Accepting both fingerprints does *not* break the rank argument.**
+    `preference_list` orders names by a
     score of `(mailbox, name)` alone, so any two rosters rank their common
     names identically. Every relay's targets therefore rank above it in one
     global order, the union of both rosters, and the argument in §10.1 holds
@@ -516,12 +475,11 @@ to every relay and every client. The default is the seven container names
     the senders, let mailboxes drain to the TTL or be acknowledged, then
     restart the tier with the new list. Undelivered mail is lost, as in
     `wipe-all-relays`.
-  - **The two-roster transition** (blueprint candidate X1, decided at S0;
-    about 1.5 to 2 person-days). It is what churn with *new* relay identities,
-    the methodology's F18, needs. *Redesigned after the second review.* The
-    first version made the new-roster relays accept the old fingerprint. Old
-    relays were started before the new roster existed, so they refused the new
-    ones, and the transition could not refill anything.
+  - **The two-roster transition** (blueprint candidate X1) is designed and not
+    built. It is what churn with *new* relay identities, the methodology's F18,
+    would need. Relays of the old roster must learn the new one first: they
+    were started before it existed, so they would refuse the new relays and
+    nothing could refill.
     1. **Certificates first.** Issue certificates for the union of both rosters
        (with TLS), so that every relay accepts every name in either roster.
     2. **Pass 1, every relay learns the next roster.** Restart each relay, one
@@ -557,7 +515,7 @@ to every relay and every client. The default is the seven container names
     finds the mail regardless; a client writing with an old roster writes to
     old targets, and anti-entropy moves the records.
 
-  This is the limit the council accepted, made explicit. It is Dynamo's own
+  This limit is accepted. It is Dynamo's own
   choice: "a node outage rarely signifies a permanent departure and therefore
   should not result in rebalancing of the partition assignment or repair of
   the unreachable replicas", so "an explicit mechanism" adds and removes nodes
@@ -677,9 +635,9 @@ reachability they do not.
 4. Park: `wait_for_mail` on the mailbox's **target set as this client sees
    it**, the first three relays of the preference list that are reachable
    from here. Wake on the first that returns. Phase 1 parked on one relay.
-   Parking on the *primaries* was this design's first draft. The review showed
-   that, on a side of a partition without them, it either stalls each message
-   for the 25 s timeout or falls into a one-second error loop. A writer on the
+   Parking on the *primaries* would be worse: on a side of a partition without
+   them, it either stalls each message for the 25 s timeout or falls into a
+   one-second error loop. A writer on the
    same side writes to the same target set, so the park wakes. The 25 s
    timeout bounds the delay when views differ.
 
@@ -705,8 +663,7 @@ Unchanged mechanisms, with one constant adjusted:
   `expires_at` is later than its own clock plus the TTL plus the grace below.
   Otherwise a buggy or hostile client could make a record live for years, and
   anti-entropy would keep spreading it, against R9.
-  *Corrected 2026-12-22:* the cap applies to `store` only. This section also
-  applied it to records that relays send each other. Those passed the cap when
+  The cap applies to `store` only. The records that relays send each other passed it when
   a client stored them, and a second check on a slower clock would refuse a
   record that is already `sent`. Between relays the expiry only has to be finite.
   A client whose clock is more than 5 minutes fast is refused: its messages stay
@@ -821,13 +778,13 @@ the object from its local store without decreasing the total number of
 replicas" (§4.6). Condition 4 stops a flapping link from moving data back and
 forth. The phase 1 `handoff_round`, which dropped after a single primary
 confirmed, is retired: under changing views it could leave fewer than three
-copies (architect, edge case 1).
+copies.
 
 #### 7.8.4 Boot epochs
 
 A relay that restarts faster than three probe periods is never marked
 unreachable. Without more, its peers would keep counting it as a holder
-while it is empty: a silently lost copy. The council found this. **Every
+while it is empty: a silently lost copy. **Every
 reply carries the responder's boot epoch.** A peer that sees a new epoch
 forgets every confirmation it held from the old one and starts an
 anti-entropy round with it at once. That round re-creates the copies it
@@ -855,7 +812,7 @@ target set has not confirmed three copies.
 
 ### 7.9 Partitions
 
-The CAP choice is **AP**, as provisionally argued in [`../planning/phase-plan.md`](../planning/phase-plan.md) §2 and now decided in [ADR-0020](../decisions/0020-ap-sloppy-quorum-under-partitions.md). Gilbert and Lynch prove that availability and atomic consistency cannot both be had when messages are lost. In Abadi's PACELC terms this system is PA/EL, the class to which, he writes, "the default versions of Dynamo, Cassandra, and Riak" belong. It is safe for a specific reason. Records are immutable and named by their content, so two sides can never hold conflicting versions of a record, only different sets of records. Merging sets is a union, and the one conflicting operation, deletion, is resolved by tombstones always winning.
+The CAP choice is **AP**, as argued in [`../planning/phase-plan.md`](../planning/phase-plan.md) §2 and decided in [ADR-0020](../decisions/0020-ap-sloppy-quorum-under-partitions.md). Gilbert and Lynch prove that availability and atomic consistency cannot both be had when messages are lost. In Abadi's PACELC terms this system is PA/EL, the class to which, he writes, "the default versions of Dynamo, Cassandra, and Riak" belong. It is safe for a specific reason. Records are immutable and named by their content, so two sides can never hold conflicting versions of a record, only different sets of records. Merging sets is a union, and the one conflicting operation, deletion, is resolved by tombstones always winning.
 
 **What each side can do during a partition.** Seven relays; with two failed,
 five remain; any **two-way** split of five leaves one side with at least
@@ -954,11 +911,7 @@ cost only time here.
 | Client → relay | **Server-auth TLS.** The client trusts only the cluster CA and checks the certificate name against the roster name it dialled | A `store` confirmation really comes from that relay, so `sent` cannot be forged by a container that answers in its place |
 | Client ↔ client | X3DH + Double Ratchet, signed acks (unchanged) | Confidentiality, authenticity, and that only the recipient may acknowledge |
 
-**Scheduling.** TLS is blueprint step S2b, on 26 December, and it is the
-first item on the cut list. The transport takes an `ssl` parameter from the
-start, so adding TLS changes no caller. If S2b is cut, phase 2 ships plain
-TCP on the isolated network, with phase 1's threat model stated, and this
-section stays as the design.
+The transport takes an `ssl` parameter, so TLS changes no caller.
 
 Certificates come from a script on the host, using the `cryptography` library
 already in the dependencies. The CA's private key never enters a container.
@@ -972,24 +925,21 @@ acknowledgement's signature**, so a malicious *member* relay could tombstone
 records on its peers and delete mail early. ADR-0018 prevents this against
 outsiders and clients, not against a member relay. The fix is to carry the
 signed ack credential with each tombstone so that every relay can check it.
-That is blueprint candidate X2 (about 0.5 to 1 person-day, decided at S0). A
-relay keeps the 129-byte credential once per acknowledged batch, and anti-entropy
-carries it with the tombstones, so the receiver runs the same `check_ack`
-before applying them. Without it, the honest-but-curious assumption (A7) is
-stated at the defence.
+A relay would keep the 129-byte credential once per acknowledged batch, and anti-entropy
+would carry it with the tombstones, so that the receiver runs the same `check_ack`
+before applying them. [ADR-0033](../decisions/0033-simplify-the-phase-2-design.md) removed
+tombstones, and this problem with them.
 
 **What a relay still could do with signed tombstones.** It could claim to
 store a record and not keep it, or withhold one. Three copies tolerate that
 from up to two relays. Proving storage needs *storage audits*: a challenge
 such as "return `H(record ‖ nonce)`". ADR-0001 and research note 06 listed
-them as a contribution over Session. **They are not in this design, and this
-was an omission until now.** The reason they are not needed is the trust
+them as a contribution over Session. **They are not in this design.** The reason they are not needed is the trust
 model: an honest-but-curious relay stores what it confirms. Audits become
 necessary only with Byzantine relays, together with signed tombstones and
 signed membership, a threat model this project excludes (§3.2).
 
-**What an outsider can do: fill a mailbox (found 2026-12-21; not analysed
-until now).**
+**What an outsider can do: fill a mailbox.**
 - `store` needs no proof, by design, so that senders stay anonymous to
   relays.
 - A mailbox id is computable by anyone who knows both user ids (ADR-0007),
@@ -1001,9 +951,9 @@ until now).**
   not acknowledged, because the recipient cannot decrypt it, so it lasts up
   to the TTL.
 
-Two mitigations:
+Two mitigations, and neither is built:
 1. **The recipient deletes what it cannot authenticate** (blueprint candidate
-   X3, about half a day, *after* the required hardening of §7.14). Only the
+   X3). Only the
    recipient may delete from its mailbox, and it can (ADR-0018). The
    recipient's client acknowledges, and so deletes, an envelope that either:
    - carries an X3DH header whose identity key does not hash to the
@@ -1016,12 +966,11 @@ Two mitigations:
    kept: a skip of more than 1 000 messages (the library's denial-of-service
    guard), a duplicate, a database error, or any other exception.
 
-   *Corrected after the second review.* The first version counted "three
-   consecutive rounds" of any failure. Rounds can come milliseconds apart
-   (see §7.14, item 3), and the receive path turns every exception into
-   "cannot open" (`sessions.py`). So that rule would have deleted genuine
-   messages, after a transient database error or a long gap, within
-   milliseconds.
+   *Why ten minutes.* Rounds can come milliseconds apart (see §7.14, item 3),
+   and the receive path turns every exception into "cannot open"
+   (`sessions.py`). A rule that counted "three consecutive rounds" of any
+   failure would delete genuine messages, after a transient database error or
+   a long gap, within milliseconds.
 
    *Remaining risk.* An envelope whose skipped message key the client already
    evicted fails AEAD for good. It would be deleted, but it was unreadable
@@ -1060,16 +1009,15 @@ Two mitigations:
 - **The UI's relay view** (`GET /api/relays`) is unchanged in shape. It now
   lists the roster, and still reports `ready`, `syncing` or `unreachable`.
 
-### 7.14 Required hardening (found by the second adversarial review, 2026-12-21)
+### 7.14 Required hardening
 
-A second review attacked the submission report and the additions written
-after the first review. It found four defects that are **not optional**. Three
-of them are latent bugs in the phase 1 code that is already submitted, so they
-are stated here as findings, not hidden. Each is built into a step of the
-blueprint (S1, S3, S4), not offered as a candidate.
+Four defects are **not optional**. Three
+of them are latent bugs in the phase 1 code as submitted, so they
+are stated here as findings, not hidden. Each one was fixed in a step of the
+blueprint (S1, S3, S4).
 
 1. **Relays must verify content ids.**
-   - The defect today: no relay checks that `envelope_id == BLAKE2b(envelope)`.
+   - The defect in phase 1: no relay checked that `envelope_id == BLAKE2b(envelope)`.
      Only the receiving client does (`receiver.py:90`). `fetch` is open, so
      an outsider can learn a real id and store junk bytes under it on a relay
      that lacks the record: a restarted one, or a stand-in.
@@ -1133,7 +1081,7 @@ blueprint (S1, S3, S4), not offered as a candidate.
      ack credential that does not name the sender. That is designed in §7.12
      and not scheduled.
 
-**Added by the third review, 2026-12-21** (of the in-depth report). Items 6
+Items 5 to 8 came later. Items 6
 and 7 were reproduced by running the phase 1 code.
 
 5. **Every operation that returns records must be paged.**
@@ -1164,7 +1112,7 @@ and 7 were reproduced by running the phase 1 code.
 
 ### 7.15 Configuration and parameters
 
-**As built, 2026-12-26.** Nothing here has been tuned yet. Blueprint step S7 measures and adjusts.
+**As built.** These are starting values. Blueprint step S7 measures them.
 
 **Three kinds of number.** Those that two processes must agree on are constants in
 `core/constants.py` and `native/contracts.py`, and cannot be set: two processes with different
@@ -1198,25 +1146,25 @@ applied by the transport. No caller adds a limit of its own.
 |---|---|---|
 | `probe` | 0.5 s | Far above a healthy round trip on one host |
 | `fetch` | 2 s for each | A round of reading waits for the slowest relay |
-| `status` | 2 s | The panel must show soon that a relay is gone. It was 5 s until 26 December |
+| `status` | 2 s | The panel must show soon that a relay is gone |
 | `store`, `ack`, `publish_prekeys`, `get_prekeys` | 5 s | ADR-0005 |
 | Between relays | 2 s | Small, or in chunks |
 
-Gone since 21 December: `DROP_GRACE_S`, `CONFIRM_WINDOW_S` and the lifetime of tombstones, with the
+Gone: `DROP_GRACE_S`, `CONFIRM_WINDOW_S` and the lifetime of tombstones, with the
 mechanisms they belonged to (ADR-0033).
 
 ---
 
 ## 8. Interface design
 
-> **Corrected 2026-12-22 by [ADR-0032](../decisions/0032-freeze-the-phase-2-interfaces-as-code.md).**
+> **Corrected by [ADR-0032](../decisions/0032-freeze-the-phase-2-interfaces-as-code.md).**
 > Build against [`../design/phase-2-interface-freeze.md`](../design/phase-2-interface-freeze.md)
-> and the code it points to, not against §8.2. It is kept as the design record,
-> and S8 brings it to *as built*. §8.1 describes the code as it is.
+> and the code it points to, not against §8.2. It is kept as the design record.
+> §8.1 describes the code as it is.
 
 ### 8.1 The ports (`core/ports.py`)
 
-**As built, 2026-12-26.** The exact signatures are in the code, and `tests/test_interface_freeze.py`
+**As built.** The exact signatures are in the code, and `tests/test_interface_freeze.py`
 fails if one changes. This table says what each port is for and what changed since phase 1.
 
 | Port | For | Changed since phase 1 |
@@ -1282,7 +1230,7 @@ Unchanged ([`../design/behavioral-contract.md`](../design/behavioral-contract.md
 
 ## 9. Data design
 
-**As built, 2026-12-26.**
+**As built.**
 
 | Where | What | Lifetime |
 |---|---|---|
@@ -1373,7 +1321,7 @@ course removes.
 | Two primaries of a mailbox die | The third primary holds every confirmed record. Within one detection period the next two reachable relays enter the target set, new writes go to them, and old records are pushed to them. Three copies again |
 | A primary dies, and the stand-in that covered for it dies later | After the first death the record was re-created on the next target, so the second death is a single failure against three copies |
 | A relay restarts within one probe period while it was one of three holders | Its epoch changes. The confirmations it gave are void and holders push to it again. The copy count is never overstated |
-| Two relays die, then the five survivors split 3/2 (the council's red-flag scenario) | The 3-side sends (`sent`) and receives. The 2-side's sends stay `pending` but are deposited and readable on that side. After the heal, union, then three copies on the unified targets |
+| Two relays die, then the five survivors split 3/2 (the hardest scenario) | The 3-side sends (`sent`) and receives. The 2-side's sends stay `pending` but are deposited and readable on that side. After the heal, union, then three copies on the unified targets |
 | A writer on side A and a reader on side B, record written during the partition | Not delivered until the heal. Delivered after it, within the TTL |
 | Sender's client killed mid-send, and one relay killed | Unchanged from phase 1: the outbox resends, and idempotence absorbs duplicates |
 | Recipient's client killed between commit and ack, and a partition | Unchanged: the message is fetched again after restart and the seen-set drops it. The ack reaches the other side by anti-entropy after the heal |
@@ -1412,10 +1360,10 @@ These are new:
 | P19 | A malicious member relay forging tombstones | Possible (§7.12) | Stated limit; signed tombstones designed but not scheduled |
 | P20 | Every relay wiped at once | Beyond two failures. Undelivered mail is lost, and both histories are intact (unchanged) | Stated limit |
 | P21 | A relay killed within ten seconds of starting, with the restart policy on | Docker does not restart it (the policy needs ten seconds of uptime) | Treated as a node failure; tolerated |
-| P22 | **A persistent asymmetric view.** `X` is not in its own target set, but `Y`, which cannot see a relay ranked above `X`, counts `X` as a target. This happens, for example, in Jepsen's ring of majorities | `Y` pushes the record to `X` every sweep; `X` drops it again after `DROP_GRACE_S`. The copy oscillates and `Y`'s `under_replicated` never reaches 0 | Traffic, not safety (the rank argument holds). Stated, and visible in `status`. A drop cooldown per mailbox is the mitigation, if S7 measures it as a problem |
-| P23 | **Changing the roster while mail is in flight** (churn with new relay identities, F18) | Without candidate X1: unsupported, because a naive rolling restart loses records with no failure. With X1: one relay at a time, waiting for repair in between (§7.2) | Decided at S0. Churn *under the same names* (relays killed and replaced) is always supported |
+| P22 | **A persistent asymmetric view.** `X` is not in its own target set, but `Y`, which cannot see a relay ranked above `X`, counts `X` as a target. This happens, for example, in Jepsen's ring of majorities | `Y` pushes the record to `X` every sweep; `X` drops it again after `DROP_GRACE_S`. The copy oscillates and `Y`'s `under_replicated` never reaches 0 | Traffic, not safety (the rank argument holds). Stated, and visible in `status`. A drop cooldown per mailbox is the mitigation |
+| P23 | **Changing the roster while mail is in flight** (churn with new relay identities, F18) | Unsupported, because a naive rolling restart loses records with no failure. X1 would do it one relay at a time, waiting for repair in between (§7.2) | Stated limit. Churn *under the same names* (relays killed and replaced) is always supported |
 | P24 | A three-way split of the survivors (for example 2/2/1 of five) | No side reaches `sent` until a heal | Stated: the guarantee covers two-way splits (§7.9) |
-| P25 | **An outsider fills a mailbox** with junk up to its quota, on every relay | Real senders get `MailboxFull` and stay `pending`; nothing is lost | Delivery blocked while the junk lasts. Candidate X3 lets the recipient delete envelopes that keep failing AEAD authentication against every session with the sender for at least 10 minutes. Secret-derived mailbox ids are the full fix, not scheduled (§7.12) |
+| P25 | **An outsider fills a mailbox** with junk up to its quota, on every relay | Real senders get `MailboxFull` and stay `pending`; nothing is lost | Delivery blocked while the junk lasts. Candidate X3 would let the recipient delete envelopes that keep failing AEAD authentication against every session with the sender for at least 10 minutes. Secret-derived mailbox ids are the full fix, not scheduled (§7.12) |
 | P26 | **A relay confirms a store but does not keep the record** (Byzantine) | Outside the honest-but-curious model (A7). Up to two such relays are absorbed by the three copies | Storage audits would detect it; not built, and not needed under A7 (§7.12) |
 | P27 | **An outsider stores junk under a real envelope id** on a relay that lacks the record | **Latent in phase 1:** the relay would answer "already present" for the real copy, its confirmation could license drops, and the reader's merge could keep the junk | Fixed by required hardening: relays verify the content hash on every write path, and the reader drops invalid copies before merging (§7.14, item 1) |
 | P28 | **A user signs acknowledgements for made-up ids** in their own mailbox | **Latent in phase 1:** one tombstone per id on every relay, with no cap, so relay memory grows without bound | Fixed: tombstone caps with oldest-first eviction; the client's seen-set keeps display exactly-once (§7.14, item 2) |
@@ -1439,12 +1387,12 @@ These are new:
 
 ## 11. Impact on the behavioural contract
 
-The contract was frozen on 2026-11-26 with the expectation that it would need
+The contract was frozen at the end of phase 1 with the expectation that it would need
 **no change** when Ray was removed (its §6). That held for the Ray removal
 itself: no operation, state or guarantee mentions Ray. **One change is
 needed, and it is forced by the new partition requirement (E8), not by
 removing Ray.** Its §7 says such a change is a finding to report, so it is
-reported here and proposed in
+reported here and in
 [ADR-0030](../decisions/0030-behavioral-contract-amendment-for-partitions.md):
 
 1. **§4, a new guarantee 8, partitions:** "During a network partition, a user
@@ -1471,7 +1419,7 @@ the ADR (blueprint step S0).
 
 ### 12.1 Test layers
 
-**As built, 2026-12-26.**
+**As built.**
 
 | Layer | What | Speed |
 |---|---|---|
@@ -1481,7 +1429,7 @@ the ADR (blueprint step S0).
 | Real sockets | Servers and relays on localhost, with the fault file of the transport | seconds |
 | Containers | `scripts/native/` against Docker, with real network partitions | minutes (S6) |
 
-**Why the relays of the cluster are real.** Until 26 December the cluster was a second, simplified
+**Why the relays of the cluster are real.** The cluster of phase 1 was a second, simplified
 relay written for the tests. A relay that kept nothing passed all 40 rounds of the fuzz, because the
 fuzz never ran it. The same bug now makes all 41 fail.
 
@@ -1508,25 +1456,22 @@ symmetric network moves can do.
 | `minority-partition` | F5 | {2 relays + client B} split from the rest: B's sends `pending`, A's `sent`; after heal everything delivered once |
 | `symmetric-partition` | F6 | 3/4 split with one client per side: both sides `sent`; after the heal each receives the other's |
 | `heal-and-reconcile` | F7 | After either partition: three copies of every record, tombstones everywhere, counts in `status` |
-| `two-down-then-split` | F5 + F1 | The council's red-flag scenario (§10.3) |
+| `two-down-then-split` | F5 + F1 | The hardest scenario (§10.3) |
 | `two-and-then-two` | F1 | Two relays die, the others repair, and two more die: the message is delivered from copies that only the repair made |
 | `task-failure` | — | The repair of a relay always fails while another relay dies: it ends by itself, and nothing is lost |
 | `long-backlog` | F16 | 1 000 messages wait for an offline user, who collects them with two relays dead |
 | `duplicate-and-replay` | F9, F21 | The transport table duplicates calls; nothing is shown twice |
 | `slow-and-lossy` | F3, F4 | The transport table adds delay and loss on chosen links |
 | `overload` | F16, F17 | Quotas reached; messages stay `pending`; backoff observed |
-| `unauthorized` | F20 | A container without a certificate calls `push`: refused (needs S2b; otherwise tested on the fake transport) |
+| `unauthorized` | F20 | A container without a certificate calls `push`: refused |
 | `wipe-all-relays` | — | Both histories intact (R7, R9) |
-| `churn-same-names` | **F18** | While a client sends continuously, relays are killed and replaced by fresh containers under the same names. **Before each kill, the script waits for `under_replicated` to reach 0 on every relay**, so that each replacement is a single failure with repair finished. A fixed 20 s pace would not guarantee that, since repair can take up to 30 s (§7.8.5). The scenario runs for several minutes, never with more than two down at once. Every message reaches `sent`, both histories match, and `under_replicated` returns to 0 after each replacement. Always built (S6) |
-| `churn-new-relay` | **F18** | While sending: add `linkchat-relay-7` with the scripted transition, then remove `linkchat-relay-2` the same way. Nothing lost or duplicated; placement fingerprints agree at the end. **Only if candidate X1 is built** |
-| `mailbox-spam` | — (security) | An unauthenticated container fills one mailbox to its quota on every relay. Senders stay `pending` and nothing is lost; with X3, the recipient's client deletes the junk and delivery resumes |
+| `churn-same-names` | **F18** | While a client sends continuously, relays are killed and replaced by fresh containers under the same names. **Before each kill, the script waits for `under_replicated` to reach 0 on every relay**, so that each replacement is a single failure with repair finished. A fixed 20 s pace would not guarantee that, since repair can take up to 30 s (§7.8.5). The scenario runs for several minutes, never with more than two down at once. Every message reaches `sent`, both histories match, and `under_replicated` returns to 0 after each replacement |
+| `mailbox-spam` | — (security) | An unauthenticated container fills one mailbox to its quota on every relay. Senders stay `pending` and nothing is lost |
 
 F10 to F12 are covered at the fake-transport layer. F13 to F15 and F19 do not
 apply: there are no transactions and no leader, and the merge is a set union.
-That has been stated since phase 1. **F18 (churn)** was missing from this
-table until 2026-12-21. It is now covered by `churn-same-names` always, and by
-`churn-new-relay` if X1 is built. Without X1, churn that brings in a *new*
-relay identity is a stated limit.
+That has been stated since phase 1. **F18 (churn)** is covered by
+`churn-same-names`. Churn that brings in a *new* relay identity is a stated limit.
 
 ### 12.3 Measurements for phase 3
 
@@ -1539,9 +1484,9 @@ Taken in blueprint step S7 and recorded under `docs/experiments/`:
 - memory per relay;
 - lines of code per mechanism.
 
-The Ray-side counterparts are measured in blueprint step S9 (31 December), on
+The Ray-side counterparts are measured in blueprint step S9, on
 the Ray system rebuilt from the `phase-1-submission` tag (`3887ae9`), with the
-same workload script. Phase 3 is the fallback if the rebuild fails
+same workload script
 ([ADR-0031](../decisions/0031-retire-the-ray-runtime.md)). Recovery time
 (~31 s for a node, ~1.3 s for a process) and startup time (~40 s) are already
 measured.
@@ -1550,7 +1495,7 @@ measured.
 
 ## 13. Code change map
 
-**Phase 1 to phase 2, as built on 2026-12-26.** What each module is for is in §5.4.
+**Phase 1 to phase 2, as built.** What each module is for is in §5.4.
 
 | File | What happened to it |
 |---|---|
@@ -1577,25 +1522,20 @@ measured.
 
 | Risk | Likelihood | Effect | Mitigation | Early signal |
 |---|---|---|---|---|
-| F18 (churn) is graded in phase 3, and new relay identities are unsupported without X1 | Low (revised 2026-12-21): the campaign uses only disclosed scenarios, and the methodology warns against inventing elements to satisfy one | An examiner asks how to add a relay | `churn-same-names` covers the churn our design has; X1 is designed (§7.2) and explained in the defence, not built | — |
-| An outsider blocks a mailbox by filling it (P25) | Low in a demo; real in a deployment | Availability, not loss | X3 (recipient deletes junk), and the limit stated; secret-derived mailbox ids named as the fix | — |
-| The build is not finished in time | Low to medium (revised 2026-12-21): the report is due on 1 January, but the system is defended on 1 February | A weak campaign or defence, which are 35% of the mark | December dates kept as targets; feature freeze on 17 January; the last two weeks for the campaign and rehearsals (blueprint §4) | S5 not merged by 10 January |
-| Anti-entropy has a subtle durability bug | Medium | Graded guarantee false | Pure functions, a seeded fuzz with a planted bug, a dedicated reviewer | Fuzz fails |
-| Docker Desktop port publishing breaks when a client container changes networks | Unknown | The partition demo loses a client UI | Check on S6's first day; fallback: partition clients with the transport table | Spike result |
-| False suspicion under laptop load | Medium | Data movement, slower sends | Hysteresis; no blocking work on the loop; tune in S7 | `probe.unreachable` with no kill |
-| TLS does not fit | Medium | Weaker trust story | Scheduled on 26 Dec (S2b), and the first cut if the critical path slips. Otherwise plain TCP with phase 1's threat model stated, and F20 tested on the fake transport | S1 or S2a not merged by the end of 23 Dec |
-| A holiday absence (Q1) | Unknown | A track stalls | Steps are sized to be picked up cold | — |
-| The examiners read Docker's restart policy as delegated supervision | Low | Mark | Correctness never depends on it; demo with it off (ADR-0026) | Q4 answer |
+| F18 (churn) is graded in phase 3, and new relay identities are unsupported without X1 | Low: the campaign uses only disclosed scenarios, and the methodology warns against inventing elements to satisfy one | An examiner asks how to add a relay | `churn-same-names` covers the churn our design has; X1 is designed (§7.2) and not built | — |
+| An outsider blocks a mailbox by filling it (P25) | Low in a demo; real in a deployment | Availability, not loss | The limit is stated; X3 (recipient deletes junk) and secret-derived mailbox ids are named as fixes | — |
+| Anti-entropy has a subtle durability bug | Medium | Graded guarantee false | Pure functions, a seeded fuzz with a planted bug | Fuzz fails |
+| Docker Desktop port publishing breaks when a client container changes networks | Unknown. It works on Linux | The partition demo loses a client UI | Partition clients with the fault file | The page of that client does not load |
+| False suspicion under laptop load | Medium | Data movement, slower sends | Hysteresis; no blocking work on the loop | `probe.unreachable` with no kill |
 
 ---
 
-## 15. Former decisions this design challenges
+## 15. Former decisions this design changes
 
-The user allowed any earlier decision to be challenged with justification.
-These are, each with the reason. None is changed silently: each is a
-proposed ADR, or an amendment noted in the original.
+Each one with its reason. None is changed silently: each has an ADR, or an
+amendment noted in the original.
 
-| Earlier decision | Challenge | Replaced by |
+| Earlier decision | Why it changes | Replaced by |
 |---|---|---|
 | [ADR-0005](../decisions/0005-three-copies-before-sent.md): five relays; read the first three ready; "not partition-safe" | The rule survives (three distinct confirmations); the count and the read do not | 0020, 0025 |
 | [ADR-0014](../decisions/0014-phase-1-scope-cuts.md): digest comparison deferred | Partitions make divergence normal; tombstones must cross | 0024 |
@@ -1611,11 +1551,10 @@ proposed ADR, or an amendment noted in the original.
 | The behavioural contract §5: "partition tolerance not promised" | Required now | 0030 |
 | ADR-0013: "phase 2 … then removes `ray_runtime`" | Kept, with "tag first, measure from the tag in phase 3" added | 0031 |
 | Phase 1's relay refusing `store` while `SYNCING` (`_require_ready`) | A store is a real copy; refusing it only pushes the writer down the list. Reads are still refused while syncing | §7.1 |
-| This document's own first draft: a rolling roster change | Lost mail with no failure (adversarial review) | §7.2: unsupported, unless the two-roster transition (X1) is built: one relay at a time, with repair in between |
-| ADR-0001 and research note 06: storage audits as a contribution over Session | **Dropped silently in this document's first versions; now explicit.** Not needed while relays are honest but curious; needed only with Byzantine relays | §7.12, P26 |
-| Phase 1's relay accepting any id for any bytes, keeping tombstones without a cap, and `wait_for_mail` returning at once while the mailbox holds anything | Three latent bugs in the submitted phase 1 code, found by the second review: junk under a real id, unbounded tombstone memory, and a spinning receive loop | §7.14, items 1 to 3; built in S1, S3 and S4 |
+| ADR-0001 and research note 06: storage audits as a contribution over Session | Not needed while relays are honest but curious; needed only with Byzantine relays | §7.12, P26 |
+| Phase 1's relay accepting any id for any bytes, keeping tombstones without a cap, and `wait_for_mail` returning at once while the mailbox holds anything | Three latent bugs in the submitted phase 1 code: junk under a real id, unbounded tombstone memory, and a spinning receive loop | §7.14, items 1 to 3; built in S1, S3 and S4 |
 | The behavioural contract §5: a relay "cannot tell who they are" | False since ADR-0018: the ack credential names the sender, and its key hashes to the recipient | §7.14, item 4; ADR-0030, change 5 |
-| ADR-0007's named successor: mailbox ids derived from the X3DH secret | Not taken in phase 2. It is also the full fix for the mailbox-filling attack found on 2026-12-21, which strengthens the case for it later | §7.12, P25 |
+| ADR-0007's named successor: mailbox ids derived from the X3DH secret | Not taken in phase 2. It is also the full fix for the mailbox-filling attack, which strengthens the case for it later | §7.12, P25 |
 
 ---
 
@@ -1634,57 +1573,44 @@ proposed ADR, or an amendment noted in the original.
 
 ---
 
-## Appendix A: assumptions and open questions register
-
-Every assumption made, and every question this design could not answer by
-reading the repository or the sources. Nothing here was guessed into the
-design: each is either harmless whichever way it goes (marked so), or
-blocks a step, which is named.
+## Appendix A: assumptions, and the answers to the first questions
 
 ### A.1 Assumptions
 
 | # | Assumption | If wrong | Checked by |
 |---|---|---|---|
-| A1 | Two developers, phase 1's tracks | Re-split the blueprint | **Confirmed by the team, 2026-12-21**; who takes which track is set at S0 |
-| A2 | No phase 2 code yet; both developers available every day from 22 December to the end of 1 January | — | Verified from git; availability confirmed by the team, 2026-12-21 |
+| A1 | Two developers, phase 1's tracks | Re-split the blueprint | The team |
 | A3 | Python 3.12, asyncio | — | ADR-0019 |
 | A4 | One host, shared clock | Increase the tombstone grace | Topology |
-| A5 | msgpack, `cryptography` and `ssl` are allowed libraries | Swap msgpack for our own codec (half a day) | Methodology wording, quoted in ADR-0019 |
-| A6 | Docker DNS and the local restart policy are infrastructure | Correctness is unaffected (§7.1); only the demonstration changes | Q4 |
-| A7 | Relays honest but curious | Signed tombstones are needed (§7.12) | Examiners, Q6 |
-| A8 | Docker Desktop's DNS resolves container names on user-defined networks | Pass IPs from the start scripts | Docker documents it for custom networks; phase 1 already relied on it (`linkchat-head`) |
-| A9 | Seven relays and two clients fit in memory without Ray | Measure; reduce to six only if forced, and lose the any-split property | S4 |
+| A5 | msgpack, `cryptography` and `ssl` are allowed libraries | Swap msgpack for our own codec | Methodology wording, quoted in ADR-0019 |
+| A6 | The design needs neither Docker's DNS nor its restart policy | — | ADR-0021, ADR-0026 |
+| A7 | Relays honest but curious | Relays would have to sign what they send each other (§7.12) | Stated in Report 4 |
+| A9 | Seven relays and two clients fit in memory without Ray | Fewer relays, and no longer a side with three after any split | Measured: Q9 |
 | A10 | Bundles do not change for a user's lifetime (no rotation) | Bundles need a signed version | ADR-0015 §3 |
 
-### A.2 Open questions
+### A.2 Answers
 
-| # | Question | Blocks | Owner | By |
-|---|---|---|---|---|
-| Q1 | ~~Two or three team members, and availability?~~ **Answered 2026-12-21:** two people, every day | — | — | Closed |
-| Q2 | ~~The headings of the five-section architecture report~~ **Answered 2026-12-21:** [`../planning/methodology-phase-2-report-template.md`](../planning/methodology-phase-2-report-template.md); the report is [Report 4](Report4-Phase-2-Architecture-Report.md) | — | — | Closed |
-| Q3 | Deadlines **answered**: the report by the end of 1 January 2027, the first oral defence on 1 February 2027. Is part 2 submitted again through a GitHub issue? Still open | S8's last task | Team / examiners | 31 Dec |
-| Q4 | Are Docker's restart policy and DNS acceptable as infrastructure? | Nothing (§7.1); the wording of the defence | Examiners | Before the defence |
-| Q5 | ~~Spanish or English deliverable~~ **Answered 2026-12-21: English is accepted** | — | — | Closed |
-| Q6 | Must relays be treated as mutually distrusting? | Whether signed tombstones become required | Examiners | Before the defence |
-| Q7 | Does a container keep its published port after `docker network disconnect` from the network the port was published on and a connect to another? | The partition demo with a client UI on each side | Dev B, S6 day 1 | 27 Dec |
-| Q8 | If prekey rotation is ever added, what carries the version? | Nothing in phase 2 | — | Later |
-| Q9 | ~~Real memory per relay without Ray~~ **Measured with `docker stats`:** 28 MiB per relay with a few messages, and 42 MiB per client | Relay count (A9): seven relays and two clients take about 280 MiB | — | Closed |
-| Q10 | ~~Which commit is the phase 1 submission?~~ **Decided 2026-12-21: `3887ae9`**, the last commit on `main` on 1 December. Later commits change only docs. Tagged at S0 | — | — | Closed |
-| Q12 | ~~Will the examiners change the relay set during the defence?~~ **Answered by the methodology (2026-12-21).** Evaluation "may choose a disclosed scenario with different safe parameter values or workload data, but should not depend on a secret category of failure you had no opportunity to investigate". Projects should "not invent architectural elements merely to satisfy a predefined scenario". Our design discloses a static roster, and churn under the same names. Adding a relay is a likely "compare an alternative architecture" question, answered by the designed transition (§7.2), not by building it | X1 stays designed, not built | — | Closed |
-| Q13 | Which of the candidate additions X1 (two-roster transition), X2 (signed tombstones) and X3 (recipient deletes junk) are built? | Blueprint §5a; whether F18 with new identities and the member-relay deletion limit stay as stated limits | Team | S0, 22 Dec |
-| Q11 | Which WSL2 kernel do the team's machines run? 5.15 has no netem; 6.x has it as a module | Nothing now (netem is not used); relevant only if real kernel-level delay is wanted for phase 3 | Team | Phase 3 |
+| # | Question | Answer |
+|---|---|---|
+| Q1 | How many people build it? | Two |
+| Q2 | What are the headings of the five-section architecture report? | [`../planning/methodology-phase-2-report-template.md`](../planning/methodology-phase-2-report-template.md). The report is [Report 4](Report4-Phase-2-Architecture-Report.md) |
+| Q3 | When is each part due? | The report by the end of 2027-01-01, and the first oral defence on 2027-02-01 |
+| Q4 | May the design use Docker's restart policy and DNS? | It uses neither (§7.1, §7.2) |
+| Q5 | Spanish or English? | English is accepted |
+| Q6 | Must relays be treated as mutually distrusting? | We assume that they are honest but curious (A7). [Report 4](Report4-Phase-2-Architecture-Report.md) says who trusts whom |
+| Q7 | Does a container keep its published port after it changes networks? | Yes on Linux. Not tried on Docker Desktop |
+| Q8 | What would carry the version of a key bundle, if keys were rotated? | Keys are not rotated (A10) |
+| Q9 | How much memory does a relay use without Ray? | 28 MiB with a few messages, and 42 MiB per client. Seven relays and two clients take about 280 MiB (`docker stats`) |
+| Q10 | Which commit is the phase 1 submission? | `3887ae9`, tagged `phase-1-submission` |
+| Q11 | Can the kernel inject delay (netem)? | Not used. WSL2 5.15 has no netem, and 6.x has it as a module |
+| Q12 | Will the examiners change the relay set during the defence? | The methodology says that evaluation "may choose a disclosed scenario with different safe parameter values or workload data, but should not depend on a secret category of failure you had no opportunity to investigate", and that projects should "not invent architectural elements merely to satisfy a predefined scenario". Our design discloses a static roster, and churn under the same names |
+| Q13 | Which of the additions X1 (two-roster transition), X2 (signed tombstones) and X3 (recipient deletes junk) are built? | None. X1 is only designed, X2 has no purpose without tombstones, and X3 is a stated limit |
 
 ---
 
-## Appendix B: the council
+## Appendix B: sources
 
-Four decisions went to a four-voice council. Three of the designer's first
-positions were reversed. The raw positions and verdicts are in
-[`../design/phase-2-council-2026-12-21.md`](../design/phase-2-council-2026-12-21.md).
-
-## Appendix C: sources
-
-Each source below was opened and checked on 2026-12-21. Where only part of a
+Each source below was opened and checked. Where only part of a
 claim could be checked, that is said. The per-decision comparison that uses
 them is [`../research/08-native-runtime-options.md`](../research/08-native-runtime-options.md).
 

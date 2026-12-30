@@ -2,7 +2,6 @@
 
 **Architecture report, part 2** · P08, Mensajería segura descentralizada · Sistemas Distribuidos 2026, Universidad de La Habana
 **Authors:** Jocdan Lismar López Mantecón, Lianet Soto Aguirre
-**Version:** 2026-12-29
 
 LinkChat is one-to-one messaging for people whose devices may be switched off, with no server that keeps their conversations. This report explains how it works once Ray is removed: which processes exist, what each one is responsible for, how they cooperate, and why any two of them can fail together, or the network can split, without losing a message that was reported as sent.
 

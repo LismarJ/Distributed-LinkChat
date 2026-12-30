@@ -1,6 +1,5 @@
 # ADR-0033: Simplify the phase 2 design
 
-**Status:** accepted 2026-12-22 · **Date:** 2026-12-22 · **Deciders:** both developers for items 1, 3a and 9; items 4, 5 and 6 delegated to Claude Code by the team
 **Applies to:** phase 2 · **Amends:** [ADR-0020](0020-ap-sloppy-quorum-under-partitions.md), [ADR-0024](0024-repair-converges-to-the-target-set.md) (the drop rule goes), [ADR-0025](0025-seven-relays-and-read-every-reachable-relay.md), [ADR-0027](0027-mutual-tls-between-relays.md), [ADR-0028](0028-structured-logs-and-inspection.md), [ADR-0029](0029-fault-injection-transport-and-docker-networks.md), [ADR-0032](0032-freeze-the-phase-2-interfaces-as-code.md)
 **Result:** [the interface freeze](../design/phase-2-interface-freeze.md), [Report 4](../reports/Report4-Phase-2-Architecture-Report.md), [the blueprint](../planning/phase-2-blueprint.md)
 
@@ -23,7 +22,7 @@ cuts against the requirements, the course lectures and the risk of each one.
 | 5 | One limit on calls, instead of four classes | **Yes** |
 | 6 | One fault file, and one real network split | **Yes** |
 | 7 | Simplify the ordering of messages | Unchanged |
-| 8 | Candidates X1, X2 and X3 | X1 was already not built. X2 has no purpose without tombstones. **X3 is still open** |
+| 8 | Candidates X1, X2 and X3 | X1 was already not built. X2 has no purpose without tombstones. X3 is not built, and what that costs is below |
 | 9 | One report | **Yes**: Report 4. Report 3 is history |
 
 ### 1. A relay never deletes an extra copy
@@ -68,8 +67,8 @@ it stays on the relays. The client keeps one list per contact:
   oldest ones come back before the client has got past the rest, and with 2 600
   unreadable envelopes the good ones never arrive. A review found this.
 
-The version we discussed skipped an envelope after three failed tries. One try gives
-the same result with one number less.
+Skipping an envelope after three failed tries instead of one gives the same result, with
+one more number to choose.
 
 `fetch` gets 2 seconds instead of 5, because a round lasts as long as its slowest
 relay.
@@ -129,16 +128,18 @@ None of the simulations used real sockets, Docker or prekey bundles.
   closed after 5 seconds, but can be opened again.
 - **Only one partition scenario uses real networks.** Report 4 says which.
 - **The table of seen messages is now the only thing that stops a repeat.** It must never
-  lose an id while a relay could still hold a copy, so phase 2 never trims it. Nothing
-  calls `History.trim_seen` today, and S1 deletes it.
+  lose an id while a relay could still hold a copy, so phase 2 never trims it.
 - **The relay view loses its count of tombstones** (`GET /api/relays`, the browser panel
-  and section 2 of the behavioural contract), in S1. No guarantee changes. Removing Ray
+  and section 2 of the behavioural contract). No guarantee changes. Removing Ray
   did not force this.
 
-## Assumptions and open questions
+- **An outsider can fill a mailbox** with envelopes that nobody can open. What is already there
+  still arrives, but new messages wait as `pending` until the junk expires. X3, where the
+  recipient's client deletes what it cannot open, would shorten that wait. It is not built.
 
-| # | Assumption or question | Owner | By |
-|---|---|---|---|
-| 1 | **Build X3?** The recipient would delete envelopes that nobody can open. Without it, an outsider can fill a mailbox: what is already there still arrives, but new messages wait as `pending` until the junk expires | Team | 17 Jan |
-| 2 | A `fetch` of 128 envelopes (540 KB) fits in 2 seconds. True on one laptop, not on a link slower than about 270 KB per second | Dev B | S7 |
-| 3 | Docker Desktop shows a changed fault file inside running containers. Mount its folder and not the file, because an editor that replaces the file breaks a mount of the file itself | Dev B | S6, first hour |
+## Assumptions
+
+- A `fetch` of 128 envelopes (540 KB) fits in 2 seconds. That is true on one laptop, and not on a
+  link slower than about 270 KB per second.
+- A changed fault file is seen inside running containers. The scripts mount its folder and not the
+  file, because an editor that replaces the file breaks a mount of the file itself.

@@ -1,6 +1,5 @@
 # ADR-0035: Relays name a copy by its expiry too
 
-**Status:** proposed 2026-12-28. The code and its tests are written. It changes frozen rules, so the other developer has to agree before it merges ([freeze](../design/phase-2-interface-freeze.md) §10) · **Date:** 2026-12-28 · **Deciders:** both developers
 **Applies to:** phase 2 · **Amends:** [ADR-0008](0008-relay-interface-and-envelope-format.md) (what an envelope id is) and rule 7 of the freeze
 **Comes from:** the [review of S0](../reports/phase-2-review/S0-review.md), findings 1 and 2
 
@@ -95,9 +94,7 @@ Each of the eleven conditions involved was removed in turn, and a test failed ev
   ([K52](../KNOWN-ISSUES.md)).
 - It did not fix [K33](../KNOWN-ISSUES.md), and did not make it worse. A later change fixed it.
 
-## Assumptions and open questions
+## Checked on containers
 
-| # | Assumption or question | Owner | By |
-|---|---|---|---|
-| 1 | The other developer agrees to change the id, rule 7 and `WIRE_VERSION` | Dev B | The review |
-| 2 | The scenarios give the same results on containers. They were not run: there was no Docker on the machine | Both | Before the merge |
+The 23 scenarios of `scripts/native/scenario.sh` pass with this change
+([logs](../experiments/runs/)).

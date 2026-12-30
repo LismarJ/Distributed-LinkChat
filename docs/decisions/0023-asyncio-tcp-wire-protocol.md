@@ -1,6 +1,5 @@
 # ADR-0023: asyncio TCP with length-prefixed msgpack frames, one request per connection
 
-**Status:** accepted 2026-12-21 · **Date:** 2026-12-21 · **Deciders:** Jocdan Lismar López Mantecón, for the team
 **Applies to:** phase 2 · **Completes:** [ADR-0008](0008-relay-interface-and-envelope-format.md), which fixed *what* crosses the boundary and left "the wire framing of phase 2's own transport" to its own ADR · **Follows:** [ADR-0019](0019-python-for-every-phase.md) ("plain asyncio TCP with our own framing")
 **Inputs:** SDD [§8.2](../reports/Report3-Native-Software-Design-Document.md) · research [§4](../research/08-native-runtime-options.md)
 
@@ -29,7 +28,7 @@ than fail.
 - msgpack with `raw=False`, `strict_map_key=True`, and `max_buffer_size` set to
   the frame limit (its default is 100 MiB). Every field is validated into the
   core's frozen dataclasses at the boundary. Nothing is unpickled, ever.
-- **One request per connection:** connect (resolving the name), send, read one
+- **One request per connection:** connect, send, read one
   response, close. Every call has its own timeout: 5 s for client
   operations, 2 s for peer operations, 0.5 s for probes. `wait` holds its
   connection up to its own timeout.
@@ -54,10 +53,10 @@ than fail.
 - **Cons:** its retry policies, load balancing and name resolution are distributed decisions the methodology forbids delegating. Disabling them all leaves a heavy framing layer.
 - **Why not:** the rule, and the weight.
 
-### Persistent multiplexed connection per peer (the independent architect's preference)
+### Persistent multiplexed connection per peer
 - **Pros:** no handshake per call; less load.
 - **Cons:** needs a demultiplexer by request id, a reader task per connection, and reconnection logic. A connection silently hung by a partition stalls every call on it until detected.
-- **Why not:** at 42 probes/s plus traffic, handshakes are affordable. It is the documented upgrade if S7 measures otherwise.
+- **Why not:** at 42 probes/s plus traffic, handshakes are affordable. It is the documented upgrade if they ever cost too much.
 
 ### UDP for probes, TCP for data (memberlist's split)
 - **Pros:** faster dead-host detection; no connection state.
@@ -71,10 +70,11 @@ than fail.
 - One module to read for "what is on the wire", a question the methodology asks.
 
 ### Negative
-- A TLS handshake per call. Measured in S7.
+- A TLS handshake per call: 4.7 ms of processor time per call with TLS, against 0.7 ms without it ([ADR-0033](0033-simplify-the-phase-2-design.md), Evidence).
 
 ### Risks
 - A malformed frame from a buggy peer. Mitigated by the size limit, validation into frozen types, and codec property tests (truncation, oversize, wrong types).
 
-## Assumptions and open questions
-- Assumes msgpack counts as an allowed serialization library (SDD A5). If not, a small codec of our own (half a day).
+## Assumptions
+
+- msgpack is a serialization library, which the methodology allows: it turns values into bytes and decides nothing about the system (SDD A5).

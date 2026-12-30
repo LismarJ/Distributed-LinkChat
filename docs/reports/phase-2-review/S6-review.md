@@ -1,12 +1,11 @@
 # Review of S6: partitions, fault scenarios and the workload
 
-For Jocdan and Lianet. `main` at `3686878`, reviewed on 28 December 2026. It joins the
-`code-review` skill and one review agent that applied the ECC and ponytail rules. No code was
+The code is `main` at `3686878`. No code was
 changed, and Docker was not started.
 
-**In short:** the scripts are largely there, but **a green `scenario.sh all` is not evidence yet**.
-Some scenarios print PASS when what they test failed or never happened. Fix findings 1, 2, 3 and 6
-before S7 records any result. All four are small.
+**In short:** the scripts are largely there, but **a green `scenario.sh all` was not evidence**.
+Some scenarios printed PASS when what they test failed or never happened. Findings 1, 2, 3 and 6
+were fixed after this review ([README](README.md)).
 
 ## Pull request of this step
 
@@ -74,8 +73,8 @@ pages, or the shell scripts against a fake `docker`.
 | 9 | LOW | An unexpected error ends `all` with no verdict for the rest (reproduced) |
 | 10 | LOW | On Windows the command time limit does not stop a script that hangs: a 1 s limit returned after 8 s (reproduced) |
 | 11 | LOW | The scenarios use the addresses that `net-up.sh` tells a user to take when 10.77 is busy. Read |
-| 12 | LOW | A second `partition.sh --network` without `heal.sh` puts both groups on the same side, while it reports them apart. From `code-review`, read |
-| 13 | LOW | A relay that lies, and repeats one read message among 127 bad ones, holds back all newer mail from that contact. It is the attack of [S0](S0-review.md) finding 2 by a lying relay, which Report 4 leaves outside the model. From `code-review`, read |
+| 12 | LOW | A second `partition.sh --network` without `heal.sh` puts both groups on the same side, while it reports them apart. Read |
+| 13 | LOW | A relay that lies, and repeats one read message among 127 bad ones, holds back all newer mail from that contact. It is the attack of [S0](S0-review.md) finding 2 by a lying relay, which Report 4 leaves outside the model. Read |
 
 No test covers `Testbed.send`, `burst`, `inspect`, `finish` or the exit code after a failure. A fake
 page of about 40 lines is enough for findings 1, 2, 3 and 6.
