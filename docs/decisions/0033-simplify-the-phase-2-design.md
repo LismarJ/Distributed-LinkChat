@@ -126,7 +126,7 @@ None of the simulations used real sockets, Docker or prekey bundles.
 - **One kind of call can use up the limit of another.** An outsider who keeps 256 slow
   calls open makes a relay answer `busy` to clients and to repair. Each such call is
   closed after 5 seconds, but can be opened again.
-- **Only one partition scenario uses real networks.** Report 4 says which.
+- **Only two partition scenarios use real networks**: `symmetric-partition` and `heal-and-reconcile`.
 - **The table of seen messages is now the only thing that stops a repeat.** It must never
   lose an id while a relay could still hold a copy, so phase 2 never trims it.
 - **The relay view loses its count of tombstones** (`GET /api/relays`, the browser panel

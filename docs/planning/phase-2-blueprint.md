@@ -628,7 +628,7 @@ The scenario list, with the methodology's F-ids, is SDD §12.2.
      every relay**, since repair can take up to 30 s. Run for several minutes,
      never with more than two down at once.
    - Include `relay-and-client`, `task-failure` and `long-backlog` (1 000
-     messages to an offline user), which Report 4 §5.6 lists.
+     messages to an offline user).
    - Include **`mailbox-spam`**: an unauthenticated container fills one
      mailbox to its quota on every relay. It checks that nothing is lost.
    - Include **`two-and-then-two`**, the promise of S5: two relays die, the others
