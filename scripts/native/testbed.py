@@ -395,10 +395,8 @@ END
         self.say(f"split ({how}): bob {list(side)} | alice {list(other)}")
 
         def statuses() -> dict[int, Status | None]:
-            return {
-                **self.inspect(self.bob, side),
-                **self.inspect(self.alice, other),
-            }
+            # Asked from a relay of each side, because bob may be offline.
+            return {**self.inspect(side[0], side), **self.inspect(other[0], other)}
 
         self.wait("the split", lambda: split_problem(statuses(), (side, other)))
         self.say("which relays each relay can talk to, as they report it:")

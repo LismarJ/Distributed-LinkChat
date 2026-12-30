@@ -103,12 +103,31 @@ def restart_fast(bed: Testbed) -> None:
     bed.kill_nodes(bed.bob)
     bed.send(bed.alice, 20)
     bed.wait_sent(bed.alice)
+    for _ in range(RESTART_TRIES):
+        if not (missed_by := _restart(bed, relay)):
+            break
+        bed.say(f"too slow: relays {missed_by} called it unreachable meanwhile")
+    else:
+        raise ScenarioFailed("no restart was fast enough, so this would prove nothing")
+    bed.say("no relay called it unreachable meanwhile")
+    bed.start_user(bed.bob)
+    bed.finish()
+
+
+RESTART_TRIES = 3
+"""A busy machine can take longer than the three seconds after which a relay is missed."""
+
+
+def _restart(bed: Testbed, relay: int) -> list[int]:
+    """Kill its program, start it again and check it. Returns the relays that missed it.
+
+    Without bob the messages stay on the relays, so it must have them all again.
+    """
     before = bed.inspect(bed.alice, [relay])[relay]
     killed_at = time.time()
     bed.kill_processes(relay)
     bed.restart_container(relay)
     bed.say(f"relay {relay} was away for {time.time() - killed_at:.1f} s at most")
-    # Without bob the messages stay on the relays, so they cannot be at zero yet.
     bed.wait_relays(view_problem)
     after = bed.inspect(bed.alice, [relay])[relay]
     if before is None or after is None:
@@ -118,14 +137,10 @@ def restart_fast(bed: Testbed) -> None:
     # Not compared with `before`: alice may have used a stand-in while it started.
     if after["records"] < 20:
         raise ScenarioFailed(f"relay {relay} has {after['records']} of the 20 messages")
-    # On a slow machine some may miss it. It must work then too, but it is another test.
-    missed_by = bed.missed_by(relay, since=killed_at)
-    bed.say(f"relays that called it unreachable meanwhile: {missed_by or 'none'}")
     bed.say(
         f"all noticed its new epoch, and it has its {after['records']} messages again"
     )
-    bed.start_user(bed.bob)
-    bed.finish()
+    return bed.missed_by(relay, since=killed_at)
 
 
 def wipe_all_relays(bed: Testbed) -> None:
@@ -206,16 +221,24 @@ def symmetric_partition(bed: Testbed) -> None:
 
 
 def two_down_then_split(bed: Testbed) -> None:
-    """Two relays die, and then the other five split: two for bob, three for alice."""
-    dead = bed.alice.primaries()[:2]
+    """Two relays die, the other five split, and bob comes back where his mail is not."""
+    order = bed.alice.preference()
+    # With the first two dead, his messages belong on the next three, and never on the
+    # last two. So he gets none, however soon the relays repair.
+    dead, other, side = order[:2], order[2:5], order[5:]
     bed.kill_nodes(bed.bob)
     bed.send(bed.alice, 10)
     bed.wait_sent(bed.alice)
     bed.kill_nodes(*dead)
+    bed.split(side, other, real=False)
     bed.start_user(bed.bob)
-    alive = [relay for relay in RELAYS if relay not in dead]
-    bed.split(alive[:2], alive[2:], real=False)
     _write_on_both_sides(bed, bob_can_send=False)
+    early = len(bed.texts(bed.bob, "received")) - 1  # he has the greeting
+    if early:
+        raise ScenarioFailed(
+            f"bob already had {early} messages of alice, so this would prove nothing"
+        )
+    bed.say("two relays dead, a split, and 15 messages of alice still wait for bob")
     bed.heal()
     bed.wait_delivered()
     bed.say("everything crossed, with two relays still dead")

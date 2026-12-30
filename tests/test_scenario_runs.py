@@ -271,6 +271,161 @@ def test_answers_that_are_lost_are_enough_for_the_run(play) -> None:
     assert passed, log
 
 
+# -- a scenario that did not happen -------------------------------------------------
+
+
+class Restarting(PretendedBed):
+    """The first `slow_restarts` take so long that relays 2 and 3 miss the relay."""
+
+    slow_restarts = 0
+
+    def __init__(self, say: Callable[[str], None], world: World) -> None:
+        super().__init__(say, world)
+        self.restarts = 0
+
+    def restart_container(self, relay: int) -> None:
+        self.restarts += 1
+
+    def missed_by(self, relay: int, *, since: float) -> list[int]:
+        return [2, 3] if self.restarts <= self.slow_restarts else []
+
+    def inspect(
+        self, seen_from: User | int, relays: Iterable[int]
+    ) -> dict[int, testbed.Status | None]:
+        epoch = f"run {self.restarts}"
+        epochs = {testbed.relay_name(number): epoch for number in testbed.RELAYS}
+        waiting = len(self.accepted) if self.bob.container in self.world.dead else 0
+        changed = {"epoch": epoch, "peer_epochs": epochs, "records": waiting}
+        return {number: healthy(number) | changed for number in relays}
+
+
+@pytest.mark.parametrize("slow", [0, 2])
+def test_a_restart_that_was_too_slow_is_tried_again(play, slow: int) -> None:
+    class Bed(Restarting):
+        slow_restarts = slow
+
+    passed, log = play("restart-fast", World(), Bed)
+    assert passed, log
+    assert log.count("killed together, only the programs") == slow + 1
+
+
+def test_a_restart_that_is_never_fast_proves_nothing(play) -> None:
+    class Bed(Restarting):
+        slow_restarts = 99
+
+    passed, log = play("restart-fast", World(), Bed)
+    assert not passed
+    assert "would prove nothing" in log
+
+
+class SplitWorld(World):
+    """Each client has what was written while it was up and on the side of the writer."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.side: set[str] = set()
+        """The numbers of the relays on bob's side. Empty: there is no split."""
+
+        self.seen: dict[str, int] = {"alice": 0, "bob": 0}
+        """How many of the messages each has collected."""
+
+        self.waiting_at_heal: list[str] = []
+        """What alice wrote and bob did not have when the split ended."""
+
+    def collect(self, name: str) -> None:
+        if not self.side:
+            self.seen[name] = len(self.messages)
+
+
+class SplitUser(PretendedUser):
+    world: SplitWorld
+
+    def call(self, path: str, body: Any = None) -> Any:
+        answer = super().call(path, body)
+        if not path.startswith("/conversations") or body is not None:
+            return answer
+        self.world.collect(self.name)
+        messages = answer["messages"]
+        if self.name == "bob" and self.world.side:
+            for message in messages[self.world.seen["bob"] :]:
+                message["state"] = "pending"
+        seen = self.world.seen[self.name]
+        return {
+            "messages": [
+                message
+                for number, message in enumerate(messages)
+                if message["from_me"] or number < seen
+            ]
+        }
+
+
+class SplitBed(PretendedBed):
+    """Relays see their own side only, and a container that is dead can ask nothing."""
+
+    world: SplitWorld
+
+    def __init__(self, say: Callable[[str], None], world: SplitWorld) -> None:
+        super().__init__(say, world)
+        self.alice = SplitUser("alice", 0, world)
+        self.bob = SplitUser("bob", 1, world)
+
+    def script(self, name: str, *arguments: object) -> str:
+        world = self.world
+        if name == "partition.sh":
+            for user in (self.alice, self.bob):  # They ask every second.
+                if user.container not in world.dead:
+                    world.collect(user.name)
+            world.side = {str(argument) for argument in arguments}
+        elif name == "heal.sh":
+            missing = world.messages[world.seen["bob"] :]
+            world.waiting_at_heal = [
+                text for author, text in missing if author == "alice"
+            ]
+            world.side = set()
+        elif name == "up-relay.sh":
+            world.dead -= {str(argument) for argument in arguments}
+        return super().script(name, *arguments)
+
+    def inspect(
+        self, seen_from: User | int, relays: Iterable[int]
+    ) -> dict[int, testbed.Status | None]:
+        dead, side = self.world.dead, self.world.side
+        asker = seen_from.container if isinstance(seen_from, User) else str(seen_from)
+
+        def status(number: int) -> testbed.Status | None:
+            if asker in dead or str(number) in dead:
+                return None
+            reachable = {
+                testbed.relay_name(other): str(other) not in dead
+                and (str(other) in side) == (str(number) in side)
+                for other in testbed.RELAYS
+                if other != number
+            }
+            return healthy(number) | {"reachable": reachable}
+
+        return {number: status(number) for number in relays}
+
+
+def test_messages_wait_for_bob_all_through_the_split(play) -> None:
+    """Two relays dead, a split, and mail that nobody has collected, all at once."""
+    world = SplitWorld()
+    passed, log = play("two-down-then-split", world, SplitBed)
+    assert passed, log
+    assert len(world.waiting_at_heal) == 10 + 5  # before the split, and during it
+
+
+def test_bob_with_his_messages_before_the_heal_proves_nothing(play) -> None:
+    class Leaking(SplitBed):
+        def script(self, name: str, *arguments: object) -> str:
+            if name == "up-client.sh":
+                self.world.seen["bob"] = len(self.world.messages)
+            return super().script(name, *arguments)
+
+    passed, log = play("two-down-then-split", SplitWorld(), Leaking)
+    assert not passed
+    assert "would prove nothing" in log
+
+
 # -- the result of several ----------------------------------------------------------
 
 
