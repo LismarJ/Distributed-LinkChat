@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import functools
+import os
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -434,13 +435,17 @@ async def test_exchange_with_two_relays_down(tmp_path) -> None:
     assert alice.history.messages(bob.me)[0].state is MessageState.SENT
 
 
+@pytest.mark.parametrize(
+    ("junk", "keys"), [(0, CHUNK_RECORDS + 10), (2 * CHUNK_RECORDS, 2 * CHUNK_RECORDS)]
+)
 async def test_a_long_backlog_spread_over_the_relays_can_all_be_opened(
-    tmp_path, monkeypatch
+    tmp_path, monkeypatch, junk, keys
 ) -> None:
     """More messages than one relay keeps for a user go to the relays that follow. If
     bob opened what those hold first, he would skip more keys than the ratchet keeps,
-    and never be able to open the messages that are before."""
-    monkeypatch.setattr(suite, "MAX_SKIPPED_MESSAGE_KEYS", CHUNK_RECORDS + 10)
+    and never be able to open the messages that are before. Junk that hides the oldest
+    ones must not make him do it."""
+    monkeypatch.setattr(suite, "MAX_SKIPPED_MESSAGE_KEYS", keys)
     relays = Relays()
     alice = make_client(tmp_path / "alice.db", relays, relays.hold_only)
     bob = make_client(tmp_path / "bob.db", relays)
@@ -461,7 +466,13 @@ async def test_a_long_backlog_spread_over_the_relays_can_all_be_opened(
         relays.cluster.stores[DEFAULT_RELAY_NAMES[n // each]].store(
             written[sent.envelope_id]
         )
+    mailbox = mailbox_for(alice.me, bob.me)
+    for n in range(junk):
+        envelope, expires_at = os.urandom(ENVELOPE_SIZE), clock.now() + 1 + n
+        relays.cluster.stores[DEFAULT_RELAY_NAMES[0]].store(
+            Record(mailbox, record_id(envelope, expires_at), envelope, expires_at)
+        )
 
-    while await bob.receiver.receive_once(alice.me):
-        pass
+    for _ in range((3 * each + junk) // CHUNK_RECORDS + 2):
+        await bob.receiver.receive_once(alice.me)
     assert texts(bob, alice.me) == [str(n) for n in range(3 * each)]
