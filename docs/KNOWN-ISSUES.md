@@ -32,7 +32,7 @@ runs Linux. We have not looked for the cause.
 
 | # | Missing | What it means today | Step |
 |---|---|---|---|
-| K14 | Telling the user when a relay has another list of relays | Report 4 §3.6 says that the client warns the user. It only writes `roster.mismatch` in its log, while the relay panel is open | None (question F6 of the freeze) |
+| K14 | Telling the user when a relay has another list of relays | The client only writes `roster.mismatch` in its log, while the relay panel is open (Report 4 §3.6) | None (question F6 of the freeze) |
 | K15 | Deleting junk that nobody can open | A mailbox full of junk accepts nothing new until the junk expires | Not decided (candidate X3) |
 
 ## 3. Not tested since Ray was removed

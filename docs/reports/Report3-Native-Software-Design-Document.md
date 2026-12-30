@@ -129,7 +129,7 @@ later sections add their own.
 - **A2.** Eleven calendar days remain (2026-12-21 to 2027-01-01), including
   24, 25 and 31 December. No phase 2 code exists: the phase plan's December
   windows (§5) were not used.
-- **A3.** Python 3.12 and asyncio, with the examiners' permission ([ADR-0019](../decisions/0019-python-for-every-phase.md)).
+- **A3.** Python 3.12 and asyncio ([ADR-0019](../decisions/0019-python-for-every-phase.md)).
 - **A4.** Everything runs on one laptop under Docker Desktop with WSL2, as in phase 1. All containers share the host's clock.
 - **A5.** Serialization libraries (msgpack) and cryptography libraries
   (`cryptography`, the stdlib `ssl`) are allowed. Anything that picks

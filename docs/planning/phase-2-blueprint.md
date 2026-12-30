@@ -160,7 +160,7 @@ has six weeks and not eleven days.
 
 | By | What must be true |
 |---|---|
-| **1 January** | Report 4 is submitted. Its status paragraph says plainly what is built and what is not |
+| **1 January** | Report 4 is submitted. It marks which times are measured |
 | **17 January** | Feature freeze: S1 to S7 merged, TLS (S2b), and X3 if chosen |
 | **25 January** | The phase 3 campaign is run and recorded: every scenario, the measurements, and the comparison with Ray (S9) |
 | **31 January** | At least three full rehearsals. Each of you defends the whole system alone, including the other's part |
@@ -180,18 +180,18 @@ What this changes:
 
 ### The December steps
 
-| Step | Owner | Person-days | Calendar | State, 26 Dec |
+| Step | Owner | Person-days | Calendar | State |
 |---|---|---|---|---|
 | S0 | Both | 0.25 each | 22 Dec morning | Done, except the joint reading and X3 |
 | S1 | A | 1.75 | 22–23 Dec | **Merged** (pull request 24) |
 | S2a | B | 1.75 | 22–23 Dec | **Merged** (pull request 22) |
 | S3 | A | 3.0 | 24–26 Dec | **Merged** (pull request 25), except `inspect`, which came with S4 |
-| S4 | B | 2.5 | 24–25 Dec, and the end-to-end on 27 Dec afternoon | **Merged** (pull request 26) |
-| S2b (TLS) | B | 1.0 | 26 Dec | Written: `feat/p2-s2b-tls`, on top of S6 |
-| S5f | B | 0.5 | 27 Dec morning | Written: `test/p2-s5f-fake-partitions`, not merged. The refactor contains it |
-| Refactor ([ADR-0034](../decisions/0034-one-home-for-each-rule.md)) | A | Not planned | 26 Dec | Written: `refactor/p2-deep-modules`, not merged |
-| S5 | A | 3.0 | 27–29 Dec | Written: `feat/p2-s5-repair`, on top of the refactor. Not merged |
-| S6 | B | 2.0 | 28–29 Dec | Written: `feat/p2-s6-scenarios`. `unauthorized` came with S2b |
+| S4 | B | 2.5 | 24–25 Dec, and the end-to-end on 27 Dec afternoon | **Merged** (pull request 26, and its corrections in 30) |
+| S2b (TLS) | B | 1.0 | 26 Dec | Pull request 32, on top of S6 |
+| S5f | B | 0.5 | 27 Dec morning | **Merged** (with pull request 28) |
+| Refactor ([ADR-0034](../decisions/0034-one-home-for-each-rule.md)) | A | Not planned | 26 Dec | **Merged** (pull request 28) |
+| S5 | A | 3.0 | 27–29 Dec | **Merged** (pull request 29, which reached `main` with 31) |
+| S6 | B | 2.0 | 28–29 Dec | **Merged** (pull request 31). `unauthorized` comes with S2b |
 | S7 | A 1.5, B 1.0 | — | 30 Dec, and 31 Dec morning for Dev A | — |
 | S9 (Ray baseline) | B | 0.5 | 31 Dec morning | — |
 | S8 | Both | 1.0 each | 31 Dec afternoon, 1 Jan morning | — |
@@ -901,7 +901,8 @@ them first):
 5. Bring [Report 4](../reports/Report4-Phase-2-Architecture-Report.md), the
    phase 2 submission already drafted in the methodology's five sections, to
    *as built*:
-   - rewrite its "Status of the implementation" paragraph;
+   - no paragraph on the status of the implementation: the report describes the
+     system, and the state of each step is in section 4 of this plan;
    - replace design values with S7's measurements, next to S9's Ray baseline
      (detection, repair, convergence, sending times), and link the run logs;
    - §3.8 and §5.7: whether TLS was built, and whether X3 was;
