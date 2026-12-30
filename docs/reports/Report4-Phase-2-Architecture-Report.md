@@ -2,15 +2,15 @@
 
 **Architecture report, part 2** · P08, Mensajería segura descentralizada · Sistemas Distribuidos 2026, Universidad de La Habana
 **Authors:** Jocdan Lismar López Mantecón, Lianet Soto Aguirre
-**Version:** 2026-12-25
+**Version:** 2026-12-29
 
 LinkChat is one-to-one messaging for people whose devices may be switched off, with no server that keeps their conversations. This report explains how it works once Ray is removed: which processes exist, what each one is responsible for, how they cooperate, and why any two of them can fail together, or the network can split, without losing a message that was reported as sent.
 
-**Status of the implementation, 26 December 2026.** This report describes the whole design, and part of it is built. Ray is removed. The client core (cryptography, outbox, ordering, history) and the HTTP interface carry over from part 1, and the client now reads from every relay. The transport with its fault injection (3.7, 3.17) is written, and so is the relay (3.9 to 3.16): seven relays run as separate processes, notice when one is killed, copy its share onto others, and refill it if it comes back. The client is connected to them, and a relay checks that an envelope's id matches its bytes (3.11).
+**Status of the implementation, 29 December 2026.** This report describes the whole design, and the design is built. Ray is removed. The client core (cryptography, outbox, ordering, history) and the HTTP interface carry over from part 1, and the client now reads from every relay. New are the transport with TLS and fault injection (3.7, 3.8, 3.17) and the relay (3.9 to 3.16): seven relays run as separate processes, notice when one is killed, copy its share onto others, and refill it if it comes back.
 
-Relays prove who they are with TLS (3.8), and the scenarios on real containers (5.6) pass. Unless a time is marked as *measured*, it is a design value.
+The automated tests pass, on Linux all of them and on Windows all but one. The scenarios on real containers (5.6) have passed on Linux, but in two parts: all 23 on a version with TLS and without the newer envelope id (3.11), and 22 on a version with that id and without TLS. The final code, which has both and later corrections to repair, has not run on containers. The system has not been run with Docker Desktop on Windows. The measurements of 5.6 and the comparison with part 1 have not been taken. The problems that reviews found and that are still open are in [KNOWN-ISSUES](../KNOWN-ISSUES.md). Unless a time is marked as *measured*, it is a design value.
 
-**Companion documents.** Each decision has a record with its alternatives and sources in [`../decisions/`](../decisions/), numbered 0020 to 0034 for this part. The exact messages between processes are in the [interface document](../design/phase-2-interface-freeze.md).
+**Companion documents.** Each decision has a record with its alternatives and sources in [`../decisions/`](../decisions/), numbered 0020 to 0035 for this part. The exact messages between processes are in the [interface document](../design/phase-2-interface-freeze.md).
 
 | Section | Content |
 |---|---|
@@ -301,7 +301,7 @@ The preference list depends only on the mailbox and the names, so all processes 
 
 **Why this design.** We compared three ways of deciding who the members are. *Discovering relays by gossip* lets relays join at will, but in a partition the two sides could end up with different member lists and store a message where nobody looks for it. *Placing over the relays currently alive* has the same problem, and moves data at every brief failure. *A fixed list* cannot diverge. Dynamo makes the same separation: failures are temporary and handled locally, while membership changes are explicit.
 
-**When something fails.** The library cannot fail at run time. Its failure is wrong configuration: a relay with a different list would misplace messages. Relays compare roster fingerprints in every call between them and refuse any exchange with one that differs. A client reads the fingerprint in each relay's `status` and warns the user if it differs from its own.
+**When something fails.** The library cannot fail at run time. Its failure is wrong configuration: a relay with a different list would misplace messages. Relays compare roster fingerprints in every call between them and refuse any exchange with one that differs. A client reads the fingerprint in each relay's `status` and writes a warning in its log if it differs from its own. Showing that warning to the user is not built.
 
 ### 3.7 Transport
 
@@ -421,7 +421,7 @@ It never waits longer and never exits for lack of peers. A relay that is alone, 
 
 **How it decides.** An incoming envelope is checked in this order:
 
-1. **Is it exactly 4 090 bytes, and is the id their hash?** If not, it is refused.
+1. **Is it exactly 4 090 bytes, and is the id the hash of those bytes and of the time it expires?** If not, it is refused. So a copy stored with another expiry gets another id, and cannot take the place of the real one ([0035](../decisions/0035-relays-name-a-copy-by-its-expiry-too.md)).
 2. **Has it expired, or does a client ask for it to live longer than seven days and five minutes?** Then it is refused. The five minutes allow for clocks that differ slightly. Copies from other relays passed this limit when they were first stored, so it is not applied to them again.
 3. **Is it already here?** Then nothing changes, and the answer is success.
 4. **Is there room?** The limits are 1 000 envelopes per mailbox and 50 000 per relay, about 200 MB.
@@ -730,7 +730,9 @@ On a side with two relays, someone may *receive* a message that its sender still
 
 | Scenario | What is done |
 |---|---|
+| `baseline` | Nothing is broken: ten messages each way |
 | `two-nodes`, `two-processes`, `one-of-each` | Two relays killed during a burst of messages, in the three combinations the methodology names |
+| `send-while-down` | Two relays killed, and then both users write. Each gets the other's messages while the two are still dead |
 | `restart-fast` | A relay killed and started again before the others can notice |
 | `recipient-offline`, `client-mid-send` | A client stopped before receiving, or during a burst |
 | `relay-and-client` | A primary relay and the sender's client killed together during a burst; repeated with the recipient's client |
@@ -759,11 +761,11 @@ After each one, a script checks that:
 
 **A test of the test.** We deliberately make repair stop at two copies where it needs three, and require the randomised test to fail. It does, in 37 of its 48 runs. If the test is not allowed to count copies, 9 still fail because a `sent` message is really gone: the test destroys two holders of the scarcest message as soon as the relays report that repair has finished. If the senders' limit is applied to repair, 47 of 48 fail. In part 1 the same technique proved the test capable of finding a planted error. It also found a weakness in the tests of part 2. They used a simplified copy of the relay, so a real relay that kept nothing passed all of them. Now they run the real relay, and the same planted error makes every one of the 41 tests with random failures fail.
 
-**Measurements.** Time to detect a failure, time to restore three copies, time to converge after a partition, and the distribution of sending times, compared with those of part 1.
+**Measurements, still to be taken.** Time to detect a failure, time to restore three copies, time to converge after a partition, and the distribution of sending times, compared with those of part 1.
 
 ### 5.7 Known limits
 
-- **More than two failures before repair completes** can lose messages. The time to repair, a few seconds by design, is therefore the period of reduced safety, and we measure it.
+- **More than two failures before repair completes** can lose messages. The time to repair, a few seconds by design, is therefore the period of reduced safety, and we will measure it.
 - **Outsiders can use up capacity,** because storing needs no authorisation. Someone who knows two users' ids can fill the mailbox between them. Someone with more resources can fill whole relays, or keep all 256 places of a relay busy with slow calls. The limits keep relays running. When a mailbox is full of junk, what is already `sent` still arrives, because the receiver skips the junk (with more than 1 000 messages waiting, some can be lost: [KNOWN-ISSUES](../KNOWN-ISSUES.md), K33), and new messages wait as `pending` until it expires. While relays are kept busy, both wait. Requiring authorisation would mean telling relays who is sending. Deriving mailbox ids from the users' shared secret would protect a chosen conversation, since outsiders could not compute the id. Protecting whole relays needs a cost or a quota per sender. We have done neither.
 - **A relay is trusted to keep what it confirms.** One that lied could confirm a message and discard it. It could not delete the copies of others, because only the recipient's signature does that.
 - **Extra copies use memory** until the message is acknowledged or expires. In the worst case a message is on all seven relays for seven days.

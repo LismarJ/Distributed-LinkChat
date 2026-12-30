@@ -1,7 +1,7 @@
 # Known problems and limits
 
 What fails, what is missing and what the system will not do. Written on 25 December 2026 from
-the code of the branch `feat/p2-s3-relay-node`, and updated on 26 December. "Tested" and
+the code of the branch `feat/p2-s3-relay-node`, and updated on 26 and 29 December. "Tested" and
 "measured" mean that we ran it on one of those days on one Windows laptop, unless a line says
 otherwise.
 
@@ -23,6 +23,28 @@ in some conditions. **Low:** an annoyance.
 |---|---|---|---|
 | K8 | One test fails on Windows | Low | Not assigned |
 | K33 | Junk can make a client lose messages of a long backlog | High | Not assigned |
+| K34 | After a restart, a client sends everything that waits at once | Medium | Not assigned |
+| K35 | Many messages to one offline contact keep the client busy | Medium | Not assigned |
+| K36 | Small requests make a relay use very large memory | Medium | Not assigned |
+| K37 | A bad number in the fault file stops a relay | Medium | Not assigned |
+| K38 | One relay process can count as three copies | Medium | Not assigned |
+| K39 | A malformed relay address is accepted | Medium | Not assigned |
+| K40 | No test checks the bytes of a mailbox digest | Medium | Not assigned |
+| K41 | No test notices if the client stops cutting its skip list | Medium | Not assigned |
+| K42 | No test notices if a relay stops deleting expired messages | Medium | Not assigned |
+| K43 | The scenario `two-down-then-split` does not try what it names | Medium | Not assigned |
+| K44 | The scenario `restart-fast` can pass without a fast restart | Medium | Not assigned |
+| K45 | `certs.sh` says that certificates exist when a relay cannot start with them | Low | Not assigned |
+| K46 | A strict `umask` on Linux may stop the clients | Low | Not assigned |
+| K47 | A repair visit that was urgent is not urgent after it fails | Low | Not assigned |
+| K48 | A full relay downloads the same records on every repair visit | Low | Not assigned |
+| K49 | A reply can be missing from your own conversation for a while | Low | Not assigned |
+| K50 | The log does not say which relay missed an `ack` | Low | Not assigned |
+
+K34 to K50 come from the [reviews of phase 2](reports/phase-2-review/README.md), and each names
+its review and finding. On 29 December we checked the code behind the Medium ones again, and they
+are still there. We read it, and ran only K41. The Low ones are as their review left them. The
+smaller findings of the other reviews are only in their records.
 
 ### K8. One test fails on Windows
 
@@ -45,20 +67,71 @@ was gone, 1 828 messages could be opened and 272 never could. Without junk all 2
 It needs more than 1 000 waiting messages, and room for the junk on every relay that has the oldest
 ones. We did not try it with three copies of each message, or in Docker.
 
+### K34 to K39: faults in the programs
+
+- **K34** (S4, 1). `due_outbox` has no limit, so every due message starts together, with three
+  connections each. A relay closes connections over 512, and the client then takes it for dead.
+  With 3 000 waiting, a new message waited 9.5 s and reading had one round with no relay at all.
+- **K35** (S4, 2). A mailbox takes 1 000 messages per relay, so about 2 000 become `sent`. Each of
+  the others is offered to all seven relays about every 15 s. With 5 000, the client used about 93%
+  of one core. Other contacts still work.
+- **K36** (S2a, 1). A relay ignores unknown fields but keeps the whole decoded request until the
+  call ends. A 1 MiB request can become about 75 MiB of memory, and 256 calls run at once. Any
+  client can do it, with no credential. Five at once took a real relay to 408 MiB.
+- **K37** (S2a, 2). A very long number or very deep nesting in the fault file raises an error that
+  nothing catches. At start the user gets a traceback; while running, every call fails.
+- **K38** (S0, 3). The roster refuses a repeated name, not a repeated address. With one address
+  under three names, a message shows as `sent` and there is one real copy.
+- **K39** (S0, 5). `c=fe80::1` becomes the host `fe80:` and the port 1, and `c=http://x:7400` is
+  accepted. The program starts, and that relay looks unreachable for ever.
+
+### K40 to K44: things the tests would not notice
+
+- **K40** (S0, 4). With another domain string, or without `sorted`, no test fails. Without `sorted`,
+  two relays with the same messages in another order never agree.
+- **K41** (S0, 6). With the cut to `MAX_LISTED_IDS` removed from the receiver, the whole suite
+  still passes, K8 apart.
+- **K42** (S3, 1). Without the sweeper task, a relay keeps expired messages for ever, and a mailbox
+  full of them refuses new ones. The only test calls the sweep by hand.
+- **K43** (S6, 4). Bob starts before the split, so he usually has all the messages by then. Two
+  failures, a split and waiting messages together are not tried on containers.
+- **K44** (S6, 5). If the other relays did see the relay down, the scenario only says so and still
+  prints PASS.
+
+### K45 to K50: small faults
+
+- **K45** (S2b, 4). `certs.sh` does not look for each relay's `ca.pem` or at the expiry date. A
+  relay without that file does not start. Deleting `certs/` and running it again is the way out.
+- **K46** (S2b, 5). With `umask 077`, a client container may not be able to read its `ca.pem`. Read
+  in the code, not tried.
+- **K47** (S5, 4). The third copy came at once with no lost call, after 2 s with one and after 8 s
+  with two.
+- **K48** (S5, 7). It cannot store them, asks again on the next visit and logs nothing.
+- **K49** (S5, 11). It happens while an older message from the other person is held.
+- **K50** (S5, 12). The line says that an `ack` failed, without the name of the relay.
+
 ## 2. Not built yet
 
 | # | Missing | What it means today | Step |
 |---|---|---|---|
-| K14 | Telling the user when a relay has another list of relays | Report 4 §3.6 says that the client warns the user. It only writes `roster.mismatch` in its log, while the relay panel is open | None (question F6 of the freeze) |
+| K14 | Telling the user when a relay has another list of relays | The client only writes `roster.mismatch` in its log, while the relay panel is open (Report 4 §3.6) | None (question F6 of the freeze) |
 | K15 | Deleting junk that nobody can open | A mailbox full of junk accepts nothing new until the junk expires | Not decided (candidate X3) |
 
 ## 3. Not tested since Ray was removed
 
+- **The final code on containers.** The 23 scenarios passed on Linux with TLS and without the
+  newer envelope id, and 22 passed with that id and without TLS. The code that has both, and the
+  later corrections to repair, has not run on containers. CI does not run them.
 - **Docker:** a real network split was tried on Linux only, not on Docker Desktop (S6).
+- **Measurements:** none of those in Report 4 §5.6 has been taken, nor the comparison with Ray
+  (S7, S9).
+- **Python 3.11:** the project accepts it, and CI and our runs use 3.12. The TLS handshake has a
+  branch of its own for 3.11 that has not run.
+- **Repair under the random tests:** they never run two visits at once and never lose an answer
+  (review of S5, 6). The review did both by hand and found no failure.
 - **The browser UI:** used by hand only to exchange messages, on Linux.
 - **A hostile web page** (K20): the client refuses a false `Host`, but we sent it with a program
   and not from a real browser.
-- **The script tests on Windows** (K8): corrected on Linux, and not run on Windows since.
 
 ## 4. Limits we accept
 
@@ -73,6 +146,7 @@ These follow from the design. The document in the last column explains each one.
 | The sender never learns that a `sent` message expired without being collected | Report 4 §1.5 |
 | Relays learn who talks to whom, but not what they say | Report 4 §1.5 |
 | Outsiders can fill mailboxes and relays, or keep relays busy | Report 4 §5.7 |
+| A relay that stays overloaded is not replaced during repair, so its messages have one copy less | Report 4 §5.7 |
 | A relay that lies can confirm a message and discard it | Report 4 §5.7 |
 | With more than two failures, messages can arrive before older ones that nobody can reach yet. After a jump of more than 1 000 messages, some of the older ones can no longer be opened | Report 4 §3.4 |
 | Anyone who knows the two user ids can download the encrypted messages of a mailbox | [ADR-0018](decisions/0018-signed-acknowledgements.md) |
@@ -89,6 +163,7 @@ These follow from the design. The document in the last column explains each one.
 |---|---|---|
 | K18 | [`phase-plan.md`](planning/phase-plan.md) has not been compared with the phase 2 design as it is now | S8 |
 | K19 | Report 4 has Mermaid diagrams. GitHub draws them, but we have not tried to export the report to PDF | 1 January, if it is submitted as a PDF |
+| K51 | [ADR-0035](decisions/0035-relays-name-a-copy-by-its-expiry-too.md) is in `main` and still says "proposed". It changes frozen rules, so Dev B has to agree | 1 January |
 
 ## 6. Fixed
 
