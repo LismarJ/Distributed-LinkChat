@@ -100,6 +100,10 @@ class ChatClient:
     def me(self) -> UserId:
         return self.history.me
 
+    def contacts(self) -> list[UserId]:
+        """Everyone this user has added."""
+        return self.history.peers()
+
     def add_contact(self, peer: UserId) -> None:
         """Open the conversation with its two mailboxes, and start listening."""
         self.history.open_conversation(
@@ -160,6 +164,10 @@ class ChatClient:
         with contextlib.suppress(asyncio.CancelledError):
             await asyncio.gather(*tasks, return_exceptions=True)
         await self._held.stop()  # last: a message that still arrives starts a wait
+
+    def close(self) -> None:
+        """Close the history, after `stop`. This client cannot be used again."""
+        self.history.close()
 
     # -- internals ----------------------------------------------------------
 

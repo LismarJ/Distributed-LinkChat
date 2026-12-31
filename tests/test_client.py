@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import functools
 import os
+import sqlite3
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -86,6 +87,28 @@ def texts(client: ChatClient, peer) -> list[str]:
 
 
 # -- the ordinary path --------------------------------------------------------------
+
+
+def test_the_contacts_are_whom_the_user_added(tmp_path) -> None:
+    client = make_client(tmp_path / "alice.db", Relays())
+    assert client.contacts() == []
+
+    client.add_contact(UserId("b" * 64))
+
+    assert client.contacts() == ["b" * 64]
+
+
+def test_a_closed_client_leaves_its_folder_to_the_next(tmp_path) -> None:
+    client = make_client(tmp_path / "alice.db", Relays())
+    me = client.me
+
+    client.close()
+
+    with pytest.raises(sqlite3.ProgrammingError):
+        client.contacts()
+    again = make_client(tmp_path / "alice.db", Relays())
+    assert again.me == me
+    again.close()
 
 
 async def test_contacts_use_one_mailbox_per_direction(tmp_path) -> None:

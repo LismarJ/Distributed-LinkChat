@@ -60,7 +60,7 @@ def main(env: Mapping[str, str] = os.environ) -> int:
             timeout_graceful_shutdown=STOP_TIMEOUT_S,
         )
     finally:
-        client.history.close()
+        client.close()
     return 0
 
 
