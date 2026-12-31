@@ -1,7 +1,7 @@
 # ADR-0015: How the end-to-end cryptography is used
 
-**Status:** accepted for phase 1 (team review closed 2026-11-28; implemented in `core/crypto/`) · **Date:** 2026-11-24
-**Applies to:** both phases · **Follows from:** [ADR-0009](0009-adopt-a-cryptography-library.md) (adopt a library), [ADR-0007](0007-mailbox-identifiers.md) (mailboxes) · **Settles:** [`fault-tolerance.md`](../design/fault-tolerance.md) case 14
+**Implemented in:** `core/crypto/`
+**Applies to:** both phases · **Follows from:** [ADR-0009](0009-adopt-a-cryptography-library.md) (adopt a library), [ADR-0007](0007-mailbox-identifiers.md) (mailboxes) · **Relates to:** [`fault-tolerance.md`](../design/fault-tolerance.md), case 14
 
 ## Context
 
@@ -70,7 +70,7 @@ So a client killed at any point loses nothing: no ciphertext leaves the process 
 **What a relay can still see, stated plainly.**
 
 - The ratchet header is in the clear, as in the standard Double Ratchet: a relay can tell envelopes of one session apart and read their message numbers. Signal hides this with header encryption, which the library does not provide.
-- The first messages of a session carry the sender's identity public key in the clear, and the UserId is its hash. A relay can therefore learn who started a session. Combined with ADR-0007 (mailbox ids are derived from the two UserIds), the pair behind a mailbox is not hidden from a relay that knows both ids. Deriving mailboxes from the X3DH secret would close most of this, and is left for later.
+- The first messages of a session carry the sender's identity public key in the clear, and the UserId is its hash. A relay can therefore learn who started a session. Combined with ADR-0007 (mailbox ids are derived from the two UserIds), the pair behind a mailbox is not hidden from a relay that knows both ids. Deriving mailboxes from the X3DH secret would close most of this; we do not do it.
 - The flag marking "carries an X3DH header" adds nothing to that, since message numbers of zero already mark a first message.
 
 **What it costs.**
@@ -92,6 +92,4 @@ Every library here is permissive: none requires our code to be open or under any
 | pydantic (used by both) | 2.14.3 | MIT | © 2017 to present Pydantic Services Inc. and individual contributors |
 | msgpack | 1.2.4 | Apache-2.0 | © 2008-2011 INADA Naoki |
 
-The written report should credit the cryptographic libraries by name, author and licence, and describe them as ADR-0009 does: the maintained Python implementation used by the OMEMO ecosystem.
-
-PyNaCl and `aiosqlite` are still declared in `pyproject.toml` but no code uses them: the cryptography goes through `cryptography`, and the history uses the standard library's `sqlite3`. Removing them is a follow-up.
+Both libraries are the maintained Python implementation used by the OMEMO ecosystem. All the cryptography goes through them and through `cryptography`; the history uses the standard library's `sqlite3`.

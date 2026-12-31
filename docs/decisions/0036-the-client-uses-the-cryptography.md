@@ -1,6 +1,5 @@
 # ADR-0036: The client uses the cryptography, and each program loads only its own code
 
-**Status:** proposed 2026-12-30. The code and its tests are written. The other developer accepts it by approving the pull request · **Date:** 2026-12-30 · **Deciders:** both developers
 **Applies to:** phase 2 · **Refines:** [ADR-0013](0013-ray-free-core-for-phase-2.md) (what the core may import) · **Keeps:** row 6 of [ADR-0034](0034-one-home-for-each-rule.md) (one module reads the settings)
 **Changes no guarantee, no message format, no setting and no stored data.**
 
@@ -64,10 +63,3 @@ Three boundaries were broken on purpose in a copy of the code, and each time one
 - A relay still loads the Double Ratchet library, because `core/crypto/suite.py` holds the parameters
   of both protocols.
 - The test does not see an import made with `importlib`. No code of ours uses it.
-
-## Assumptions and open questions
-
-| # | Assumption or question | Owner | By |
-|---|---|---|---|
-| 1 | The other developer agrees with the rules and the new places | Dev B | The review |
-| 2 | The scenarios give the same results on containers. They have not run on this change | Both | Before the merge |

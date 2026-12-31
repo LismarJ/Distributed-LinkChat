@@ -1,7 +1,6 @@
 # Review of S1: placement over a roster, read every relay, Ray removed
 
-For Jocdan and Lianet. `main` at `3686878`, reviewed on 28 December 2026. It joins the
-`code-review` skill and one review agent that applied the ECC and ponytail rules. No code was
+The code is `main` at `3686878`. No code was
 changed.
 
 **In short:** S1 is done. Every task and exit criterion is met on `main`, and nothing is critical or
@@ -94,7 +93,7 @@ message read and sent again is shown once.
   and acknowledges every relay that answered. Planted errors in these were caught.
 - NaN and infinite expiry are refused. Placement does not depend on the order of the roster, and
   pull cursors survive changes between pages.
-- Two findings of the first `code-review` pass are fixed on `main`: `docker/entrypoint.sh` no longer
+- Two findings of a first pass are fixed on `main`: `docker/entrypoint.sh` no longer
   starts Ray, and stand-in copies no longer need a hint, because repair copies them.
 
 ## Not checked

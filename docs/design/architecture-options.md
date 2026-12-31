@@ -1,11 +1,12 @@
 # Architectural and Design Options — A Comparative Study
 
-**Status:** design study; decision taken in ADR-0001 · **Date:** 2026-11-10
+**Decision taken in:** [ADR-0001](../decisions/0001-two-tier-relay-overlay-architecture.md)
 
-> **Update 2026-11-11: how to read this document now.** The project has two phases ([`phase-plan.md`](../planning/phase-plan.md)). The comparison of options A to E and the choice of option C stand for both.
+> **How to read this document.** It compares five architectures from the brief alone, and it chose option C. Both phases build option C, each with its own mechanisms. Where section 4 says gossip, SWIM, a write quorum of two, relays that distrust each other or the option D fallback, neither phase does it that way:
 >
-> - **Phase 1 (Ray, due 2026-12-01)** is designed in [`ray-architecture.md`](ray-architecture.md). For phase 1, ignore what this document says about gossip discovery, SWIM, the wire protocol, the option D fallback, "mutually distrusting" relays, the write quorum of two, and the technology options in section 9.
-> - **Phase 2 (no Ray, partition-tolerant, due 2027-01-01)** starts from this document. Those same parts are its first draft. Two things in it need revising for phase 2: the replication rule must be argued for partitions, and the timeline references ("three months", "week-1 spike") are out of date.
+> - **Phase 1** is described in [`ray-architecture.md`](ray-architecture.md).
+> - **Phase 2** is described in [Report 4](../reports/Report4-Phase-2-Architecture-Report.md).
+
 **Inputs:** [`../research/00-problem-analysis.md`](../research/00-problem-analysis.md) · [`../research/05-reference-platforms-comparison.md`](../research/05-reference-platforms-comparison.md) · [`../research/04-decentralized-alternatives.md`](../research/04-decentralized-alternatives.md) · [`../research/06-distributed-primitives.md`](../research/06-distributed-primitives.md)
 
 ---
@@ -31,7 +32,7 @@ Two hard constraints prune this space before we score anything:
 - **R9** (relays must not become a permanent central archive) eliminates A in its natural form.
 - **R3** (delivery to offline recipients) eliminates B in its natural form.
 
-That is not a reason to skip them. The defense will ask why we did not do the obvious thing, and "we evaluated it and here is the specific requirement it fails" is the answer that earns marks.
+That is not a reason to skip them. Anyone will ask why we did not do the obvious thing, and "we evaluated it and here is the specific requirement it fails" is the answer.
 
 ---
 
@@ -91,7 +92,7 @@ Every user device joins a DHT, finds peers by public key, and connects directly.
 - Every real system that started here added an always-on tier back in disguise: Jami needs a bootstrap server, a DHT proxy, a push server, a TURN server and a name server.
 - Storing mailboxes *on the DHT itself* fixes R3 — but a DHT of user devices has catastrophic churn, and the moment we add stable nodes to hold data, we have built option C.
 
-**Verdict:** rejected, and **the reason is the most instructive finding in the whole study.** Lesson for the defense: *an always-on tier is not a failure of decentralization; it is a requirement of asynchronous messaging. The design question is not whether it exists, but how little it is allowed to know and how briefly it is allowed to remember.*
+**Verdict:** rejected, and **the reason is the most instructive finding in the whole study.** The lesson: *an always-on tier is not a failure of decentralization; it is a requirement of asynchronous messaging. The design question is not whether it exists, but how little it is allowed to know and how briefly it is allowed to remember.*
 
 ---
 
@@ -131,7 +132,7 @@ The synthesis of Session (replicated swarms), SimpleX (opaque queues, padded cip
 8. **Crypto.** X3DH + Double Ratchet over libsodium primitives. Prekey bundles are **self-verifying signed records** stored on the overlay, so an untrusted relay cannot forge one.
 9. **Ordering and dedup.** 2-element vector clock per conversation + `prev_message_id` hash references; `message_id` = content hash; persisted seen-set with a unique index.
 10. **Churn.** Push-on-join record sync; hand-off on departure; periodic Merkle-digest anti-entropy between swarm members; storage audit challenges (`H(record ‖ nonce)`) — closing a gap Session itself admits.
-11. **Fast path (optional, and not built in phase 1).** Direct client-to-client transfer when both are online, falling back to the overlay. Removed from phase 1 scope on 2026-11-12 ([ADR-0014](../decisions/0014-phase-1-scope-cuts.md)), which also explains why it stays out of phase 2 unless a reason appears.
+11. **Fast path (optional, and not built).** Direct client-to-client transfer when both are online, falling back to the overlay. [ADR-0014](../decisions/0014-phase-1-scope-cuts.md) says why.
 
 **Advantages**
 - **Satisfies all nine requirements**, including R9 structurally rather than by policy.
@@ -145,7 +146,7 @@ The synthesis of Session (replicated swarms), SimpleX (opaque queues, padded cip
 - Two node types means two deployment stories and more Docker plumbing.
 - Eventual consistency of the membership view means a message can occasionally be written to a stale swarm. Mitigated by error-driven mapping repair (Session's rule: a relay that is no longer responsible replies with the current swarm) plus anti-entropy.
 - Polling is, as Session's authors concede, "inefficient and slow". Mitigated with long-lived subscriptions when the client is connected, polling only as fallback.
-- Sybil resistance is genuinely unsolved without the economic layer we are not building. We declare it out of scope and explain what an open deployment would need.
+- Sybil resistance is genuinely unsolved without the economic layer we are not building. It is out of scope.
 
 **Verdict: recommended.**
 
@@ -188,7 +189,7 @@ Consistent hashing over partitions, each partition a Raft group of 3 replicas wi
 - Textbook-respectable; Raft is the canonical course topic.
 
 **Disadvantages and tradeoffs**
-- **Raft is expensive to implement correctly** (leader election, log replication, membership changes, snapshotting). It would consume the whole three months and leave no time for the messaging system.
+- **Raft is expensive to implement correctly** (leader election, log replication, membership changes, snapshotting). It would take all the time there is and leave none for the messaging system.
 - **Strong consistency is the wrong guarantee for messaging.** We need causal order and availability under partition; a quorum-unavailable Raft group refuses writes, which for a messenger means "cannot send" — worse than storing the message somewhere slightly stale. This is a CAP choice and we should make the AP choice deliberately and say so.
 - Membership changes need quorum writes, a known bottleneck, and the pattern the literature recommends is precisely SWIM-for-membership + Raft-only-for-durable-decisions.
 - Feels like a distributed database with a chat UI bolted on, rather than a messenger.
@@ -199,7 +200,7 @@ Consistent hashing over partitions, each partition a Raft group of 3 replicas wi
 
 ## 7. Comparison matrix
 
-Legend: ● strong · ◐ partial · ○ weak/absent. "DS depth" = density of distributed-systems content, i.e. what is actually being graded.
+Legend: ● strong · ◐ partial · ○ weak/absent. "DS depth" = density of distributed-systems content.
 
 | Criterion | **A** Federated | **B** Pure P2P | **C** Relay overlay ★ | **D** Gossip flood | **E** Raft cluster |
 |---|:--:|:--:|:--:|:--:|:--:|
@@ -216,12 +217,12 @@ Legend: ● strong · ◐ partial · ○ weak/absent. "DS depth" = density of di
 | Churn / fault tolerance | ◐ | ○ | ● | ● | ◐ |
 | Partition tolerance | ◐ | ○ | ◐ | ● | ○ |
 | Scalability story | ● | ● | ● | ○ | ● |
-| **DS depth (grading value)** | ◐ | ◐ | **●** | ◐ | ● |
+| **DS depth** | ◐ | ◐ | **●** | ◐ | ● |
 | **Demo quality under Docker, no Compose** | ◐ | ◐ | **●** | ● | ◐ |
-| **Implementation risk in 3 months** (lower is better) | low | medium | **high** | low | **very high** |
+| **Implementation risk** (lower is better) | low | medium | **high** | low | **very high** |
 | Originality vs. the named references | ○ | ◐ | ● | ◐ | ◐ |
 
-**Reading the matrix.** C is the only column with no ○ in the requirements block. Its single weakness is implementation risk, which is a *schedule* problem — addressable by milestones and by the fact that there are three of us — whereas A's and B's weaknesses are *requirement* failures, which no amount of schedule fixes. D is the cheapest credible fallback and the right degraded mode. E trades the whole timeline for a guarantee the problem does not need.
+**Reading the matrix.** C is the only column with no ○ in the requirements block. Its single weakness is implementation risk, which is a matter of time, whereas A's and B's weaknesses are *requirement* failures, which no amount of time fixes. D is the cheapest credible fallback and the right degraded mode. E trades the whole timeline for a guarantee the problem does not need.
 
 ---
 
@@ -235,13 +236,11 @@ In one sentence for the report:
 
 **Why this is defensible against each reference.** Against **WhatsApp**: same amnesiac queue semantics and the same delivery-state UX, with no operator. Against **Matrix**: the same causal event model and retry discipline, without permanent server-side history and without needing state resolution. Against **Signal**: the same cryptography, with prekey bundles made self-verifying so they can live on untrusted infrastructure, and strictly less metadata exposed than sealed sender achieves.
 
-**Phasing, to retire the risk early.** A thin vertical slice first — two clients, one relay, unreplicated, no ratchet, plaintext envelopes — proving store-and-forward end to end. Then replication and gossip. Then the ratchet. Then churn, anti-entropy and the demo script. Detailed milestones belong in the implementation plan, not here.
-
 ---
 
 ## 9. Technology options
 
-Free and open source throughout, as required. These are the choices still genuinely open; the team should decide §9.1 before anything else.
+Free and open source throughout, as required.
 
 ### 9.1 Implementation language
 
@@ -252,52 +251,26 @@ Free and open source throughout, as required. These are the choices still genuin
 | Container size / startup | **~15 MB static binary, instant** | ~150 MB, slower | ~10 MB, instant | Large, BEAM startup | Large |
 | Crypto story | libsodium bindings, `x/crypto` | `libsodium-wrappers`, TS libsignal port (GPL-3.0) | **`vodozemac` (Apache-2.0)** | libsodium NIFs | `pynacl` |
 | Local DB | `modernc.org/sqlite` (pure Go) | `better-sqlite3` | `rusqlite` | `exqlite` | `sqlite3` |
-| Risk in 3 months | Low | Low | **Medium-high** (borrow checker + async) | Medium-high (new paradigm) | Medium (packaging, perf) |
+| Risk | Low | Low | **Medium-high** (borrow checker + async) | Medium-high (new paradigm) | Medium (packaging, perf) |
 
 **Study's recommendation was Go**, on container size, startup time and concurrency.
 
-> **DECIDED — see [ADR-0002](../decisions/0002-python-backend-react-frontend.md): Python backend, React frontend.** The team chose team familiarity and velocity against a three-month deadline, which is a sound trade given that the graded content is the distributed-systems design rather than the runtime. The ADR records concrete mitigations for the risks flagged in the table above — in particular that image size is paid once per *image*, not per container, so twenty containers cost roughly 40–70 MB of RAM each rather than 150 MB of disk each; and that PyNaCl and `cryptography` release the GIL, so the crypto is not GIL-bound. Full component stack: [`technology-stack.md`](technology-stack.md).
+**We chose Python and React** ([ADR-0002](../decisions/0002-python-backend-react-frontend.md)), for the team's familiarity with them, and because the content of the project is the distributed-systems design and not the runtime. That record says what we do about each risk in the table. The full component stack is in [`technology-stack.md`](technology-stack.md).
 
 ### 9.2 Everything else
 
-| Concern | Choice | Alternatives considered |
+What the study recommended for option C. What each phase uses is in [`technology-stack.md`](technology-stack.md).
+
+| Concern | Recommended | Alternatives considered |
 |---|---|---|
 | Crypto primitives | **libsodium** (X25519, Ed25519, XChaCha20-Poly1305, BLAKE2b, HKDF) — ISC licence | — |
 | Double Ratchet | Implement X3DH + Double Ratchet from spec over libsodium, against official test vectors | `vodozemac` (Rust, **Apache-2.0** — the permissive ready-made option); `libsignal` (**AGPL-3.0**); TS libsignal port (GPL-3.0) |
 | Relay ↔ relay transport | TCP + length-prefixed binary frames, or gRPC | Matrix-style HTTPS+JSON — simpler to debug, heavier |
 | Client ↔ relay transport | WebSocket (subscribe) + HTTP (poll fallback) | Raw TCP |
 | Message encoding | Protobuf or CBOR, **fixed-size padded** | JSON — leaks length, easier to inspect |
-| Membership / failure detection | SWIM-style gossip, hand-rolled | `hashicorp/memberlist` (MPL-2.0) — but hand-rolling *is* the graded content |
+| Membership / failure detection | SWIM-style gossip, hand-rolled | `hashicorp/memberlist` (MPL-2.0) — but writing it *is* the content of the project |
 | Local persistence | SQLite | — |
 | Relay storage | In-memory with TTL index, optional disk spill | — |
 | Client UI | React + Vite, served by the client node, opened in the host browser | TUI — faster to build, much worse to demo |
 | Orchestration | Shell scripts over `docker network create` + `docker run` | *Compose is forbidden* |
 | Tests | Unit per module + a scripted churn/partition harness driving the Docker CLI | — |
-
-### 9.3 Decisions to record as ADRs
-
-1. Implementation language and split between node types.
-2. Discovery mechanism, after the week-1 multicast spike on Docker Desktop/WSL2.
-3. Replication factor R and write quorum W.
-4. Default TTL, and the retry/backoff/drop policy Matrix leaves undefined.
-5. Implement the ratchet ourselves vs. adopt vodozemac.
-6. Mailbox identifier derivation (the opaque-addressing scheme).
-7. Wire protocol: encoding and framing.
-
----
-
-## 10. Open questions for the team
-
-**Resolved**
-
-1. ~~Language~~ → **Python backend, React frontend** ([ADR-0002](../decisions/0002-python-backend-react-frontend.md)).
-2. ~~Architecture direction~~ → **Option C** ([ADR-0001](../decisions/0001-two-tier-relay-overlay-architecture.md)).
-3. ~~Documentation language~~ → **English throughout** ([ADR-0003](../decisions/0003-english-for-all-documentation.md)).
-
-**Still open**
-
-4. **How many containers will run on one laptop at the defense?** Bounds R, swarm sizes, and the test topology. Memory budget from ADR-0002: roughly 40–70 MB per Python container.
-5. **Appetite for risk:** implement X3DH + Double Ratchet ourselves, or adopt a library? Resolved for both phases on 2026-11-12: adopt ([ADR-0009](../decisions/0009-adopt-a-cryptography-library.md)).
-6. ~~**Is the direct client-to-client fast path worth the extra code?**~~ Resolved on 2026-11-12: no. All messages go through the overlay, for uniformity and for the reasons in [ADR-0014](../decisions/0014-phase-1-scope-cuts.md).
-7. **Is the Option D gossip fallback (§5) in scope for v1?** Small code, dramatic partition demo.
-8. **Does the course require a written report in Spanish?** Cheap to confirm now, expensive to discover in month three ([ADR-0003](../decisions/0003-english-for-all-documentation.md)).

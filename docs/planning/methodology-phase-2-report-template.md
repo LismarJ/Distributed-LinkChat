@@ -1,7 +1,6 @@
 # The methodology's phase 2 architecture report template
 
-**Status:** source material from the examiners' *Final Project Methodology*, copied verbatim
-**Recorded:** 2026-12-21, provided by the team in answer to the SDD's open question Q2
+**Source:** the examiners' *Final Project Methodology*, copied verbatim
 **Used by:** [`../reports/Report4-Phase-2-Architecture-Report.md`](../reports/Report4-Phase-2-Architecture-Report.md), the phase 2 submission
 
 Kept word for word, as [`../Orientacion.pdf`](../Orientacion.pdf) is, so that the report can

@@ -1,20 +1,14 @@
 # Guide to the interface freeze
 
-> **Simplified on 2026-12-22, after this guide was written**
-> ([ADR-0033](../decisions/0033-simplify-the-phase-2-design.md)). Ignore what it says about
-> tombstones, the drop rule, parked `wait` calls and work classes: they are gone. Report 3
-> is history. Read [Report 4](../reports/Report4-Phase-2-Architecture-Report.md) instead.
-
-**Written:** 2026-12-22 · **Branches:** `feat/p2-s0-interface-freeze`, then `fix/p2-s0-latent-defects` (section 5)
 **For:** both developers, and anyone new to the code. You need to know roughly what a relay and a mailbox are. If you do not, read sections 3 and 4 of the [phase 2 guide](2026-12-21-phase-2-documents-guide.md) first.
 
 ## 1. Why we did this before writing any feature
 
-From today two of us write code at the same time. One builds what a relay *does*. The other builds how messages *travel*. In a few days both halves have to fit together.
+Two of us write code at the same time. One builds what a relay *does*. The other builds how messages *travel*. Both halves have to fit together.
 
 If each of us guesses what the other expects, we find out on the day we merge. So we agreed on the meeting points first, and wrote them as code. This is what "freezing the interfaces" means: neither of us changes them alone.
 
-**What is not here:** no phase 2 feature works yet. There are names, types, limits and tests, and fixes to nine old bugs (section 5). The mechanisms we are graded on are still ours to write.
+**What this step has:** names, types, limits and tests, and fixes to nine old bugs (section 5). No feature.
 
 ## 2. An interface, a port, a contract
 
@@ -43,11 +37,11 @@ In Python we write them as `Protocol` classes. They have method names and types 
 
 | File | What it is for |
 |---|---|
-| `native/contracts.py` (new) | The line between the two of us. `RelayService` is what the relay offers and the server calls. `StartServer`, `ConnectPeers` and `ConnectDirectory` are the reverse. It also has a table of the twelve operations with their timeouts |
+| `native/contracts.py` (new) | The line between the two of us. `RelayService` is what the relay offers and the server calls. `StartServer`, `ConnectPeers` and `ConnectDirectory` are the reverse. It also has a table of the operations with their timeouts |
 
 ### Changed only so that everything still runs
 
-`ray_runtime/` and `tests/fakes/transport.py` implement the ports, so they had to follow. In Ray's files the new calls just raise an error: step S1 deletes them. The fake already answers `probe` and `pull_page`, so that the relay work can start.
+`ray_runtime/` and `tests/fakes/transport.py` implement the ports, so they had to follow. In Ray's files the new calls just raised an error, until step S1 deleted them. The fake answered `probe` and `pull_page`, so that the relay work could start.
 
 ### Tests
 
@@ -61,11 +55,11 @@ In Python we write them as `Protocol` classes. They have method names and types 
 
 ## 4. Three mistakes the freeze found
 
-Writing every field down showed that the design had gaps. These three are worth understanding, because the examiners may ask about them.
+Writing every field down showed that the design had gaps. These three are worth understanding, because the examiners may ask about them. The first and the third are about tombstones and about deleting extra copies, and [ADR-0033](../decisions/0033-simplify-the-phase-2-design.md) later removed both.
 
-**Tombstones that never die.** When Bob reads a message, relays keep a small note, a *tombstone*, that says "this was read, do not accept it again". It should expire after a week. In the design, relay A told relay B "I have a tombstone for this", but not when it expires. B would choose a new date. Later A's note expires, A asks B, and A chooses a new date too. They would renew each other for ever. We simulated two relays: the note was still there on day 60. Now the note travels with its date.
+**Tombstones that never die.** When Bob reads a message, relays keep a small note, a *tombstone*, that says "this was read, do not accept it again". It should expire after a week. In the design, relay A told relay B "I have a tombstone for this", but not when it expires. B would choose a new date. Later A's note expires, A asks B, and A chooses a new date too. They would renew each other for ever. We simulated two relays: the note was still there on day 60. The fix was to send the note with its date.
 
-**A yes from someone who no longer exists.** A relay may delete an extra copy once three others say "I have it". But a relay that restarts is empty and keeps its name. Its old yes means nothing. So every answer now says *which run* of the relay gave it: that is the `epoch` in `PeerReply`.
+**A yes from someone who no longer exists.** A relay counts who has a message by the relays that say "I have it". But a relay that restarts is empty and keeps its name. Its old yes means nothing. So every answer now says *which run* of the relay gave it: that is the `epoch` in `PeerReply`.
 
 **Silence read as a yes.** If a relay compares 1 000 mailboxes and its answer fills up at 600, what about the other 400? The design listed only the differences, so a missing mailbox looked equal, and the caller could have deleted a copy. Now the answer lists what is equal, and anything not listed means "ask me again".
 
@@ -73,7 +67,7 @@ All thirteen corrections are in [ADR-0032](../decisions/0032-freeze-the-phase-2-
 
 ## 5. Bugs in code that already ran
 
-Comparing the frozen rules with the phase 1 code showed places where the code did not follow them. These are fixed, each with a test that failed first. They are in the sending and reading code, so whoever defends those parts should read them.
+Comparing the frozen rules with the phase 1 code showed places where the code did not follow them. These are fixed, each with a test that failed first. They are in the sending and reading code.
 
 | What happened | Why | Fix | Where |
 |---|---|---|---|
@@ -81,7 +75,7 @@ Comparing the frozen rules with the phase 1 code showed places where the code di
 | A message could lose a copy while it was being given back | A relay that covers for a dead one gives the message back later, then deletes its own copy. If the other relay was full, it dropped the message and said nothing | A relay that does not take every message says so, and the first one keeps its copies | `core/mailbox.py`, `ray_runtime/relay_actor.py` |
 | A message could stay in a relay for ever | The sender chooses the expiry, and nobody checked it. The special number `NaN` is never smaller than any time, so it never expired | Refuse an expiry that is not a real time, or is more than 7 days and 5 minutes away | `core/mailbox.py` |
 | A late copy could come back after its tombstone expired | Messages and tombstones lived exactly as long, so a sender's clock running slightly ahead was enough | Tombstones live 5 minutes longer | `core/constants.py`, used in `core/mailbox.py` and `client/client.py` |
-| A very long backlog would never be deleted from the relays | Relays will refuse more than 1 000 ids in one acknowledgement, and the client sent them all together | Split the list, then sign each part | `client/receiver.py` |
+| A very long backlog would never be deleted from the relays | Relays refuse more than 1 000 ids in one acknowledgement, and the client sent them all together | Split the list, then sign each part | `client/receiver.py` |
 | A long backlog on a slow network would never arrive | One 5-second limit covered the whole download | The limit applies to each page, not to all of them | `client/receiver.py` |
 | A fake copy on one relay could hide the real one on another | The client kept the first copy it saw and checked it later | Check first, then keep | `client/receiver.py` |
 | Someone could make relays store large junk as "public keys" | Extra fields were ignored, and so was the size. 900 KB was accepted | At most 512 bytes. A real one is 149 | `crypto/bundle.py` |
@@ -93,18 +87,16 @@ The two about long backlogs could not happen in phase 1, where one call returned
 
 **Try this:** open `core/mailbox.py` and find `math.isfinite`. The next check is `record.expires_at > latest`. Why is that one not enough for `NaN`? (Every comparison with `NaN` is false, so it would pass.)
 
-## 6. Where to start
+## 6. Where to start reading
 
-1. Read [the freeze](../design/phase-2-interface-freeze.md), sections 3 and 4: who owns which file, and the rules that types cannot show.
-2. Read `core/ports.py`, then `native/contracts.py`.
-3. Find your step in the [blueprint](../planning/phase-2-blueprint.md). Read the line "Changed by ADR-0032" first.
-4. We still have to write down who is Dev A and who is Dev B.
+1. [The freeze](../design/phase-2-interface-freeze.md), sections 3 and 4: who owns which file, and the rules that types cannot show.
+2. `core/ports.py`, then `native/contracts.py`.
+3. The steps in the [blueprint](../planning/phase-2-blueprint.md).
 
 ## 7. Check yourself
 
 1. Why does a relay refuse another one that has a different roster?
 2. `store` returned `EXPIRED` and did not raise an error. Does it count as one of the three copies?
-3. Why does a digest leave out the expiry of a tombstone?
-4. Why must a long acknowledgement be split *before* it is signed?
+3. Why must a long acknowledgement be split *before* it is signed?
 
-Answers: the fingerprint row in section 3; freeze section 4, rule 1; the docstring of `mailbox_digest`; freeze section 4, rule 11.
+Answers: the fingerprint row in section 3; freeze section 4, rule 1; the row about a very long backlog in section 5.

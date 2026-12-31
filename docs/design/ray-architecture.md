@@ -1,18 +1,16 @@
 # Architecture on Ray (phase 1)
 
-**Status:** proposed, pending team review and the spike · **Date:** 2026-11-11, second revision
-**Delivery:** 2026-12-01
-**Inputs:** [`../research/07-ray.md`](../research/07-ray.md) for everything said about Ray; [`architecture-options.md`](architecture-options.md) for the comparison that chose the two-tier relay design ([ADR-0001](../decisions/0001-two-tier-relay-overlay-architecture.md)); [`fault-tolerance.md`](fault-tolerance.md) for the failure analysis; [`phase-plan.md`](../planning/phase-plan.md) for what moves to phase 2.
+**Inputs:** [`../research/07-ray.md`](../research/07-ray.md) for everything said about Ray; [`architecture-options.md`](architecture-options.md) for the comparison that chose the two-tier relay design ([ADR-0001](../decisions/0001-two-tier-relay-overlay-architecture.md)); [`fault-tolerance.md`](fault-tolerance.md) for the failure analysis; [`phase-plan.md`](../planning/phase-plan.md) for what phase 2 replaces.
 
-**What changed in this revision.** The first Ray design (earlier the same day) pinned one relay to each container and told Ray never to restart it, so that we handled every failure ourselves. The examiners have since clarified the rules, and that design broke two of them:
+**The rules that shape it.** The examiners set five rules for phase 1, and each one decides a part of the design.
 
 | Examiner rule | Effect on the design |
 |---|---|
-| Use every Ray feature that applies naturally; do not reimplement what Ray offers | Ray's actor supervision (restart, rescheduling on another node, call retries) is now switched on. Relays become logical actors that Ray keeps alive, in place of per-container actors that we replace ourselves |
-| Tolerate any two simultaneous failures | Every stored record is on three relays before the sender is told it was sent. The earlier "write to three, confirm at two" is not enough |
+| Use every Ray feature that applies naturally; do not reimplement what Ray offers | Ray's actor supervision (restart, rescheduling on another node, call retries) is switched on. Relays are logical actors that Ray keeps alive |
+| Tolerate any two simultaneous failures | Every stored record is on three relays before the sender is told it was sent. Writing to three and confirming at two is not enough |
 | The head node is not killed | Single head, no recovery work |
 | No partition tolerance in phase 1 | Majority quorums are not needed; `f + 1` copies are |
-| Phase 2 removes Ray completely | The split between Ray-free logic and Ray-specific code is now a requirement, with named interfaces |
+| Phase 2 removes Ray completely | Ray-free logic and Ray-specific code are separate, with named interfaces between them |
 
 ---
 
@@ -147,7 +145,6 @@ class RelayActor:
     # relay-to-relay (group "repair")
     async def pull(self, ring_range, since=None): ...    # a restarted peer asks for its share
     async def handoff(self, records, tombstones): ...    # a stand-in returns hinted records
-    async def digest(self, ring_range): ...              # periodic comparison
 
     async def status(self): ...                          # SYNCING or READY, counters
 ```
@@ -161,7 +158,7 @@ RelayActor.options(
 ).remote(i, R)
 ```
 
-The exact signatures are the ports in `core/ports.py`, recorded in [ADR-0008](../decisions/0008-relay-interface-and-envelope-format.md); the `credential` is settled: `ack` requires the recipient's signature, `fetch` and `wait_for_mail` take none ([ADR-0018](../decisions/0018-signed-acknowledgements.md)). The numbers in the decorator are the shipped values (`ray_runtime/relay_actor.py`); the spike and the container runs did not require changing them. The choices that are part of the design:
+The exact signatures are the ports in `core/ports.py`, recorded in [ADR-0008](../decisions/0008-relay-interface-and-envelope-format.md). The `credential`: `ack` requires the recipient's signature, `fetch` and `wait_for_mail` take none ([ADR-0018](../decisions/0018-signed-acknowledgements.md)). The numbers in the decorator are the shipped values (`ray_runtime/relay_actor.py`). The choices that are part of the design:
 
 - **A fixed set of logical relays.** `relay-0` to `relay-4` are names, not machines. The name is the relay's identity on the hash ring and it never changes. Which container currently runs `relay-2` is Ray's business.
 - **Supervised by Ray.** `max_restarts=-1`. If the relay's process crashes, Ray restarts it on the same node. If its node dies, Ray restarts it on any node with a free `relay_slot`. If there is none, the relay waits and starts as soon as a relay node is added.
@@ -180,9 +177,9 @@ The ring is fixed and known to everyone from two constants: the namespace and `R
 - The **preference list** of a mailbox is all `R` relays in clockwise order starting from the mailbox's point.
 - The first three relays on that list are the mailbox's **primaries**. The remaining ones are **stand-ins**, used only while a primary is unreachable.
 
-Because the ring never changes, clients and relays always compute the same list. There is no membership view to keep in step, no rebalancing when a container dies, and no directory to refresh. This is the largest simplification that Ray's supervision buys us, and it is specific to phase 1: in phase 2 nobody restarts a relay for us and membership will change (see [`phase-plan.md`](../planning/phase-plan.md)).
+Because the ring never changes, clients and relays always compute the same list. There is no membership view to keep in step, no rebalancing when a container dies, and no directory to refresh. This is the largest simplification that Ray's supervision buys us, and it is specific to phase 1: in phase 2 nobody restarts a relay for us (see [`phase-plan.md`](../planning/phase-plan.md)).
 
-Clients hold one handle per relay name, obtained once with `ray.get_actor`. Whether a handle keeps working across a restart is a spike item; if it does not, the client re-resolves the name after an error.
+Clients hold one handle per relay name, obtained once with `ray.get_actor`. A handle does not always work after a restart, so the client drops it on any error and looks the name up again.
 
 ## 5. Sending, receiving, forgetting
 
@@ -211,23 +208,23 @@ Clients hold one handle per relay name, obtained once with `ray.get_actor`. Whet
 
 **Order and duplicates.** Ray does not order calls to an async actor, and retries can repeat them. The client does both jobs: a two-element vector clock per conversation and a reference to the previous message, inside the encrypted payload, give the order; the seen-set of envelope IDs removes duplicates.
 
-**Prekey bundles** are stored like envelopes, under an ID derived from the user ID, on the same three-of-preference-list rule, and are republished by their owner whenever it comes online. How one-time prekeys are consumed across three copies is still open (ADR-0009 area; see [`fault-tolerance.md`](fault-tolerance.md), case 14).
+**Prekey bundles** are stored like envelopes, under an ID derived from the user ID, on the same three-of-preference-list rule, and are republished by their owner whenever it comes online. There are no one-time prekeys ([ADR-0015](../decisions/0015-how-the-cryptography-is-used.md); [`fault-tolerance.md`](fault-tolerance.md), case 14).
 
 ## 6. Repair
 
-Three mechanisms, in order of importance.
+Two mechanisms.
 
-**Sync on restart (essential).** A relay that starts, for the first time or after a restart, asks every other relay: "send me the records and tombstones of every mailbox for which I am a primary" (`pull`). It becomes `READY` when every reachable peer has answered. Since every acknowledged record is on three relays and at most two can be down, at least one holder is reachable.
+**Sync on restart.** A relay that starts, for the first time or after a restart, asks every other relay: "send me the records and tombstones of every mailbox for which I am a primary" (`pull`). It becomes `READY` when every reachable peer has answered. Since every acknowledged record is on three relays and at most two can be down, at least one holder is reachable.
 
-**Hinted handoff (essential).** A stand-in that holds a record for an unreachable primary keeps the hint. A background loop tries to deliver hinted records to their primary (`handoff`). When the primary confirms, the stand-in deletes its copy. Until then the stand-in serves the record to anyone who asks.
+**Hinted handoff.** A stand-in that holds a record for an unreachable primary keeps the hint. A background loop tries to deliver hinted records to their primary (`handoff`). When the primary confirms, the stand-in deletes its copy. Until then the stand-in serves the record to anyone who asks.
 
-**Periodic comparison (deferred from phase 1, [ADR-0014](../decisions/0014-phase-1-scope-cuts.md)).** Primaries of a range would exchange a digest of envelope IDs and tombstones now and then and send what the other lacks, spreading tombstones that missed a relay and catching anything the first two mechanisms did not. It is not built in phase 1. The consequence is that an acknowledged envelope can sit on one relay until its TTL and be offered again, where the client's seen-set discards it. Nothing is lost and nothing is delivered twice; deletion is simply less prompt, and expiry becomes the only backstop for divergence we did not foresee.
+**What there is not.** Relays do not compare their contents periodically ([ADR-0014](../decisions/0014-phase-1-scope-cuts.md)). The consequence is that an acknowledged envelope can sit on one relay until its TTL and be offered again, where the client's seen-set discards it. Nothing is lost and nothing is delivered twice; deletion is less prompt, and expiry is the only backstop for a difference between relays that the two mechanisms do not catch.
 
 The argument that these are enough, and the cases where they are not, are in [`fault-tolerance.md`](fault-tolerance.md).
 
 ## 7. The client
 
-Unchanged in substance from the earlier design, and almost entirely free of Ray:
+The client is almost entirely free of Ray:
 
 - Identity is a locally generated key pair; the user ID is the hash of the public key. Contacts are added through an invitation exchanged out of band.
 - X3DH to start a session with someone offline; Double Ratchet afterwards.
@@ -244,9 +241,9 @@ Ray "expects to run in a safe network environment and to act upon trusted code".
 - **What holds.** Encryption and decryption happen only in client processes. A relay never receives plaintext or keys. Mailbox identifiers are opaque. Relays keep nothing after acknowledgement or expiry. Prekey bundles are signed, so a relay cannot substitute one.
 - **What we do not claim in phase 1.** That relays distrust each other, or that the design resists an attacker who controls a relay machine. Anyone inside the cluster can run code on any node.
 - **Threat model for phase 1.** Relays follow the protocol but would read anything they are given. One party operates the cluster on a private network.
-- **Measures.** No Ray port published to the host except the dashboard, so the cluster is reachable only from the user-defined Docker network. Ray token authentication was planned and **not enabled**: Ray 2.60.0 does not turn it on by default and no script sets it. Any process on that network could join the cluster or call a relay, which is acceptable only because phase 1 has one trust domain; relay code never logs mailbox IDs or envelope contents, because Ray forwards worker logs to the head; relay metrics are counts only.
+- **Measures.** No Ray port published to the host except the dashboard, so the cluster is reachable only from the user-defined Docker network. Ray token authentication is **not enabled**: Ray 2.60.0 does not turn it on by default and no script sets it. Any process on that network can join the cluster or call a relay, which is acceptable only because phase 1 has one trust domain. Relay code never logs mailbox IDs or envelope contents, because Ray forwards worker logs to the head; relay metrics are counts only.
 
-Phase 2 removes the single trust domain along with Ray, and the stronger claim comes back into scope there.
+Phase 2 removes Ray, and its relays prove who they are with certificates ([ADR-0027](../decisions/0027-mutual-tls-between-relays.md)).
 
 ## 9. The requirements, checked
 
@@ -267,7 +264,7 @@ Phase 2 removes the single trust domain along with Ray, and the stronger claim c
 
 | Pattern | Where |
 |---|---|
-| **Ports and adapters** | `linkchat.core` defines interfaces (`RelayGateway`, `RelayPeers`, `Clock`); `linkchat.ray_runtime` implements them with Ray. Phase 2 writes a second set of adapters |
+| **Ports and adapters** | `linkchat.core` defines interfaces (`RelayGateway`, `RelayPeers`, `Clock`); `linkchat.ray_runtime` implements them with Ray. Phase 2 has its own set of adapters |
 | **Supervisor**, delegated to the platform | Ray restarts relays. We write no supervisor of our own in phase 1 |
 | **Replicated state with sloppy quorum and hinted handoff** (Dynamo) | Sections 4 to 6, with `N = 3`, `W = 3`, reads from three |
 | **Recovery by state transfer from peers** | Sync on restart, in place of checkpoint and restore |
@@ -292,7 +289,7 @@ linkchat/
     envelope.py    padding, envelope IDs
     ring.py        hash ring, preference lists
     mailbox.py     in-memory store, TTL index, tombstones
-    repair.py      pull, handoff and digest logic over the RelayPeers interface
+    repair.py      pull and handoff logic over the RelayPeers interface
     client/        outbox, seen-set, ordering, SQLite history
     ports.py       RelayGateway, RelayPeers, Clock
   ray_runtime/     everything that imports ray
@@ -308,7 +305,7 @@ linkchat/
 
 | Alternative | Why not |
 |---|---|
-| One relay pinned to each container, never restarted, with placement recomputed over the live relays (our first Ray design) | It switches Ray's supervision off and rebuilds node-failure handling in application code, against the examiners' rule. It also needs a membership view in every client |
+| One relay pinned to each container, never restarted, with placement recomputed over the live relays | It switches Ray's supervision off and rebuilds node-failure handling in application code, against the examiners' rule. It also needs a membership view in every client |
 | Restart relays and restore them from a checkpoint on shared storage (the pattern in Ray's documentation) | The checkpoint store would durably hold every mailbox, which R9 forbids |
 | `STRICT_SPREAD` placement groups to separate replicas | Works, but adds an object that can stay partially created; the `relay_slot` resource is enough |
 | One actor per mailbox | One process per mailbox, and every mailbox name in the head's actor directory |
@@ -332,16 +329,12 @@ linkchat/
 
 Step 9 is more than two failures, and it is there to show R9 and R7, not fault tolerance: messages that had not been delivered at that moment are lost, and we say so.
 
-## 14. Open items
+## 14. Where each choice is recorded
 
-All the items this section once listed are closed (2026-11-28):
-
-- **The spike** (research note, section 12): answered by measurement. The design stands as written; see [ADR-0011](../decisions/0011-relays-as-ray-supervised-actors.md) *Accepted*.
-- **ADRs 0004, 0005, 0011:** accepted, with the evidence recorded in each.
-- **TTL and what the sender sees:** [ADR-0006](../decisions/0006-message-ttl-and-expiry.md). Seven days; `not_delivered` means never confirmed, and a `sent` message that expires uncollected stays `sent`.
-- **Mailbox identifiers and the credential:** [ADR-0007](../decisions/0007-mailbox-identifiers.md) and [ADR-0018](../decisions/0018-signed-acknowledgements.md). The invitation format is still a plain UserId pasted between users.
+- **How Ray behaves when a relay dies**, measured: [ADR-0011](../decisions/0011-relays-as-ray-supervised-actors.md) and the [initial experiments](../experiments/2026-11-26-phase-1-initial-experiments.md).
+- **Time to live and what the sender sees:** [ADR-0006](../decisions/0006-message-ttl-and-expiry.md). Seven days; `not_delivered` means never confirmed, and a `sent` message that expires uncollected stays `sent`.
+- **Mailbox identifiers and the credential:** [ADR-0007](../decisions/0007-mailbox-identifiers.md) and [ADR-0018](../decisions/0018-signed-acknowledgements.md). An invitation is a plain UserId that one user copies and the other pastes.
 - **The relay interface and the envelope format:** [ADR-0008](../decisions/0008-relay-interface-and-envelope-format.md).
-- **The cryptography library:** adopted ([ADR-0009](../decisions/0009-adopt-a-cryptography-library.md)), with licence and maintenance checked; `X3DH==1.3.0` and `DoubleRatchet==1.3.0`, pinned exactly. Scope cuts are [ADR-0014](../decisions/0014-phase-1-scope-cuts.md).
+- **The cryptography libraries:** [ADR-0009](../decisions/0009-adopt-a-cryptography-library.md) and [ADR-0015](../decisions/0015-how-the-cryptography-is-used.md). `X3DH==1.3.0` and `DoubleRatchet==1.3.0`.
+- **What phase 1 does not build:** [ADR-0014](../decisions/0014-phase-1-scope-cuts.md).
 - **Ray version and base image:** `ray[default]>=2.60,<3` (2.60.0 in the lock), on `python:3.12-slim`.
-
-Still open, for phase 2: everything in [`../planning/phase-plan.md`](../planning/phase-plan.md) §2.

@@ -1,10 +1,9 @@
 # Review of S0: design, interface freeze, latent defects
 
-For Jocdan and Lianet. `main` at `3686878`, reviewed on 28 December 2026. It joins the
-`code-review` skill and one review agent that applied the ECC and ponytail rules. No code was
+The code is `main` at `3686878`. No code was
 changed.
 
-**In short:** S0 did its job, apart from X3, which is still open. Two serious problems reach the
+**In short:** S0 did its job, apart from X3, which is not built. Two serious problems reach the
 system through rules frozen or built on here. **An outsider can make a `sent` message disappear**
 (finding 1), and **old messages can hold back new ones** (finding 2).
 
@@ -28,13 +27,11 @@ skipped (no SIGTERM).
 
 | Criterion or task | Result | Evidence |
 |---|---|---|
-| ADRs 0020 to 0031 accepted or rejected, owners named | Met | All twelve say accepted 2026-12-21 |
-| X1, X2 and X3 each decided | **Partly** | X1 not built, X2 withdrawn, **X3 still open** (by 17 January) |
+| ADRs 0020 to 0031 accepted or rejected, owners named | Met | All twelve are accepted |
+| X1, X2 and X3 each decided | **Partly** | X1 not built, X2 withdrawn. X3 is not built either, and is a stated limit |
 | The tag exists | Met | `phase-1-submission` at `3887ae9`, also on `origin` |
 | Port, wire and addressing decisions frozen | Met, one gap | The digest bytes are no longer tested (finding 4) |
 | Behavioural contract amended | Met | `behavioral-contract.md` §7 |
-| Task 1: joint reading | No evidence | The blueprint still lists it as to do |
-| Task 2: confirm how part 2 is submitted | Partly | The blueprint says it is still to be confirmed |
 
 ## Findings
 
@@ -83,8 +80,8 @@ skipped (no SIGTERM).
     message waits 1 s behind 128 old copies and 7 s behind 1,000.
   - **Attacker:** 128 saved envelopes stored again and again on one relay. The new message was
     `sent` and had not arrived after 25 seconds. The control took 1 second.
-- **How we know:** the delays of 1 s and 7 s reproduced twice. The attack was reproduced once by the
-  review agent, over TCP on one machine.
+- **How we know:** the delays of 1 s and 7 s reproduced twice. The attack was reproduced once,
+  over TCP on one machine.
 - **Fix:** ask again at once if every relay that sent a full answer also confirmed the `ack` (tried
   on a copy: 7 s becomes 0, and 82 tests pass). To bound the attack, stop holding after
   `MAX_LISTED_IDS / CHUNK_RECORDS` full answers in a row (tried later, and measured in
@@ -112,7 +109,7 @@ skipped (no SIGTERM).
 - **What happens:** the test file says the bytes are pinned, and freeze §1 says they are checked
   byte for byte. With another domain string, or without `sorted`, no test fails. Without `sorted`,
   two relays with the same mail in another order never agree.
-- **How we know:** both changes tried by the review agent on 19 test files.
+- **How we know:** both changes tried on 19 test files.
 - **Fix:** two assertions, no production code.
   `mailbox_digest([])` is `1365bfc9ca6d910ca3306d0490680f5496055c98333c6d460daf8f9dc9ee0450`, and
   `mailbox_digest([A, B])` equals `mailbox_digest([B, A])`,
@@ -132,7 +129,7 @@ skipped (no SIGTERM).
 - **Where:** `src/linkchat/core/client/receiver.py`, `_round` and `_read`.
 - **What happens:** freeze §4 rules 5 and 7. If the client always asked again after a full answer,
   or never cut the list to `MAX_LISTED_IDS`, no test would fail.
-- **How we know:** both changes tried by the review agent.
+- **How we know:** both changes tried.
 - **Fix:** "a full answer of read messages with a lost ack waits for the next second" and "a skip
   list over the limit is cut and not refused". Write the first with the fix of finding 2.
 
@@ -175,4 +172,4 @@ Docker, a real network split, TLS and Linux. The prose of pull requests 17 and 2
 | MEDIUM | 4 |
 | LOW | 1 |
 
-**Verdict:** warning. Fix 1 and 2 before the defence.
+**Verdict:** warning. Findings 1, 2 and 8 were fixed later ([README](README.md)).

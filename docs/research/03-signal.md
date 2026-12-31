@@ -1,6 +1,5 @@
 # 03 · Signal — Identity, Asynchronous Key Agreement, and the Double Ratchet
 
-**Status:** research note · **Date:** 2026-11-10
 **Why the brief names it:** *"comparación orientada a identidad y conceptos de cifrado de extremo a extremo."*
 
 Signal matters to us for one structural reason above all: **the prekey mechanism is the cryptographic solution to offline delivery.** It lets A establish an encrypted session with B while B's device is switched off. That is requirement R3, solved at the key-agreement layer, and no amount of clever networking substitutes for it.
@@ -36,7 +35,7 @@ Two forward-secrecy details that matter operationally:
 
 **Post-quantum.** X3DH has been replaced by **PQXDH**, which keeps the elliptic-curve steps and adds a KEM encapsulation (Kyber/ML-KEM) against the recipient's static post-quantum key, giving harvest-now-decrypt-later protection. Note that in PQXDH *authentication* still rests on classical discrete-log hardness; only confidentiality gains PQ protection. In 2025 Signal added the **Triple Ratchet**, combining the classical Double Ratchet with a Sparse Post-Quantum Ratchet (SPQR).
 
-**For us:** implement X3DH (classical). PQXDH is a *stretch goal and an excellent "future work" slide* — we should be able to explain precisely what it adds and what it does not. The prekey bundle must be published somewhere reachable while B is offline; in our architecture that is the relay overlay, stored as a signed, self-verifying record rather than trusted server state.
+**For us:** we use X3DH (classical), not PQXDH. The prekey bundle must be published somewhere reachable while B is offline; in our architecture that is the relay overlay, stored as a signed, self-verifying record rather than trusted server state.
 
 ---
 
@@ -71,7 +70,7 @@ The brief forbids us that choice. So we take Signal's **cryptographic core** and
 
 ## 6. Implementation decision: do not roll our own crypto
 
-Rolling our own Double Ratchet in three months would consume the time we need for the distributed systems work — which is the part actually being graded — and would almost certainly be subtly wrong. Candidate free/open-source libraries:
+Writing our own Double Ratchet would take the time we need for the distributed systems work, and would almost certainly be subtly wrong. The free and open-source libraries:
 
 | Option | Language | Licence | Notes |
 |---|---|---|---|
@@ -80,8 +79,9 @@ Rolling our own Double Ratchet in three months would consume the time we need fo
 | **libsodium** (via `libsodium-wrappers`, `golang.org/x/crypto/nacl`) | any | ISC | Not a ratchet — gives us X25519, Ed25519, XChaCha20-Poly1305, BLAKE2b, HKDF. We implement X3DH + the ratchet *on top*, which is ~300 lines against a well-specified document. |
 | `libolm` / `vodozemac` (Matrix) | C / Rust | Apache-2.0 | Olm is the Double Ratchet; vodozemac is the maintained Rust rewrite. Permissive licence. |
 | `openmls` | Rust | MIT | MLS — group-oriented, overkill for 1:1. |
+| **`X3DH`** and **`DoubleRatchet`** (Syndace) | Python | MIT | The maintained Python implementation, used by the OMEMO ecosystem. |
 
-**Recommendation:** build on **libsodium primitives** and implement **X3DH + Double Ratchet from the published specifications ourselves**, against the official test vectors. Rationale: the specifications are short and precise, the primitives are the dangerous part and libsodium provides them, and *having implemented the ratchet is itself a defensible piece of project work* that we can explain at the defense — whereas calling a library is not. If we fall behind schedule, swapping in vodozemac or the TS port is a contained, pre-planned fallback. This is a deliberate exception to "never roll your own crypto", justified by the academic context and by using audited primitives throughout; it should be stated as such in the report.
+**We use the last row.** Our stack is Python, and these libraries give the handshake and the ratchet ready made ([ADR-0009](../decisions/0009-adopt-a-cryptography-library.md)). How we use them is in [ADR-0015](../decisions/0015-how-the-cryptography-is-used.md).
 
 ---
 
@@ -92,12 +92,12 @@ Rolling our own Double Ratchet in three months would consume the time we need fo
 | Public-key identity as the root of everything | **Adopt** |
 | Prekey bundles for asynchronous session setup | **Adopt — this is how R3 is solved cryptographically** |
 | Signed prekey + verification-or-abort | **Adopt** |
-| One-time prekeys, deleted on issue and on use | **Adopt**, with explicit depletion handling |
-| Double Ratchet (FS + PCS) | **Adopt**, implemented over libsodium |
+| One-time prekeys, deleted on issue and on use | **Do not adopt** — relays would have to agree on every read ([ADR-0015](../decisions/0015-how-the-cryptography-is-used.md)) |
+| Double Ratchet (FS + PCS) | **Adopt**, from a library |
 | Skipped-message-key store with a hard bound | **Adopt** — ties directly to our out-of-order delivery work |
 | Safety numbers / fingerprint comparison | **Adopt** — cheap, and demonstrates R8 |
 | Sealed sender | **Adopt the goal, improve on it** via opaque mailbox IDs |
-| PQXDH / Triple Ratchet | **Future work** — explain, don't build |
+| PQXDH / Triple Ratchet | **Not built** |
 | Centralized prekey + routing server | **Reject** — replaced by the relay overlay |
 | Phone-number identity and server-side contact discovery | **Reject** — out-of-band invitations instead |
 

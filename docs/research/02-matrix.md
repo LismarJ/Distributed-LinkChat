@@ -1,6 +1,5 @@
 # 02 · Matrix — Federation, the Event DAG, and Replicated State
 
-**Status:** research note · **Date:** 2026-11-10
 **Why the brief names it:** *"comparación técnica para mensajería descentralizada o federada y estado replicado."*
 **Primary source:** the [Server-Server API specification, v1.19](https://spec.matrix.org/latest/server-server-api/), read directly. Details below are spec-backed unless marked otherwise.
 
@@ -128,7 +127,7 @@ Olm (Double Ratchet, per-device pairwise) and Megolm (group ratchet for rooms), 
 | Homeserver owns user identity (`@user:server`) | **Reject** — identity must not die with a container |
 | Permanent per-server history replication | **Reject** — violates R9 |
 | State resolution v2 | **Avoid by construction** — no mutable shared state in 1:1 |
-| Full federation protocol surface | **Reject** — far too large for three months |
+| Full federation protocol surface | **Reject** — far too large for this project |
 
 ---
 

@@ -1,8 +1,8 @@
 # Deepen the modules around relays, history and settings
 
-**Status:** in progress · **Date:** 2026-12-26 · **For:** both developers
+**For:** both developers
 
-Two reviews of the design on 26 December looked for shallow modules: places where a
+Two reviews of the design looked for shallow modules: places where a
 caller has to know almost as much as the code it calls. They found the same few, and
 some of them hide real defects (K3, K6, K7, the second half of K5, K23).
 
@@ -16,7 +16,7 @@ some of them hide real defects (K3, K6, K7, the second half of K5, K23).
 | Client history | Two ways to write a message, one of them only for tests | One way |
 | Settings | Checked by hand in two programs | One module, and errors that name the variable |
 | Calls to a relay | Two time limits for each call | One, kept by the gateway |
-| Repair | Not written (blueprint S5) | One module that hides the rules of freeze §4 |
+| Repair | None between running relays | One module that hides the rules of freeze §4 |
 
 ## What does not change
 
@@ -27,12 +27,10 @@ The wire protocol, `Transport.call`, `SecureChannel`, `RelayService`, the seams
 
 - **Two pull requests.** Tickets 01 to 09 are the refactor, on `refactor/p2-deep-modules`.
   Tickets 10 and 11 are blueprint S5, on a branch that starts from it.
-- **Lianet has to agree to three tickets explicitly.** 07 is in files she owns and removes
-  `Roster.from_env`. 08 and 09 change frozen text. Freeze §10 asks for a pull request with
-  only that change, and the first plan gave 08 and 09 a branch each.
-- **Ticket 11 is for a person.** The blueprint (§2 and S5, task 1) says that the sweep
-  plan, the diff and the confirmation book are written by the developer who defends
-  them. Ticket 10 gives them a signature, a docstring and failing tests.
+- **Three tickets change frozen text or files of the other developer:** 07 removes
+  `Roster.from_env`, and 08 and 09 change the freeze.
+- **Ticket 11 starts from failing tests.** Ticket 10 gives the sweep plan, the diff and
+  the confirmation book a signature, a docstring and tests that fail.
 
 ## Order
 

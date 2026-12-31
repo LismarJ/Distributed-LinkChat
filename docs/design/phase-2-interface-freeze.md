@@ -1,11 +1,10 @@
-# Phase 2 interface freeze (gate S0)
+# Phase 2 interface freeze
 
-**Status:** frozen 2026-12-22 ([ADR-0032](../decisions/0032-freeze-the-phase-2-interfaces-as-code.md)), and simplified the same day before anything was built on it ([ADR-0033](../decisions/0033-simplify-the-phase-2-design.md)). Section 10 says how to change it. **Changed on 28 December**, if both developers agree: the id of a record, rule 7 and `WIRE_VERSION` ([ADR-0035](../decisions/0035-relays-name-a-copy-by-its-expiry-too.md))
+**Decided in:** [ADR-0032](../decisions/0032-freeze-the-phase-2-interfaces-as-code.md). [ADR-0033](../decisions/0033-simplify-the-phase-2-design.md) simplified it, and [ADR-0035](../decisions/0035-relays-name-a-copy-by-its-expiry-too.md) changed the id of a record, rule 7 and `WIRE_VERSION`. Section 10 says how to change it
 **For:** Dev A (relay track) and Dev B (client and infrastructure track)
-**Closes:** the freeze in task 4 of step S0 ([blueprint](../planning/phase-2-blueprint.md))
 **Replaces, where they differ:** [SDD](../reports/Report3-Native-Software-Design-Document.md) §8.1 and §8.2
 
-From 22 December two people write code that has to fit together a few days later.
+Two people write code that has to fit together.
 This document, and the code it points to, is everything they must agree on first.
 
 **The test for what is in here:** both developers read it, or two processes must
@@ -20,35 +19,30 @@ agree on it. Everything else belongs to whoever writes it (section 9).
 | The roster: format, default, fingerprint | [`core/roster.py`](../../src/linkchat/core/roster.py) | `tests/test_roster.py` |
 | The mailbox digest, byte for byte | [`core/digests.py`](../../src/linkchat/core/digests.py) | `tests/test_digests.py` |
 | Operations, timeouts, limits, error codes, and the seam between A and B | [`native/contracts.py`](../../src/linkchat/native/contracts.py) | `tests/test_interface_freeze.py` |
-| Message bodies | **Section 5** | S2a's codec tests |
-| Environment, commands, status, logs | **Section 6** | S3 and S4's tests |
-| Core functions both use | **Section 7** | S1's tests |
-| The fake's partitions | **Section 8** | S5f's tests |
+| Message bodies | **Section 5** | `tests/test_native_wire.py` |
+| Environment, commands, status, logs | **Section 6** | `tests/test_native_settings.py`, `tests/test_native_inspection.py` |
+| Core functions both use | **Section 7** | `tests/test_ring.py`, `tests/test_mailbox.py`, `tests/test_repair_plan.py` |
+| The fake's partitions | **Section 8** | `tests/test_fake_transport.py` |
 
 For the first five rows the code is authoritative, and it is not repeated here. Read
 `ports.py` and `contracts.py` from top to bottom before starting: the docstrings carry
 rules that a signature cannot show.
 
-The files above contain definitions only. Of the graded mechanisms, `target_set` and the
-read path came with S1. The anti-entropy plan is S5's.
+The files above contain definitions only, and no graded mechanism.
 
 Which module is the home of each rule is in
 [ADR-0034](../decisions/0034-one-home-for-each-rule.md).
 
-## 2. Assumptions and open questions
+## 2. Assumptions
 
-Nothing below is guessed. Each row is an assumption that can fail, or a decision
-that belongs to the team.
+Each row is an assumption that can fail, or something that we decided to leave as it is.
 
-| # | Assumption or question | If it goes the other way | Owner | By |
-|---|---|---|---|---|
-| F1 | ~~Which person is Dev A and which is Dev B?~~ **Answered:** Dev A is Jocdan, Dev B is Lianet | — | — | Closed |
-| F2 | ~~Who writes `native/peers.py`?~~ **Answered 2026-12-22: Dev B**, in S2a. The blueprint had given it to Dev A in S3 | — | — | Closed |
-| F3 | X3 (the recipient deletes junk) is not decided. X2 (signed tombstones) is withdrawn: there are no tombstones left to sign | Nothing. X3 changes no message | Team | 17 Jan |
-| F4 | Docker's DNS is not approved yet, so scripts put fixed addresses in the roster (ADR-0021) | The default roster, names only, works unchanged | Examiners | Open |
-| F5 | All relays share one host's clock (SDD A4) | `CLOCK_GRACE_S` must grow | — | Assumed |
-| F6 | A client that sees a relay with another roster fingerprint must warn its user (Report 4 §3.6). Today it writes `roster.mismatch` in its log, and only while the relay panel is open, because only `status` carries the fingerprint | Keep the line in the log, and say so in Report 4 (proposed), or show it in the panel | Team | S8 |
-| F7 | ~~`tests/test_fuzz_two_failures.py` calls `handoff_round`, which S5 deletes~~ **Done in S5:** it runs one probe and one round of visits per step | — | — | Closed |
+| # | Assumption or decision | What follows |
+|---|---|---|
+| F3 | X3, where the recipient deletes junk, is not built. X2, signed tombstones, has no purpose: there are no tombstones | Building X3 would change no message |
+| F4 | The scripts put fixed addresses in the roster, and nothing uses Docker's DNS ([ADR-0021](../decisions/0021-static-relay-roster.md)) | A roster with names only would work without changes in the code |
+| F5 | All relays share one host's clock (SDD A4) | On several machines, `CLOCK_GRACE_S` would have to grow |
+| F6 | A client that sees a relay with another roster fingerprint writes `roster.mismatch` in its log, and only while the relay panel is open, because only `status` carries the fingerprint | The user is not told in the page (Report 4 §3.6) |
 
 ## 3. Who writes what
 
@@ -95,7 +89,7 @@ step before starting the next.
 **Phase 1 leftovers.** Some members of the ports stayed only because phase 1 code called them. All
 of them are gone since S5.
 
-| Leftover | Goes in | State, 26 Dec |
+| Leftover | Went in | State |
 |---|---|---|
 | `wait_for_mail`, `ids_digest`, `IdsDigest`; tombstones: `Tombstone`, `TOMBSTONED`, `RelayStatus.tombstones`, `TOMBSTONE_TTL_S`, the tombstone arguments of `absorb`, `handoff` and `PullResult`, and the count in `GET /api/relays`, the browser panel and the contract | S1, with Ray | Removed |
 | `History.trim_seen`, which nobody calls and rule 8 forbids | S1 | Removed |
@@ -103,13 +97,13 @@ of them are gone since S5.
 | `RelayPeers.handoff`, `Record.hint` | S5 | Removed |
 
 **Working before the other side exists.**
-- Dev B tests the server in S2a against a stub `RelayService` that returns fixed
+- Dev B tested the server in S2a against a stub `RelayService` that returns fixed
   values.
-- Dev A tests `RelayNode` in S3 by calling its methods. Then seven of them run on
+- Dev A tested `RelayNode` in S3 by calling its methods. Then seven of them run on
   localhost: call `start_server(..., port=0)`, read `.port`, and pass a `resolve`
   function that returns those ports.
 - The fake answered `probe` and `pull_page` before the relay existed, so S3 could test the
-  startup pull. `digest`, `push` and `fetch_ids` came in S5f. Since 26 December the relays
+  startup pull. `digest`, `push` and `fetch_ids` came in S5f. The relays
   behind the fake network are real (section 8).
 
 ## 4. Rules a signature cannot show
@@ -288,7 +282,7 @@ client the relay ([ADR-0036](../decisions/0036-the-client-uses-the-cryptography.
 | `LINKCHAT_PORT` | Client | `8000` | The port of its page |
 | `LINKCHAT_<PARAMETER>` | The process that uses it | In the table below | **Only timings that one process uses alone** |
 
-<!-- AUTO-GENERATED by /ecc:update-docs from native/settings.py and the modules in the last column -->
+<!-- Keep in step with native/settings.py and the modules in the last column -->
 
 | Timing | Read by | Default | Meaning | Defined in |
 |---|---|---|---|---|
@@ -298,8 +292,6 @@ client the relay ([ADR-0036](../decisions/0036-the-client-uses-the-cryptography.
 | `LINKCHAT_SYNC_DEADLINE_S` | Relay | `5.0` | The longest a starting relay waits for the others | `core/repair.py` |
 | `LINKCHAT_REPAIR_INTERVAL_S` | Relay | `2.0` | Seconds between two visits of a relay to another. A change in what it can reach starts them at once | `native/relay.py` |
 | `LINKCHAT_POLL_INTERVAL_S` | Client | `1.0` | Seconds between two rounds of reading | `core/client/receiver.py` |
-
-<!-- END AUTO-GENERATED -->
 
 **A wrong value stops the process** with exit code 2 and one line, which begins with the name of the
 variable: `linkchat relay: LINKCHAT_RELAY_PORT: 'x' is not a port, from 1 to 65535`.
@@ -500,7 +492,7 @@ async cluster.repair() -> None                          # every live relay visit
 Change these without asking:
 
 - Anything private to one file, and how a graded mechanism works inside.
-- Every timing in SDD §7.15 that one process uses alone. S7 tunes them.
+- Every timing in SDD §7.15 that one process uses alone.
 - The format of `LINKCHAT_FAULTS`, the scripts, subnets, published ports, the
   Dockerfile, and how certificates are stored: Dev B.
 - `RelayNode`'s constructor, the reachability class, the confirmation book: Dev A.
@@ -519,14 +511,3 @@ Change these without asking:
 
 If a test in `test_interface_freeze.py` fails and nobody meant to change an interface,
 fix the code, not the test.
-
-## 11. What each developer does next
-
-Written on 22 December. S1 and S2a are written since then. The state of every step is in the
-[blueprint](../planning/phase-2-blueprint.md), section 4.
-
-| | First | It is done when |
-|---|---|---|
-| Both | Read this, `ports.py` and `contracts.py`. Settle F1 | Both names are in blueprint §3 |
-| Dev A | S1. The types of its tasks 1 and 8 exist already. It gains `ids`, `mailboxes` and the new `absorb` from S5, because S5f needs them on 27 December | Section 7 exists |
-| Dev B | S2a, with `peers.py` | A stub `RelayService` answers all eleven operations over localhost |

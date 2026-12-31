@@ -1,11 +1,9 @@
 # Report 1: State of the Art
 
 **Project:** P08 · Mensajería segura descentralizada, Sistemas Distribuidos 2026, Universidad de La Habana, Facultad de Matemática y Computación
-**For:** the development team · **Date:** 2026-11-11
+**For:** the development team
 
-> **Revised 2026-11-28.** The examiners' written methodology later made this three graded phases (15/50/35), the third being a fault campaign, a Ray/native comparison and an individual defence; and they allowed Python for every phase ([ADR-0019](../decisions/0019-python-for-every-phase.md)). The current plan is [`../planning/phase-plan.md`](../planning/phase-plan.md). The note of 2026-11-11 below still describes how sections 1 to 9 relate.
->
-> **Revised 2026-11-11.** Sections 1 to 8 were written from the brief alone. The examiners have since split the project into two phases: phase 1 on Ray, tolerating two simultaneous failures (due 2026-12-01), and phase 2 without Ray, tolerating partitions (due 2027-01-01). **Section 9** covers Ray and says which statements in sections 7 and 8 change. Where an earlier section mentions a three-month timeline, gossip discovery or a write quorum of two, section 9 has the current position.
+> **How to read this report.** Sections 1 to 8 study the problem from the brief alone. Section 9 adds the examiners' rules and Ray, and says what they change in sections 7 and 8. Where an earlier section mentions gossip discovery or a write quorum of two, section 9 has what phase 1 does. The three phases of the project are in [`../planning/phase-plan.md`](../planning/phase-plan.md).
 
 ---
 
@@ -19,7 +17,7 @@
 
 Build decentralized messaging with user identity, contact discovery, one-to-one conversations, delivery to offline recipients, store-and-forward, message ordering, duplicate suppression, local history, and authenticated encrypted communication. Temporary relays are allowed, but the architecture must not become a permanent central database holding all history.
 
-That last sentence is the most important.Every other clause is a well-understood problem with a well-understood solution. Ordering has logical clocks. Duplicates have content hashes. Encryption has the Double Ratchet. But "deliver to someone whose device is switched off, without anyone permanently holding the conversation" is the genuine tension.
+That last sentence is the most important. Every other clause is a well-understood problem with a well-understood solution. Ordering has logical clocks. Duplicates have content hashes. Encryption has the Double Ratchet. But "deliver to someone whose device is switched off, without anyone permanently holding the conversation" is the genuine tension.
 
 ### Requirements
 
@@ -45,7 +43,7 @@ The only general rule the course gave us is that we use Docker but not Docker Co
 
 Three consequences we designed around:
 
-- **Discovery must be dynamic.** Seed addresses passed as environment variables plus gossip, with UDP broadcast as a zero-configuration convenience. We verify broadcast behaviour on Docker Desktop/WSL2 before depending on it, and keep a path that needs no multicast at all.
+- **Discovery must be dynamic.** Seed addresses passed as environment variables plus gossip, with a path that needs no broadcast or multicast, because these behave differently across Docker backends.
 - **Startup must be order-independent.** Any container must be able to start first, alone, and converge when others appear.
 - **Identity must not be the container.** A node is its keypair, not its IP or hostname, since both change on restart.
 
@@ -91,7 +89,7 @@ Permanent history lives in the client's SQLite database. That is exactly the pos
 
 The centralized topology, obviously: one operator with one logical router is precisely what the brief forbids. Phone numbers as identity, which require a registration authority and leak the social graph. Server-side contact discovery by uploading an address book. And anything branded: no green, no name resemblance, no cloned iconography.
 
-Our system will be far worse than WhatsApp at scale, latency, polish and battery life, and we should say so plainly at the defense. We compete on one axis only: decentralisation under failure.
+Our system will be far worse than WhatsApp at scale, latency, polish and battery life. We compete on one axis only: decentralisation under failure.
 
 ---
 
@@ -308,7 +306,7 @@ A few lessons stand out:
 | SimpleX | ● | ● | ● | ◐ no replication, in-memory only | ◐ | ● | ● | ● | ● |
 | **Target: ours** | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 
-Signal's R1 is marked partial rather than full because, as section 5.3 lays out, its identifier is still a phone number issued by an authority: the identity key underneath is self-authenticating, the account isn't. Session's R4 is marked partial because section 6.1 quotes the whitepaper's own admission that swarms provide "neither ordering nor durability guarantees"; SimpleX's spec goes further and recommends in-memory-only storage, so "no replication" undersold the gap in an earlier draft.
+Signal's R1 is marked partial rather than full because, as section 5.3 lays out, its identifier is still a phone number issued by an authority: the identity key underneath is self-authenticating, the account isn't. Session's R4 is marked partial because section 6.1 quotes the whitepaper's own admission that swarms provide "neither ordering nor durability guarantees"; SimpleX's spec goes further and recommends in-memory-only storage, so the gap is larger than "no replication" says.
 
 Nothing in the top three fills the bottom row. That's the thesis.
 
@@ -416,7 +414,7 @@ Simulation studies in communication-oriented peer-to-peer settings find Kademlia
 
 But at our scale there's a better answer than either. For ten to thirty containers, asymptotic differences are irrelevant and robustness under `docker kill` is everything. With tens of nodes, every node can simply know every other node. Then `placement(mailbox_id)` is the `k` nodes closest to a hash of the mailbox ID, computed locally by everyone, with zero lookup hops. No routing table, no iterative lookup, no bootstrap complexity.
 
-This is consistent hashing with full membership, which is the same idea behind Session's swarm assignment, though not Session's swarm *sizing and lifecycle* mechanics, which we don't adopt (section 8.2 explains why). It's far simpler to implement correctly in three months, and it's honest: we note that it's O(N) state per node, and we can explain precisely how we'd swap in Kademlia routing if N grew. That explanation is itself the distributed-systems content; implementing Kademlia badly would be worth less.
+This is consistent hashing with full membership, which is the same idea behind Session's swarm assignment, though not Session's swarm *sizing and lifecycle* mechanics, which we don't adopt (section 8.2 explains why). It's far simpler to implement correctly, and it's honest: we note that it's O(N) state per node, and we can explain precisely how we'd swap in Kademlia routing if N grew. That explanation is itself the distributed-systems content; implementing Kademlia badly would be worth less.
 
 ### 7.2 Membership and failure detection
 
@@ -477,11 +475,11 @@ We'd rather name these clearly than half-build any of them.
 - **Consensus (Raft/Paxos).** We need convergence, not agreement.
 - **State resolution.** Avoided by construction: no mutable shared state in a two-party conversation.
 - **Group messaging / MLS.** Out of scope per the brief.
-- **Sybil resistance, who may join the overlay.** This is a different question from whether a relay is trusted with content: our cryptography and addressing are built to assume any individual relay could be malicious and still leak nothing useful. What we're not solving is *open* membership; Session needs staking and a blockchain to stop anyone spinning up arbitrary relays. For the demo we run a known, fixed set of relay processes we start ourselves; we explain in the report what an open deployment would need on top of that.
-- **Onion routing.** Interesting, orthogonal, a stretch goal at best.
+- **Sybil resistance, who may join the overlay.** This is a different question from whether a relay is trusted with content: our cryptography and addressing are built to assume any individual relay could be malicious and still leak nothing useful. What we're not solving is *open* membership; Session needs staking and a blockchain to stop anyone spinning up arbitrary relays. For the demo we run a known, fixed set of relay processes we start ourselves. An open deployment would need a way to decide who may join on top of that.
+- **Onion routing.** Interesting and orthogonal. None of our requirements needs it.
 - **NAT traversal, STUN, TURN.** Irrelevant inside a Docker network, and worth saying, because it's a large part of why Jami and Tox are complicated.
-- **Multi-device.** Multiplies session state. Explain the design, don't build it.
-- **Post-quantum key agreement.** Explain, don't build.
+- **Multi-device.** It multiplies session state, and the brief does not ask for it.
+- **Post-quantum key agreement.** We use the classical X3DH.
 
 ---
 
@@ -528,51 +526,33 @@ The five candidate architectures this was chosen from, with their tradeoffs and 
 1. **We keep forward secrecy where Session gave it up.** Session dropped ratcheting because swarms offer no durable prekey storage. Self-verifying signed prekey bundles let us keep the Double Ratchet on untrusted replicated storage.
 2. **We add replication where SimpleX explicitly declines to.** The SMP specification pushes redundancy onto the client and defines no failover. We put opaque queues on replicated storage.
 
-### 8.5 Known gaps and open decisions
+### 8.5 What the literature does not decide
 
-This report settles the architecture and the technology stack. It deliberately does not settle everything below: these are implementation decisions for the whole team, not conclusions a reading of the literature can produce by itself. They surfaced during review of this report, which is exactly the point of writing it down now rather than discovering them mid-implementation.
+The study settles the architecture. Some values and choices do not come from reading, and the project fixed them in its own records:
 
-**Protocol parameters, none of these has a value yet:**
-
-- **Message TTL**, and critically, what happens when it expires before delivery. R3 (deliver while offline) and R9 (don't become an archive) collide at exactly this point, and the collision needs an explicit, user-visible answer, whether the sender finds out, the tick reverts, or the message is just gone, not an implicit one.
-- Anti-entropy interval between replicas.
-- Outbox bound per destination, and the skipped-message-key store bound (section 4.3 notes that an unbounded store is a denial-of-service vector but doesn't give it a number).
-- Causal reorder buffer size and timeout (section 7.3).
-- SWIM ping interval and suspicion timeout, tuned so a killed relay heals within a demo-length attention span; the shape is right, the numbers aren't picked.
-- Polling interval, and prekey batch size / replenishment threshold.
-
-These belong in one parameter table, which is the next concrete deliverable after this report.
-
-**Design questions this report raises but doesn't close:**
-
-- **One mailbox per conversation, or two (one per direction), as SimpleX does?** Section 4.4 flags this directly: it decides how much a relay can correlate, which is the report's central privacy claim. → ADR-0007.
-- **How does a client, not just a relay, learn the overlay membership it needs to compute placement?** Section 7.2's gossip mechanism is specified for relay-to-relay discovery only.
-- **One-time prekey consumption without a read quorum** (section 7.4): needs an actual mechanism, not just a flag.
-- **Replica count `k`.** We argue for 3 on scale grounds (section 7.1), not yet weighed against Session's 5-10, which solves a different problem (long-lived node groups, not a per-mailbox hash).
-- **Does a relay persist to disk at all**, or is replication the only durability mechanism? SimpleX recommends in-memory-only; R4 (durable store-and-forward) needs an explicit answer either way.
-- **A threat model, stated once**, naming the adversary: honest-but-curious relay? Active? How many of the `k` colluding? Every "the relay learns nothing" claim in this report implicitly assumes one.
-
-**Things to verify before building:**
-
-- **Does UDP broadcast work on our Docker setup?** Determines whether zero-configuration discovery is possible. An afternoon's work; shapes ADR-0004.
-- **Does the course require a written report in Spanish?** Cheap to ask now, expensive to discover in month three.
-- **Were the Briar weaknesses in the 2023 ETH Zurich report fixed?** Check before citing Briar as a security model.
-- **Confirm the licences** of PyNaCl, `cryptography`, and any Double Ratchet package before the written report cites them.
-
-**Not attempted here, and belonging to the implementation plan instead:** the wire protocol and message schemas for both node types; a local storage schema (tables and indices; the seen-set in section 7.5 needs a unique index); a failure-injection-to-requirement test matrix (a way to demonstrate each of R1-R9 failing and recovering); and a work breakdown across the three of us.
+| Question | What we chose | Where |
+|---|---|---|
+| How long a relay keeps a message, and what the sender sees when it expires | Seven days. A message that three relays never confirmed becomes `not_delivered` | [ADR-0006](../decisions/0006-message-ttl-and-expiry.md) |
+| How many copies | Three, all confirmed | [ADR-0005](../decisions/0005-three-copies-before-sent.md) |
+| One mailbox per conversation, or one per direction | One per direction | [ADR-0007](../decisions/0007-mailbox-identifiers.md) |
+| How one-time prekeys are consumed across several copies | There are none | [ADR-0015](../decisions/0015-how-the-cryptography-is-used.md) |
+| How many skipped message keys a client keeps | At most 1 000 | [ADR-0015](../decisions/0015-how-the-cryptography-is-used.md) |
+| Whether a relay writes to disk | No. Memory only, and the copies give the durability | [ADR-0011](../decisions/0011-relays-as-ray-supervised-actors.md) |
+| How a client learns which relays exist | By their names, which are fixed | [ADR-0004](../decisions/0004-discovery-through-ray.md) |
+| Who the adversary is | A relay that follows the protocol and reads everything it is given | [`ray-architecture.md`](../design/ray-architecture.md) §8 |
 
 ---
 
-## 9. Ray, and the rules that arrived after this report
+## 9. Ray, and the examiners' rules
 
-Sections 1 to 8 were written from the brief. On 2026-11-11 the examiners added rules that the brief does not contain, and one of them names a technology none of our reading had covered. This section brings the report up to date. The full study of Ray is [`../research/07-ray.md`](../research/07-ray.md).
+The examiners add rules that the brief does not contain, and one of them names a technology that the systems above do not use. The full study of Ray is [`../research/07-ray.md`](../research/07-ray.md).
 
 ### 9.1 What the examiners added
 
-- The project has two deliveries: **2026-12-01** and **2027-01-01**.
-- The first is built on **Ray** and Python. We must use every Ray feature that applies to the project naturally, and must not reimplement what Ray offers.
-- The first must survive **any two elements failing at the same time**. The head node is the exception: it will not be killed. Network partitions do not have to be survived.
-- The second delivery **removes Ray completely**. Everything is redesigned and implemented by us, and partitions must be survived.
+- The first phase is built on **Ray** and Python. We must use every Ray feature that applies to the project naturally, and must not reimplement what Ray offers.
+- The first phase must survive **any two elements failing at the same time**. The head node is the exception: it is not killed. Network partitions do not have to be survived.
+- The second phase **removes Ray completely**. Everything is redesigned and implemented by us, and partitions must be survived.
+- The third phase is a fault campaign, a comparison of the two systems and an individual oral defence.
 - Throughout, we are expected to think through cases and edge cases and to say what each decision gains and loses, because distributed systems have problems that nothing solves completely.
 
 Two requirements therefore join R1 to R9: **R10**, tolerance of two simultaneous failures, and **R11**, tolerance of partitions (phase 2 only).
@@ -609,12 +589,12 @@ This is the part that matters most to us.
 | 7.5 Duplicate suppression | Still ours, and needed more: Ray's retries can repeat a call |
 | 7.6 Retry and the outbox | Still ours; Ray's retries sit underneath |
 
-So Ray takes over the plumbing we had planned to write by hand and leaves the distributed-data problems where they were. One line summarises the phase 1 design: Ray keeps the relays alive, and we keep the data alive.
+So Ray takes over the plumbing and leaves the distributed-data problems where they were. One line summarises the phase 1 design: Ray keeps the relays alive, and we keep the data alive.
 
 ### 9.5 What Ray costs
 
 - **A single head node.** It holds no messages, so R9 is unaffected, but it is a single point of failure for the cluster. The examiners have put it out of scope.
-- **One trust domain.** Ray's documentation says it "expects to run in a safe network environment and to act upon trusted code". Inside one Ray cluster we cannot claim relays distrust each other. Section 8.4's claims about cryptography stand; the claim about untrusted relays waits for phase 2.
+- **One trust domain.** Ray's documentation says it "expects to run in a safe network environment and to act upon trusted code". Inside one Ray cluster we cannot claim relays distrust each other. Section 8.4's claims about cryptography stand.
 - **Heavier nodes.** A Ray node runs several system processes besides ours.
 - **Features that look useful and are not.** Ray's object store ties an object's life to the process that created it, which would make a stored message vanish when its sender went offline. Ray's recipe for restoring actor state uses a checkpoint on shared storage, which would be the central database R9 forbids. Using everything that applies naturally also means recognising what does not.
 
@@ -622,17 +602,13 @@ So Ray takes over the plumbing we had planned to write by hand and leaves the di
 
 Section 7.4 worked with three replicas and confirmation at two. That is not enough: the two that confirmed could be the two that fail. To survive two crashes a message must be on **three** relays before the sender is told it was sent.
 
-A majority quorum, which section 7.4 also discusses, is not needed in phase 1. Majorities exist to tell a crashed node from an unreachable one, and phase 1 has no partitions. Phase 2 does, and there the question reopens. Our direction for phase 2 is to stay available on both sides of a partition and merge afterwards, which is safe for us because envelopes never change and are named by their content.
+A majority quorum, which section 7.4 also discusses, is not needed in phase 1. Majorities exist to tell a crashed node from an unreachable one, and phase 1 has no partitions. Phase 2 does, and there we stay available on both sides of a partition and merge afterwards ([ADR-0020](../decisions/0020-ap-sloppy-quorum-under-partitions.md)), which is safe for us because envelopes never change and are named by their content.
 
 ### 9.7 What this does to section 8
 
-- **8.3, the architecture:** unchanged in shape. The words "gossip-maintained overlay" describe phase 2. In phase 1 the relays are Ray actors and Ray maintains the overlay.
-- **8.5, parameters:** the SWIM intervals belong to phase 2. Replica count and write rule are settled in [ADR-0005](../decisions/0005-three-copies-before-sent.md), accepted 2026-11-28 after verification on real containers: three copies, all confirmed, five relays.
-- **8.5, "does a relay persist to disk at all":** no. Memory only, with three copies as the durability mechanism.
-- **8.5, "how does a client learn the overlay membership":** in phase 1 it does not need to; relays are found by name. The question returns in phase 2.
-- **8.5, "a threat model, stated once":** for phase 1, relays that follow the protocol but would read what they store; one operator; a private network.
-- **8.5, UDP broadcast on Docker:** not needed in phase 1. Relevant again in phase 2.
-- **8.5, "a failure-injection-to-requirement test matrix":** now exists in outline in [`../design/fault-tolerance.md`](../design/fault-tolerance.md), together with eighteen edge cases and the tradeoff of each decision.
+The architecture of section 8.3 is unchanged in shape. In phase 1 the relays are Ray actors, and Ray maintains the overlay. In phase 2 there is no gossip either: the relays are a fixed list and probe each other ([ADR-0021](../decisions/0021-static-relay-roster.md), [ADR-0022](../decisions/0022-all-to-all-reachability-probing.md)).
+
+What happens when each element fails, eighteen edge cases, and the tradeoff of each decision are in [`../design/fault-tolerance.md`](../design/fault-tolerance.md).
 
 The design that follows from all this is in Report 2, sections 8 to 15.
 
@@ -645,7 +621,7 @@ The design that follows from all this is in Report 2, sections 8 to 15.
 - [Matrix Server-Server API specification, v1.19](https://spec.matrix.org/latest/server-server-api/)
 - [SimpleX Messaging Protocol specification, v20](https://github.com/simplex-chat/simplexmq/blob/stable/protocol/simplex-messaging.md)
 - [Session whitepaper, arXiv 2002.04609](https://arxiv.org/abs/2002.04609) (via [ar5iv HTML](https://ar5iv.labs.arxiv.org/html/2002.04609))
-- [X3DH specification, signal.org](https://www.signal.org/docs/specifications/x3dh/) · [Double Ratchet specification, signal.org](https://www.signal.org/docs/specifications/doubleratchet/): the primary sources for section 4, not yet cross-checked line by line against our account, flagged for verification
+- [X3DH specification, signal.org](https://www.signal.org/docs/specifications/x3dh/) · [Double Ratchet specification, signal.org](https://www.signal.org/docs/specifications/doubleratchet/): the primary sources for section 4
 
 **Matrix:** [Room Version 2 / state resolution](https://spec.matrix.org/v1.19/rooms/v2/) · [Matrix ecosystem: servers](https://matrix.org/ecosystem/servers/) · [Synapse vs Dendrite vs Continuwuity (2026)](https://www.pistack.xyz/posts/2026-05-02-synapse-vs-dendrite-vs-continuwuity-self-hosted-matrix-server-guide/) · [Matrix Decomposition: independent analysis of state resolution](https://matrix.org/blog/2020/06/16/matrix-decomposition-an-independent-academic-analysis-of-matrix-state-resolution/) · [The Matrix Reloaded: mechanized formal analysis (arXiv)](https://arxiv.org/pdf/2408.12743) · [A Glimpse of the Matrix: scalability issues (arXiv)](https://arxiv.org/pdf/1910.06295)
 

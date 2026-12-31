@@ -1,12 +1,11 @@
 # ADR-0030: Amend the behavioural contract for partitions
 
-**Status:** accepted 2026-12-21 · **Date:** 2026-12-21 · **Deciders:** Jocdan Lismar López Mantecón, for the team
 **Applies to:** phase 2 · **Amends:** [`../design/behavioral-contract.md`](../design/behavioral-contract.md) §2, §4, §5, under its own §7 change control
 **Inputs:** SDD [§11](../reports/Report3-Native-Software-Design-Document.md) · [ADR-0020](0020-ap-sloppy-quorum-under-partitions.md)
 
 ## Context
 
-The contract was frozen at the phase 1 exit gate (2026-11-26), and is what the
+The contract was frozen at the phase 1 exit gate, and is what the
 methodology says must survive the redesign. Its §6 predicted that removing Ray
 would need no change, and **that prediction held**: no operation, state or
 guarantee mentions Ray. But §5 says "Partition tolerance: not promised", and
@@ -21,7 +20,7 @@ of whether the change was forced by removing Ray. A change forced that way is
 
 ## Decision
 
-**Applied to the contract on 2026-12-21**, with a dated entry in its §7. Changes
+**Applied to the contract**, with a dated entry in its §7. Changes
 1 and 2 are marked there as holding for the native implementation only, since
 the same contract also measures phase 1:
 
@@ -41,8 +40,7 @@ the same contract also measures phase 1:
 4. **§2, `409`.** "No relay has this contact's prekey bundle" becomes "no
    relay this client can reach has this contact's prekey bundle".
 
-5. **§4 guarantee 5 and §5, the metadata claim (a correction, added after the
-   second review).** §5 says a relay "can link a pair over time. It cannot
+5. **§4 guarantee 5 and §5, the metadata claim (a correction).** §5 says a relay "can link a pair over time. It cannot
    tell who they are". That has been **false since ADR-0018**: the ack
    credential carries the sender's user id in the clear, next to the signer's
    public key, whose hash is the recipient's id. The first envelopes of a
@@ -54,9 +52,9 @@ the same contract also measures phase 1:
      of the content".
 
    This correction is not forced by removing Ray. It is a phase 1 inaccuracy,
-   like the 2026-11-28 correction of `not_delivered`.
+   like the correction of `not_delivered`.
 
-6. **§4 guarantee 4, ordering (a correction, added while writing Report 4).**
+6. **§4 guarantee 4, ordering (a correction).**
    "Both clients display the same order for the same conversation" is true when
    both hold the same messages. After a message is permanently lost, the
    recipient releases what followed it with a gap marker, and may place it
@@ -96,6 +94,3 @@ which is the finding the methodology asked us to check.
 
 ### Risks
 - The minority-side behaviour (received while the sender sees `pending`) surprises a reader. Stated explicitly in the new §5 row.
-
-## Assumptions and open questions
-- None.

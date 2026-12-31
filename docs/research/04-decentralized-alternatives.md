@@ -1,7 +1,5 @@
 # 04 · The Fourth Family — Systems That Actually Solve Our Problem
 
-**Status:** research note · **Date:** 2026-11-10
-
 The brief names WhatsApp, Matrix and Signal. None of them solves our exact problem: *deliver to an offline recipient, with no permanent central database of history.* WhatsApp has a centre. Matrix keeps permanent per-server history. Signal has a centre.
 
 The systems below do solve it, each differently. **This is where our architecture comes from.** The two most important are **Session** (DHT swarms with replicated, TTL-bounded mailboxes) and **SimpleX** (opaque unidirectional queues with no user identifiers at all).
@@ -51,7 +49,7 @@ The systems below do solve it, each differently. **This is where our architectur
 ### What we take from Session
 
 **Adopt:** deterministic swarm assignment computed locally from a node list; `N_min`/`N_target`/`N_max` with starvation-stealing and dissolution; push-on-join record sync; error-driven mapping repair; signed, timestamped, replay-windowed retrieval requests; TTL-bounded storage; namespaces.
-**Reject:** abandoning the ratchet; token staking (no blockchain in this project — Sybil resistance will be out of scope and declared as such); onion routing as a requirement (interesting stretch goal, not core).
+**Reject:** abandoning the ratchet; token staking (no blockchain in this project, so Sybil resistance is out of scope); onion routing (none of our requirements needs it).
 **Fill in ourselves:** replication factor and write quorum, partial-propagation consistency, storage auditing, default TTLs.
 
 ---
