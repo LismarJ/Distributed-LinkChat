@@ -103,7 +103,7 @@ This is the part the examiners will press hardest. Read it slowly, with the test
 3. `src/linkchat/core/client/receiver.py`: fetch, merge, decrypt, commit, *then* acknowledge. The order matters: if the client acknowledges before it commits, a crash loses the message.
 4. `src/linkchat/core/client/ordering.py`: a two-element vector clock plus a predecessor reference. Ordering never uses timestamps. Read the gap rule: a message whose predecessor never arrives is released after a timeout, marked as a gap.
 5. `src/linkchat/core/client/client.py`: the façade that wires the above together. `DEFAULT_TTL_S` lives here.
-6. `src/linkchat/core/client/mailbox_ids.py` and [`0007-mailbox-identifiers.md`](../decisions/0007-mailbox-identifiers.md): one mailbox per *direction* of a conversation, so a client never reads its own messages back.
+6. `src/linkchat/core/mailbox_ids.py` and [`0007-mailbox-identifiers.md`](../decisions/0007-mailbox-identifiers.md): one mailbox per *direction* of a conversation, so a client never reads its own messages back.
 7. `src/linkchat/core/client/overlay.py` and `events.py`: the relay view and the change notifications the UI uses.
 
 **Exercise:** kill a client in the middle of a send (the `client-mid-send` scenario does this). What survives? (The outbox row, so the send resumes on restart; the recipient sees one copy.)
@@ -120,7 +120,7 @@ Do not skim this. The examiners said: whoever integrates a library must read its
 2. [`0015-how-the-cryptography-is-used.md`](../decisions/0015-how-the-cryptography-is-used.md): the choices we made *on top of* the library (no one-time prekeys; bundles bound to the user id; a fixed envelope).
 3. `src/linkchat/core/crypto/identity.py`: the identity key and the UserId, which is the BLAKE2b-256 hash of the public key. Self-certifying: holding the key proves the id.
 4. `src/linkchat/core/crypto/bundle.py`: the signed prekey bundle relays hold. Relays refuse a bundle whose key does not hash to the user id.
-5. `src/linkchat/core/crypto/sessions.py`, `channel.py`, `suite.py`: session state in SQLite, the encrypt/decrypt channel, and the glue to the library.
+5. `src/linkchat/core/crypto/sessions.py`, `src/linkchat/core/client/channel.py`, `src/linkchat/core/crypto/suite.py`: session state in SQLite, the encrypt/decrypt channel, and the glue to the library.
 6. `src/linkchat/core/crypto/wire.py`: the exact byte layout of an envelope (the table in [`0008`](../decisions/0008-relay-interface-and-envelope-format.md)). The first 98 bytes are authenticated, so a relay that edits them breaks decryption.
 7. `src/linkchat/core/crypto/acks.py` and [`0018-signed-acknowledgements.md`](../decisions/0018-signed-acknowledgements.md): only the recipient can delete their mail. Knowing both user ids is not enough.
 
