@@ -1,7 +1,6 @@
 # ADR-0020: Under partitions, stay available: three distinct relays, sloppy quorum, merge by union
 
-**Status:** accepted 2026-12-21 · **Date:** 2026-12-21 · **Deciders:** Jocdan Lismar López Mantecón, for the team
-**Amended 2026-12-22 by [ADR-0033](0033-simplify-the-phase-2-design.md):** there are no tombstones. A `store` of a message already read is simply kept again, and counts as a confirmation. The two sides still merge by union, and a deletion that missed one side is repeated by the recipient.
+**Amended by [ADR-0033](0033-simplify-the-phase-2-design.md):** there are no tombstones. A `store` of a message already read is simply kept again, and counts as a confirmation. The two sides still merge by union, and a deletion that missed one side is repeated by the recipient.
 **Applies to:** phase 2 · **Supersedes, for phase 2:** [ADR-0005](0005-three-copies-before-sent.md) (whose rule survives; its "not partition-safe" caveat is what this ADR answers)
 **Inputs:** SDD [§7.5, §7.9, §10](../reports/Report3-Native-Software-Design-Document.md) · research [§1](../research/08-native-runtime-options.md)
 
@@ -72,6 +71,6 @@ that both sides must remain writable" but requires stating the trade-off.
 ### Risks
 - Copies outside their primaries must be moved back without ever dropping below three. That is [ADR-0024](0024-repair-converges-to-the-target-set.md)'s job, and the risk is a bug there. Mitigated by a seeded fuzz with a planted bug.
 
-## Assumptions and open questions
-- Assumes relays fail by crashing and do not lie (A7 in the SDD).
-- Open: none specific to this decision.
+## Assumptions
+
+- Relays fail by crashing and do not lie (A7 in the SDD).

@@ -25,7 +25,7 @@ If any of these files don't exist, **proceed silently**. The `/domain-modeling` 
 └── src/linkchat/
 ```
 
-An ADR here has a `**Status:** … · **Date:** … · **Deciders:** …` line under its title. Copy the form of the newest one, take the next number, and add it to the index in `docs/README.md`.
+An ADR here has no status, date or author line: a record in `main` is accepted, and git has the rest. Under its title it says which phase it applies to, and which records it amends or replaces. One that is replaced says so there. Copy the form of the newest one, take the next number, and add it to the index in `docs/README.md`.
 
 ## Use the glossary's vocabulary
 

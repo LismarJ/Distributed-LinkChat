@@ -1,14 +1,13 @@
 # ADR-0032: Freeze the phase 2 interfaces as code, with thirteen corrections to the design
 
-**Status:** accepted 2026-12-22 by both developers · **Date:** 2026-12-22 · **Deciders:** the team (both developers)
-**Amended 2026-12-22 by [ADR-0033](0033-simplify-the-phase-2-design.md):** corrections 3 (the expiry of tombstones) and 6 (a `wait` over its limit) have nothing left to correct, and the work classes became one limit. The [freeze document](../design/phase-2-interface-freeze.md) is up to date.
+**Amended by [ADR-0033](0033-simplify-the-phase-2-design.md):** corrections 3 (the expiry of tombstones) and 6 (a `wait` over its limit) have nothing left to correct, and the work classes became one limit. The [freeze document](../design/phase-2-interface-freeze.md) is up to date.
 **Applies to:** phase 2 · **Refines:** [ADR-0008](0008-relay-interface-and-envelope-format.md) (the ports), [ADR-0023](0023-asyncio-tcp-wire-protocol.md) (the wire), [ADR-0024](0024-repair-converges-to-the-target-set.md) (repair)
 **Inputs:** SDD [§7.8, §7.14, §8](../reports/Report3-Native-Software-Design-Document.md) · [blueprint](../planning/phase-2-blueprint.md) S0, task 4
 **Result:** [`../design/phase-2-interface-freeze.md`](../design/phase-2-interface-freeze.md)
 
 ## Context
 
-Two developers start in parallel on 22 December. Dev B's first step (S2a) needs
+Two developers work in parallel. Dev B's first step (S2a) needs
 the new port types on its first day, but the blueprint creates them in Dev A's
 first step (S1), merged a day later. Phase 1 solved the same problem at gate G0 by
 committing `core/ports.py` before either side started.
@@ -19,9 +18,8 @@ SDD §8 could not be built as written. Some of the gaps would have lost messages
 ## Decision
 
 1. **The freeze is code wherever code can express it**: types, signatures, limits, the
-   operation and error tables, the roster and the two digests. It lands now, before S1
-   and S2a. Tests pin it. Message bodies, logs, commands and the parts not written yet
-   are in the freeze document.
+   operation and error tables, the roster and the two digests. It lands before S1
+   and S2a. Tests pin it. Message bodies, logs and commands are in the freeze document.
 2. **Definitions only.** No graded mechanism is written here.
 3. **`native/contracts.py` is the seam** between the two developers: `RelayService`
    (Dev A implements, Dev B calls), and `StartServer`, `ConnectPeers` and
@@ -51,7 +49,7 @@ SDD §8 could not be built as written. Some of the gaps would have lost messages
 | Step | Change | Why |
 |---|---|---|
 | S0 | Lands the types of S1's tasks 1 and 8, except the relay names | S2a needs them at once |
-| S1 | Gains `MailboxStore.entries`, `mailboxes` and per-record `absorb` outcomes, from S5 | S5f needs them on 27 December, before S5 is merged |
+| S1 | Gains `MailboxStore.entries`, `mailboxes` and per-record `absorb` outcomes, from S5 | S5f needs them before S5 is merged |
 | S1 | `send_to_three` counts only accepted outcomes. `store` also refuses an expiry that is not finite: `NaN` is stored today, never expires and uses the quota (reproduced) | Correction 7, R9 |
 | S1 | `ring.py` and `MailboxStore` take the relay names, not a `Roster` | A client has only `directory.relay_names` |
 | S1 | The receiver drops invalid copies before merging, from S4 | Dev A changes `receiver.py` in S3 while Dev B works on S4 |
@@ -63,7 +61,7 @@ SDD §8 could not be built as written. Some of the gaps would have lost messages
 | S5 | Ports `test_fuzz_two_failures.py` to the new repair rounds | It calls `handoff_round`, which S5 deletes |
 | S6 | Waits for "converged", not for `under_replicated == 0` | Correction 10 |
 
-**Done early, on 2026-12-22**, because the defects are in code that already runs:
+**Done before the other steps**, because the defects were in code that already ran:
 the S1 rows on accepted outcomes, expiry, invalid copies, acknowledgements, `fetch` and
 the log, and the bundle size of S4. The message and tombstone lifetimes of S1's task 6
 came with them, since the expiry limit depends on them. Each has a test that failed
@@ -75,8 +73,7 @@ Now `handoff` raises `MailboxFull` if any record was not taken. The same review 
 that the limit on expiry must apply to `store` only, not between relays, so SDD §7.7 was
 corrected.
 
-S2a grows and S3 shrinks by the same work. S1 gains some work and loses some. The
-team has not re-estimated any step.
+S2a grows and S3 shrinks by the same work. S1 gains some work and loses some.
 
 ## Alternatives considered
 
@@ -98,12 +95,12 @@ team has not re-estimated any step.
 ## Consequences
 
 ### Positive
-- Both developers can start at the same time, and neither waits for the other before 24 December.
+- Both developers can start at the same time, and neither waits for the other in the first steps.
 - A changed interface fails a test instead of failing at the merge.
 
 ### Negative
-- Until S1 deletes them, the Ray adapters carry stubs that raise `NotImplementedError` for the new peer calls.
-- `RelayPeers` briefly has both the old and the new methods.
+- Until S1 deleted them, the Ray adapters carried stubs that raised `NotImplementedError` for the new peer calls.
+- `RelayPeers` had both the old and the new methods until S5.
 
 ### Risks
 - **An interface is still wrong.** The freeze document §10 says how to change one: small, agreed, and in its own pull request.
@@ -113,14 +110,13 @@ team has not re-estimated any step.
 
 - A throwaway stub of each side, written against the frozen files only, exchanged
   `probe`, `digest`, `push` and `fetch_ids` over localhost, and refused a wrong roster.
-- One independent review read the freeze as each developer. It found seven gaps, all
+- A review read the freeze from the side of each developer. It found seven gaps, all
   fixed: among them the unsplit acknowledgements and the server not knowing its own name.
 - Seven deliberate interface changes, made in a copy, were each caught by the tests.
 
 ## Follow-up: Report 4
 
-Report 4 is the submission, so it was left alone until this was accepted. Changed on
-2026-12-22:
+These parts of Report 4 changed with this decision:
 - **§3.6**, the protocol row and "When something fails": relays compare fingerprints in every call between them, not only in probes.
 - **§3.9**: 16 status requests **and probes**.
 - **§3.11**, step 3: the limit on expiry applies to what a client stores, not to copies between relays.
@@ -128,9 +124,3 @@ Report 4 is the submission, so it was left alone until this was accepted. Change
 - **§3.14**, step 2: the answer names the mailboxes that match, and gives the expiry of each tombstone.
 - **§4.2**: the field is `mailbox_id`.
 - **§3.16**: `under_replicated` returning to zero shows that repair has finished only once every relay has noticed the failure. `status` also gives the last epoch seen from each relay.
-
-## Assumptions and open questions
-
-F1 to F7 in the [freeze document](../design/phase-2-interface-freeze.md) §2. F2 was
-answered with this decision: Dev B writes `peers.py`. Still needed before coding: who
-is Dev A and who is Dev B (F1).

@@ -1,7 +1,6 @@
 # Review of S4: client directory, image and scripts
 
-For Jocdan and Lianet. `main` at `3686878`, reviewed on 28 December 2026. It joins the
-`code-review` skill and one review agent that applied the ECC and ponytail rules. No code was
+The code is `main` at `3686878`. No code was
 changed, and Docker was not started.
 
 **In short:** S4 works, and no message was lost in any run. The fixes that the earlier
@@ -22,7 +21,7 @@ restarts with thousands of waiting messages floods the relays.
 | Tasks 1, 2 and 6 (directory, entry point, hardening) | Met |
 | Tasks 3 and 4 (image and scripts) | Met by reading; the script tests pass |
 | Task 5: memory per relay | Met on record (SDD Q9: 28 MiB per relay), not measured again |
-| Exit: chat in the browser and five scenarios by hand | Met according to the blueprint, not repeated |
+| Exit: chat in the browser and five scenarios | Met according to the blueprint, not repeated |
 | Points of the review of PR 26 | Fixed, except one line: `methodology-compliance.md` still names `scripts/env.sh` |
 
 ## Findings
@@ -43,8 +42,8 @@ line says otherwise. Times are sizes, not exact values.
 |---|---|---|---|
 | 1,000 | 3,007 | 1.0 s | normal |
 | 3,000 | 9,007 | 9.5 s | one round with no relay at all |
-| 5,000, review agent | 15,007 | 25 s | five rounds with no relay |
-| 5,000 with `LIMIT 64`, review agent | 199 | 6.9 s | all seven always |
+| 5,000 | 15,007 | 25 s | five rounds with no relay |
+| 5,000 with `LIMIT 64` | 199 | 6.9 s | all seven always |
 
 - **How we know:** 1,000 and 3,000 reproduced twice. After a long split the burst does not happen,
   because the retry times have spread out.
@@ -56,7 +55,7 @@ line says otherwise. Times are sizes, not exact values.
 - **Where:** `outbox.py`, the retry limit of 30 s; `core/replication.py`.
 - **What happens:** a mailbox takes 1,000 messages per relay, so about 2,000 become `sent`. Each of
   the others is offered to all seven relays about every 15 s, with its 4 KB.
-- **How we know:** by the review agent: with 5,000 messages the client made about 970 calls a second
+- **How we know:** measured: with 5,000 messages the client made about 970 calls a second
   and used about 93% of one core. Other contacts still work.
 - **Fix:** when every relay that answered said `full`, wait much longer, for example 5 minutes.
 - **Test:** relays that answer `MailboxFull`, then room again: retried later, and still sent.

@@ -1,6 +1,5 @@
 # ADR-0035: Relays name a copy by its expiry too
 
-**Status:** proposed 2026-12-28. The code and its tests are written. It changes frozen rules, so the other developer has to agree before it merges ([freeze](../design/phase-2-interface-freeze.md) §10) · **Date:** 2026-12-28 · **Deciders:** both developers
 **Applies to:** phase 2 · **Amends:** [ADR-0008](0008-relay-interface-and-envelope-format.md) (what an envelope id is) and rule 7 of the freeze
 **Comes from:** the [review of S0](../reports/phase-2-review/S0-review.md), findings 1 and 2
 
@@ -89,11 +88,13 @@ Each of the eleven conditions involved was removed in turn, and a test failed ev
 - **An outsider who never stops can still delay new mail**, by up to 63 rounds, and needs only one
   saved envelope for it. Last row of the evidence: slower than before for that one attack. We prefer a
   delay to a loss.
+- **A relay that ignores the skip list** and always gives the same full answer holds back the mail of
+  the others for 63 rounds, a second each. Measured on the fake network: the message came in round 64.
+- After those 63 rounds, a client with a long backlog can lose messages
+  ([K52](../KNOWN-ISSUES.md)).
 - It did not fix [K33](../KNOWN-ISSUES.md), and did not make it worse. A later change fixed it.
 
-## Assumptions and open questions
+## Checked on containers
 
-| # | Assumption or question | Owner | By |
-|---|---|---|---|
-| 1 | The other developer agrees to change the id, rule 7 and `WIRE_VERSION` | Dev B | The review |
-| 2 | The scenarios give the same results on containers. They were not run: there was no Docker on the machine | Both | Before the merge |
+The 23 scenarios of `scripts/native/scenario.sh` pass with this change
+([logs](../experiments/runs/)).

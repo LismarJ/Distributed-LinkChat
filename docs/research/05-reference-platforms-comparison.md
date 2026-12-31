@@ -1,6 +1,5 @@
 # 05 · The Three Reference Platforms — Study and Deep Comparison
 
-**Status:** research note · **Date:** 2026-11-10
 **Scope:** WhatsApp, Matrix and Signal — the three systems the brief names for architectural comparison. Studied individually in [`01-whatsapp.md`](01-whatsapp.md), [`02-matrix.md`](02-matrix.md) and [`03-signal.md`](03-signal.md); compared here dimension by dimension.
 
 > **A note on evidence.** The three are not equally knowable. **Matrix** has a public, versioned specification we read directly — its claims here are spec-backed. **Signal** publishes its protocol specifications and all of its source code — its claims are strong. **WhatsApp** publishes an encryption white paper and almost nothing else; its architecture is reconstructed from secondary sources that contradict each other, so every WhatsApp row below should be read as *"commonly reported"*. We will state this distinction explicitly in the defense; it is itself a finding about the field.
@@ -184,7 +183,7 @@ Improve on: metadata — address messages to **opaque mailbox identifiers** so a
 
 > Matrix's decentralization and causal event model, with WhatsApp's and Signal's amnesiac queue semantics, Signal's cryptography, and Session's replicated-swarm mailboxes — addressed the SimpleX way, so relays hold padded ciphertext for opaque mailboxes under a TTL and can reconstruct nothing.
 
-Architecture candidates built on this synthesis, with their tradeoffs, are in [`../design/architecture-options.md`](../design/architecture-options.md).
+The architectures built on this synthesis, with their tradeoffs, are in [`../design/architecture-options.md`](../design/architecture-options.md).
 
 ---
 

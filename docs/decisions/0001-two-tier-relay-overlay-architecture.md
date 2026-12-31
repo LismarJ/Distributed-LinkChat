@@ -1,9 +1,9 @@
 # ADR-0001 — Two-tier relay overlay with swarm-replicated, TTL-bounded mailboxes
 
-**Status:** accepted · **Date:** 2026-11-10 · **Deciders:** project team
-**Amended 2026-11-11:** the project now has two phases ([ADR-0010](0010-build-phase-1-on-ray.md)). The two-tier design stands in both.
-- **Phase 1 (Ray, due 2026-12-01).** Membership, transport and supervision come from Ray ([ADR-0004](0004-discovery-through-ray.md), [ADR-0011](0011-relays-as-ray-supervised-actors.md)). "W = 2" below is replaced by three confirmed copies, to tolerate two simultaneous failures ([ADR-0005](0005-three-copies-before-sent.md)). Relays are not "mutually distrusting" inside one Ray cluster. The option D fallback is not built, since phase 1 does not tolerate partitions.
-- **Phase 2 (no Ray, due 2027-01-01).** The mechanisms listed below (gossip membership, failure detection, placement over a live membership view, our own transport) are the starting point, to be revised for partition tolerance ([`../planning/phase-plan.md`](../planning/phase-plan.md)).
+**Amended:** the two-tier design stands in both phases, and each phase builds it with its own mechanisms.
+
+- **Phase 1 (Ray).** Membership, transport and supervision come from Ray ([ADR-0004](0004-discovery-through-ray.md), [ADR-0011](0011-relays-as-ray-supervised-actors.md)). A message is confirmed by three relays and not by two ([ADR-0005](0005-three-copies-before-sent.md)). All the nodes of a Ray cluster trust each other. The option D fallback is not built.
+- **Phase 2 (no Ray).** The relays are a fixed list and probe each other ([ADR-0021](0021-static-relay-roster.md), [ADR-0022](0022-all-to-all-reachability-probing.md)), over our own transport ([ADR-0023](0023-asyncio-tcp-wire-protocol.md)). Three relays confirm a message, also during a partition ([ADR-0020](0020-ap-sloppy-quorum-under-partitions.md)). The option D fallback is not built.
 
 ## Context
 
@@ -54,19 +54,18 @@ Defining mechanisms:
 
 **Negative / risks**
 
-- Highest implementation cost of the five options. Mitigation: a thin vertical slice first (two clients, one relay, unreplicated, no ratchet), then replication and gossip, then the ratchet, then churn and anti-entropy.
+- Highest implementation cost of the five options.
 - Two node types means two deployment stories and more Docker plumbing.
 - Eventual consistency of the membership view allows a write to a stale swarm. Mitigated by error-driven mapping repair (a relay no longer responsible replies with the current swarm) plus periodic anti-entropy.
 - Polling is inefficient, as Session's authors concede. Mitigated with long-lived subscriptions while the client is connected.
 
-**Explicitly out of scope** — to be stated at the defense rather than half-built: consensus (Raft/Paxos), Matrix-style state resolution (avoided by construction, since 1:1 conversations have no mutable shared state), group messaging / MLS, Sybil resistance, onion routing, NAT traversal, multi-device, post-quantum key agreement.
+**Out of scope:** consensus (Raft/Paxos), Matrix-style state resolution (avoided by construction, since 1:1 conversations have no mutable shared state), group messaging / MLS, Sybil resistance, onion routing, NAT traversal, multi-device, post-quantum key agreement.
 
-## Follow-ups
+## Related decisions
 
-- ADR-0002 — implementation stack
-- ADR-0004 — discovery mechanism, after the week-1 multicast spike on Docker Desktop / WSL2
-- ADR-0005 — replication factor R and write quorum W (provisionally 3 and 2)
-- ADR-0006 — default TTL and the retry/backoff/drop policy the Matrix spec leaves undefined
-- ADR-0007 — mailbox identifier derivation (the opaque-addressing scheme)
-- ADR-0008 — wire protocol encoding and framing
-- Decide whether the Option D gossip fallback is in scope for v1
+- [ADR-0002](0002-python-backend-react-frontend.md): the implementation stack
+- [ADR-0004](0004-discovery-through-ray.md): discovery
+- [ADR-0005](0005-three-copies-before-sent.md): the number of copies and the write rule
+- [ADR-0006](0006-message-ttl-and-expiry.md): the time to live, and the retry policy that the Matrix specification leaves undefined
+- [ADR-0007](0007-mailbox-identifiers.md): how a mailbox identifier is derived
+- [ADR-0008](0008-relay-interface-and-envelope-format.md): the relay interface and the envelope

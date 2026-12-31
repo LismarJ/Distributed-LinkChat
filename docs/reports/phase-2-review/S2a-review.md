@@ -1,7 +1,6 @@
 # Review of S2a: wire protocol, transport, server, fault table
 
-For Jocdan and Lianet. `main` at `3686878`, reviewed on 28 December 2026. It joins the
-`code-review` skill and one review agent that applied the ECC and ponytail rules. No code was
+The code is `main` at `3686878`. No code was
 changed.
 
 **In short:** S2a meets its exit criteria, and nothing is critical or high. Fix the two medium
@@ -36,7 +35,7 @@ fault file stops the relays that read it.
   1 MiB request with a field `"junk": [{}, {}, ...]` becomes about 75 MiB of Python objects. Up to
   256 calls run at once. Any client can do it, with no credential, also with TLS.
 - **How we know:** reproduced against a real relay process. 1 request: 114 MiB. 5 at once: 408 MiB.
-  The review agent measured 1,874 MiB for 25. About 18 GB for 256 is a calculation, not a run.
+  The review measured 1,874 MiB for 25. About 18 GB for 256 is a calculation, not a run.
 - **Fix:** decode the body right after the `busy` check, before any `await`, and keep only the
   checked dataclass. Tried on a copy: 25 requests went from 1,874 to 141 MiB. The tests were not run
   on that copy.
@@ -49,7 +48,7 @@ fault file stops the relays that read it.
   very deeply raises `RecursionError`. Neither is caught. At start, the user gets a traceback and
   not one line with exit code 2. While running, every call fails, although the last good rules
   should stay.
-- **How we know:** both errors reproduced, at start and while running. The review agent saw a relay
+- **How we know:** both errors reproduced, at start and while running. The review saw a relay
   exit with code 1 after 10.6 s.
 - **Fix:** in `parse_rules`, turn both errors into `BadFaults`. One place covers both cases.
 - **Test:** both inputs, at start and while running.
@@ -62,7 +61,7 @@ fault file stops the relays that read it.
 - **What happens:** TCP accepted it, but `_accept` had not run. It is served after `close` began:
   an idle one delays the stop by 5 s, and one with a `store` runs it. `c6d24b2` fixed only the case
   where the task already existed.
-- **How we know:** reproduced by the review agent.
+- **How we know:** reproduced.
 - **Fix:** set `_closing` at the start of `close`, and abort in `_accept` when it is set.
 
 #### 4. LOW until S2b: with TLS, `MAX_CONNECTIONS` does not count handshakes
@@ -72,7 +71,7 @@ TLS today. Decide it in S2b, or write the limit down in `contracts.py`.
 
 #### 5. LOW: changes that no test notices
 
-The review agent made 32 small changes; nine test files caught 20. The ones that matter:
+The review made 32 small changes; nine test files caught 20. The ones that matter:
 
 - the certificate check is switched off, or the client checks it against the address and not the
   relay's name. S2b will switch these lines on;

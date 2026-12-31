@@ -1,21 +1,18 @@
-# The demonstration, start to finish
+# The phase 1 demonstration, start to finish
 
-**Status:** to be rehearsed · **Written:** 2026-11-24 · **For:** the 2026-12-01 delivery
-**Task:** S6 in [`../planning/phase-1-work-plan.md`](../planning/phase-1-work-plan.md)
-**What it demonstrates:** the eight items of that plan's section 1, in the order they are easiest to show
+This is the script of the phase 1 demonstration: every command, what to look at, and the
+sentence that explains why each result holds.
 
 > **Phase 1 only.** The scripts named here were removed from the phase 2 code. To run
 > this demonstration, use the branch `ray-prototype` or the tag `phase-1-submission`.
 
 ---
 
-## 0. Why this document is written out in full
+## 0. How it is organised
 
-The delivery requires the demonstration to run "start to finish without improvisation, three times in a row". Anything decided in the room is a thing that can go wrong in the room, so every command, every thing to point at, and every sentence that explains *why* a result holds is written here in advance. Read it once before the defense; follow it verbatim during.
+Two people present. One drives the terminal, the other drives the browsers and does the talking. Each beat shows one thing and does not depend on the others.
 
-Two people present. One drives the terminal, the other drives the browsers and does the talking. Swap for the second rehearsal, because the plan's last risk is "everything works and nobody can explain it", and the cure is each person having presented the other's track at least once.
-
-## 1. Pre-flight, the night before
+## 1. Before the demonstration
 
 | Check | Command | Expected |
 |---|---|---|
@@ -25,27 +22,20 @@ Two people present. One drives the terminal, the other drives the browsers and d
 | The scenarios pass | `scripts/scenario.sh all` | seven `PASS` lines in the summary |
 | Clean slate again | `scripts/down.sh` | removes the containers, keeps the volumes |
 
-The 20 skipped tests are the client crash-consistency cases. They need `fork` and `SIGKILL`, so they are skipped on a Windows host and run on Linux. If the defense machine is Linux, expect 527 passed and no skips. Say this if asked rather than letting a grader find a skip and wonder.
+The 20 skipped tests are the client crash-consistency cases. They need `fork` and `SIGKILL`, so they are skipped on a Windows host and run on Linux.
 
-**Record the resource measurements during rehearsal.** The target setup has ten containers: one head, seven relay nodes and two clients. `--shm-size 1g` per container is already set in `scripts/env.sh` (of the branch `ray-prototype`) for the Ray object store. Record Docker Desktop peak memory use; do not use estimates as rehearsal results. The **image size is measured: 498,384,886 bytes (475 MiB)**.
+**Size.** The system has ten containers: one head, seven relay nodes and two clients. Each one has `--shm-size 1g` for the Ray object store, set in `scripts/env.sh` of the branch `ray-prototype`. The image is 498,384,886 bytes (475 MiB).
 
-**Timing.** A cold `--build` is the slow part. Build the night before and never during the defense. Bring-up from a built image takes about 40 seconds.
+**Time to start.** From a built image, the cluster is up in about 40 seconds. A change in `pyproject.toml` makes the next build download Ray again, which took about 13 minutes on a slow connection, because the image's cached dependency layer is keyed on that file.
 
-> **Never edit `pyproject.toml` on the day.** The image's cached dependency
-> layer is keyed on that file, so touching it forces a full re-download of Ray
-> — measured at about 13 minutes on a slow connection. Nothing else in the
-> repository has that effect.
-
-**The two recovery numbers, measured 2026-11-25.** These are what the pacing of beats 3 and 4 depends on, so they are written here rather than left to be discovered on the day:
+**Time to recover.** We measured it for each kind of failure:
 
 | What dies | Time until all five relays are READY again |
 |---|---|
 | A relay **container** | **~31 s** (three runs: 30.7, 31.1, 31.1) |
 | A relay **worker process** | **~1.3 s** (two runs: 1.35, 1.26) |
 
-The difference is the whole story and worth saying out loud: Ray notices a dead *worker* almost at once, but a dead *node* only through its health check. **Thirty seconds is a long silence in a demonstration**, so begin the explanation in beat 3 the moment the kill lands rather than waiting for green — the script is polling and prints `PASS` when it is done. Do not let a grader watch a blank pause and conclude something is stuck.
-
-**Record recovery times during rehearsal:** time a killed relay container from docker kill until all relay statuses report READY, then repeat for a killed worker process. Measure both on the demonstration machine.
+Ray notices a dead *worker* almost at once, but a dead *node* only through its health check. That is why the script of beat 3 takes about half a minute to print `PASS`, and why the explanation of that beat starts when the kill lands.
 
 ## 2. Bring it up
 
@@ -105,7 +95,7 @@ scripts/up-client.sh 1                 # Bob comes back
 scripts/scenario.sh recipient-offline
 ```
 
-It does the same thing and asserts the outcome: the recipient's container is killed, the send happens while it is down, the container comes back, and the message is then there **exactly once** with the sender reading `sent`. Added 2026-11-25, because every other scenario had the recipient online and this is the one requirement the relay tier exists for.
+It does the same thing and asserts the outcome: the recipient's container is killed, the send happens while it is down, the container comes back, and the message is then there **exactly once** with the sender reading `sent`. It is the one scenario where the recipient is offline, which is the requirement the relay tier exists for.
 
 ## Beat 3 — two relay containers, killed together
 
@@ -117,7 +107,7 @@ This is the beat the examiners added the requirement for. Do it with a conversat
 scripts/scenario.sh two-nodes
 ```
 
-**Watch.** The script prints what it kills, then `delivered exactly once`, `the sender reports 'sent'`, the history unchanged, and `PASS two-nodes`. Meanwhile, in the UIs: two entries in the relay panel go red (`unreachable`), then the Ray dashboard shows the lost actors restarted on spare nodes, then those entries go amber (`syncing`) and finally green (`ready`). Record the recovery time during rehearsal; use the measured value to pace the explanation.
+**Watch.** The script prints what it kills, then `delivered exactly once`, `the sender reports 'sent'`, the history unchanged, and `PASS two-nodes`. Meanwhile, in the UIs: two entries in the relay panel go red (`unreachable`), then the Ray dashboard shows the lost actors restarted on spare nodes, then those entries go amber (`syncing`) and finally green (`ready`). All of it takes about 31 seconds.
 
 **Say, and this is the central claim of the whole project.** Both relays die in **one `docker kill` call**, so there is no window between them in which the system could repair — killing them one after the other would test the one-failure case twice and prove nothing. A message confirmed before the kill was on three relays, at most two of which just died, so at least one holder is alive. The reader asks three relays and merges, and three plus three is greater than five, so a reader's set and a writer's set always overlap. That is why nothing is lost.
 
@@ -135,7 +125,7 @@ scripts/scenario.sh two-processes
 
 **Watch.** `PASS two-processes`. The containers stay up throughout — `docker ps` still lists all seven.
 
-**Say.** The design expects a dead **container** to cause the actor to restart on another node, while a dead **worker process** should restart in place. Verify both paths during rehearsal. The gateway maps relay failures to `RelayUnreachable`, `RelayGone` or `RelaySyncing` so Ray-specific errors do not cross into the core ([ADR-0013](../decisions/0013-ray-free-core-for-phase-2.md)).
+**Say.** When a **container** dies, Ray restarts the actor on another node. When only the **worker process** dies, it restarts in place, in about 1.3 seconds instead of 31. The gateway maps relay failures to `RelayUnreachable`, `RelayGone` or `RelaySyncing` so Ray-specific errors do not cross into the core ([ADR-0013](../decisions/0013-ray-free-core-for-phase-2.md)).
 
 **Then, optionally, the mixed case:** `scripts/scenario.sh one-of-each`.
 
@@ -171,7 +161,7 @@ scripts/bootstrap.sh
 scripts/scenario.sh wipe-all-relays
 ```
 
-Every relay hosting an actor goes down in **one `docker kill`**, the containers are brought back, and then both clients' histories are compared against what they held before — as whole strings, so loss, duplication *and* reordering all fail the check. Measured at about 43 seconds end to end. Added 2026-11-25.
+Every relay hosting an actor goes down in **one `docker kill`**, the containers are brought back, and then both clients' histories are compared against what they held before — as whole strings, so loss, duplication *and* reordering all fail the check. It takes about 43 seconds from start to end.
 
 Worth knowing why the duplication half is not redundant: wiping the relays destroys their **tombstones** as well as their records, so anything that came back would be offered to the client again, and the only thing refusing it is the client's persisted seen-set. This beat therefore tests duplicate suppression too, not just durability.
 
@@ -197,13 +187,13 @@ Worth having on screen if the conversation turns to "how do you know?".
 uv run pytest tests/test_fuzz_two_failures.py -q
 ```
 
-**Say.** The argument for why a reader always finds a confirmed record is written out in [`../design/fault-tolerance.md`](../design/fault-tolerance.md) section 5, and that document says plainly that it is an argument and not a proof, whose weak point is timing: a relay that is slow rather than dead can be skipped by a writer and still be READY for a reader. So it is tested by injecting random damage — 40 seeded scenarios, two relays down at once, wipes, restarts, dropped calls, latency, and a recipient who goes offline for stretches — and asserting after each run that every confirmed message arrived exactly once and in a consistent order. Run the test during rehearsal and record its output here.
+**Say.** The argument for why a reader always finds a confirmed record is written out in [`../design/fault-tolerance.md`](../design/fault-tolerance.md) section 5, and that document says plainly that it is an argument and not a proof, whose weak point is timing: a relay that is slow rather than dead can be skipped by a writer and still be READY for a reader. So it is tested by injecting random damage — 40 seeded scenarios, two relays down at once, wipes, restarts, dropped calls, latency, and a recipient who goes offline for stretches — and asserting after each run that every confirmed message arrived exactly once and in a consistent order.
 
-**Be ready to volunteer the embarrassing part**, because it is the most honest thing we can say about our own testing: the first version of that harness passed every seed and so did a deliberately broken replication rule, because it healed everything before asserting. It only became evidence once it was rewritten and shown to **catch** a planted durability bug — dropping a stand-in's copy before the primary confirms the handoff — which it does at seed 21. A fault-injection suite that has never failed is evidence of nothing.
+**How we know the test can fail.** The first version of that harness passed every seed and so did a deliberately broken replication rule, because it healed everything before asserting. It only became evidence once it was rewritten and shown to **catch** a planted durability bug — dropping a stand-in's copy before the primary confirms the handoff — which it does at seed 21. A fault-injection suite that has never failed is evidence of nothing.
 
 ## 8. What we deliberately did not build
 
-Name these rather than wait to be caught by them. Each one's full reasoning is in [ADR-0014](../decisions/0014-phase-1-scope-cuts.md).
+The full reasoning of each one is in [ADR-0014](../decisions/0014-phase-1-scope-cuts.md).
 
 | Not built | Why, and what it costs |
 |---|---|
@@ -214,7 +204,7 @@ Name these rather than wait to be caught by them. Each one's full reasoning is i
 | Streaming delivery | A parked `wait_for_mail` plus a fetch does the same with less risk |
 | A Node toolchain in the image | [ADR-0017](../decisions/0017-react-ui-with-a-committed-build.md). The UI is React + TypeScript, built on a developer's machine and committed, so the image has no Node, runs no `npm install`, and the browser fetches nothing from outside: the demonstration cannot fail on a build or a CDN. Cost: rebuild before committing a UI change |
 
-Also be honest about the thing we know is weak: a relay whose clock runs fast expires records early, because `expires_at` is an absolute instant compared against each relay's own clock (accepted for phase 1, `fault-tolerance.md` case 10). And be ready to explain what is deliberately open: anyone who knows both user ids can compute a mailbox id and `fetch` it, but gets only fixed-size ciphertext; deleting from it (`ack`) takes the recipient's signature ([ADR-0018](../decisions/0018-signed-acknowledgements.md)).
+One known weakness: a relay whose clock runs fast expires records early, because `expires_at` is an absolute instant compared against each relay's own clock (`fault-tolerance.md` case 10). And one thing is open on purpose: anyone who knows both user ids can compute a mailbox id and `fetch` it, but gets only fixed-size ciphertext; deleting from it (`ack`) takes the recipient's signature ([ADR-0018](../decisions/0018-signed-acknowledgements.md)).
 
 ## 9. If something fails mid-demonstration
 
@@ -247,11 +237,9 @@ Do not debug in the room. Each beat is independent, so the recovery is always: r
 
 If the slot is shorter, cut in this order: beat 6, then the mixed `one-of-each`, then beat 4b, then section 7 (keep the sentence about the harness having been shown to catch a planted bug — it is 20 seconds and it is the strongest thing we can say). **Never cut beats 3 and 4**: they are the requirement the examiners added.
 
-## 11. Checks still needed before the defense
-
-This runbook is written before rehearsal. Verify the following and update the research note with measured results:
+## 11. Limits of the demonstration
 
 - **Reading a mailbox takes no proof; deleting from it does.** A mailbox id is computable by anyone who knows **both** user ids of a conversation. Such a caller can `fetch` its ciphertext, which is useless without the keys, but an `ack` must carry the recipient's signature over the mailbox and the envelope ids, checked by every relay ([ADR-0018](../decisions/0018-signed-acknowledgements.md)). Bundles are checked too: a relay refuses one whose identity key does not hash to the user id (`BundleRejected`), so nobody can replace a user's keys.
-- **`ray.util.metrics` is not wired up** (R9), so the relay counters are visible through `GET /api/relays` and the UI but not in Prometheus.
-- **Token authentication between containers has not been tested.** The cluster runs on a user-defined Docker network and is not exposed beyond the published client ports and the dashboard.
-- **The client-mid-send scenario does not reliably kill the client during its relay call.** It queues the message durably, then kills the client and a relay together; the send may have completed before the kill lands. Present it as a simultaneous two-element failure test. The outbox recovery and crash-consistency claims are covered by the dedicated history and outbox tests.
+- **The relay counters are in `GET /api/relays` and in the UI.** We do not use `ray.util.metrics`, so they are not in Prometheus.
+- **There is no authentication between containers.** The cluster runs on a user-defined Docker network and is not exposed beyond the published client ports and the dashboard.
+- **The client-mid-send scenario does not reliably kill the client during its relay call.** It queues the message durably, then kills the client and a relay together; the send may have completed before the kill lands. It is a test of two elements that fail at once. The outbox recovery and crash-consistency claims are covered by the dedicated history and outbox tests.

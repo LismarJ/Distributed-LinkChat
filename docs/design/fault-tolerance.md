@@ -1,11 +1,10 @@
 # Fault tolerance, edge cases and tradeoffs (phase 1)
 
-**Status:** proposed, pending team review and the spike · **Date:** 2026-11-11
 **Reads with:** [`ray-architecture.md`](ray-architecture.md) (the design this analyses) and [`../research/07-ray.md`](../research/07-ray.md) (what Ray does on failure).
 
-The examiners set two things for phase 1. The system must tolerate **level-two failures**: any two elements failing at the same time (two nodes, two processes, two threads, two machines) must not affect it. And the team is expected to have thought through the cases and edge cases, knowing that distributed systems have problems no mechanism removes completely, and to say what each decision gains and loses.
+The examiners ask two things of phase 1. The system must tolerate **level-two failures**: any two elements failing at the same time (two nodes, two processes, two threads, two machines) must not affect it. And the team is expected to have thought through the cases and edge cases, knowing that distributed systems have problems no mechanism removes completely, and to say what each decision gains and loses.
 
-This document is where we do that. Nothing here has been tested yet. Each case names how we intend to test it.
+This document is where we do that. Section 8 says how each claim is tested.
 
 ---
 
@@ -14,7 +13,7 @@ This document is where we do that. Nothing here has been tested yet. Each case n
 **Tolerated in phase 1**
 
 - Crash of any two of the following at the same moment, in any combination: a relay node (container), a relay actor's process, a raylet, a client container, a client process, a background loop inside a relay.
-- Any number of further failures, as long as the system has finished repairing before the next pair. Repair time is bounded by Ray's restart time plus the relay's sync time, both to be measured.
+- Any number of further failures, as long as the system has finished repairing before the next pair. Repair time is Ray's restart time plus the relay's sync time: measured, about 31 s after a container dies and about 1.3 s after a process dies.
 
 **Excluded by the examiners**
 
@@ -35,7 +34,7 @@ This document is where we do that. Nothing here has been tested yet. Each case n
 
 ## 2. Why three copies, and why not a majority
 
-To survive `f` crashes, a record must be on `f + 1` nodes, so that one copy is left. With `f = 2` that is **three copies**, and all three must exist **before** the sender is told `sent`. If we confirmed at two copies, as the earlier design did, the two relays holding them could be the two that fail.
+To survive `f` crashes, a record must be on `f + 1` nodes, so that one copy is left. With `f = 2` that is **three copies**, and all three must exist **before** the sender is told `sent`. If we confirmed at two copies, the two relays holding them could be the two that fail.
 
 Majority quorums (`2f + 1` nodes, confirm at `f + 1`) exist for a different problem: telling a crashed node from a node on the other side of a partition, so that two sides cannot both make progress. In phase 1 there are no partitions and Ray tells us who is alive, so we do not pay for a majority.
 
@@ -46,7 +45,7 @@ Majority quorums (`2f + 1` nodes, confirm at `f + 1`) exist for a different prob
 | Relays needed to keep writing with 2 down | 5 | Depends on the rule |
 | What goes wrong if the assumption fails | A partition could leave a record's three holders on the far side | (designed for it) |
 
-The last row is the price. This design is correct only under the stated assumption, and phase 2 removes the assumption. See [`phase-plan.md`](../planning/phase-plan.md).
+The last row is the price. This design is correct only under the stated assumption. Phase 2 removes the assumption and adds what it takes to work without it ([ADR-0020](../decisions/0020-ap-sloppy-quorum-under-partitions.md)).
 
 ## 3. Element by element
 
@@ -76,13 +75,13 @@ Most pairs are two independent rows of the table above. These are the ones where
 | Recipient's client and a relay, between fetch and acknowledgement | The message may be committed locally but not acknowledged | After restart the client fetches it again and the seen-set discards it, then acknowledges |
 | Two relay nodes when there are exactly five and no spares | Ray has nowhere to restart them | Three relays remain, which is exactly enough for writes and reads. Redundancy is not restored until a relay node is added. A third failure in that state can lose data |
 
-The last row is why the recommended topology has two spare relay nodes.
+The last row is why the cluster has two spare relay nodes.
 
 ## 5. Why a reader finds the record
 
 A confirmed record is on three relays. Up to two fail, so at least one holder, call it X, is alive and `READY`. The reader asks the first three `READY` relays on the mailbox's preference list. X is among them unless three relays ahead of X on the list are `READY` and do not hold the record. A relay ahead of X that does not hold the record was either unreachable when the record was written, or was restarted since. In the first case it counts against the limit of two bad relays at that moment, so there are at most two of them, not three. In the second case it synced before becoming `READY`, and sync pulls every record it is a primary for from all reachable peers, which include a holder.
 
-This is an argument, not a proof. Its weak point is timing: a relay that is slow, not dead, can be skipped by a writer and still be `READY` for a reader. The test for it is a randomized run against the in-process fake transport: thousands of sends with random pairs of failures, restarts and delays injected, checking after each run that every confirmed message was delivered once.
+This is an argument, not a proof. Its weak point is timing: a relay that is slow, not dead, can be skipped by a writer and still be `READY` for a reader. The test for it is a randomized run against the in-process fake transport, with random pairs of failures, restarts and delays, which checks after each run that every confirmed message was delivered once.
 
 ## 6. Edge cases
 
@@ -104,7 +103,7 @@ A stand-in hands off a record after the recipient acknowledged it on the primari
 Ray reruns the constructor and restores nothing. The relay reports `SYNCING` and refuses client calls until it has pulled its share from its peers. *Cost:* the relay is unavailable for the length of the sync on top of Ray's restart time. Serving while empty would make readers miss mail, so we pay it.
 
 **6. A relay is slow, not dead.**
-The client's timeout treats it as failed and uses a stand-in. Now four relays may hold the record. Handoff later finds the primary already has it, and the stand-in drops its copy. *Cost:* extra copies for a while. *Tradeoff:* a short timeout keeps sending fast but produces more of these; a long timeout does the opposite. The value comes from the spike.
+The client's timeout treats it as failed and uses a stand-in. Now four relays may hold the record. Handoff later finds the primary already has it, and the stand-in drops its copy. *Cost:* extra copies for a while. *Tradeoff:* a short timeout keeps sending fast but produces more of these; a long timeout does the opposite. Ours is 5 s, well above a healthy call and well below the ~31 s Ray takes to declare a node dead.
 
 **7. Ray has not noticed a death yet.**
 Between a container being killed and Ray declaring the node dead, calls to the relay hang or fail. The client does not wait for Ray; its own timeout moves it on. *Cost:* the first send after a failure is slower by one timeout.
@@ -113,10 +112,10 @@ Between a container being killed and Ray declaring the node dead, calls to the r
 The relay stays pending. The other relays carry on, and stand-ins keep its hinted records. When a relay node is added, Ray starts the relay and it syncs. *Cost:* redundancy is reduced for as long as an operator takes to add a node.
 
 **9. The message expires before the recipient returns.**
-R3 says deliver to offline users; R9 says do not become an archive. They collide here, and no mechanism satisfies both without limit. We choose a TTL of seven days, and after it the message is gone from the relays. The sender's client shows `not_delivered` only for a message that never reached three relays before its TTL. A message that was `sent` and then expired uncollected stays `sent`: telling the sender would need a delivery receipt, and receipts are out of phase 1. *Cost:* delivery is guaranteed only within the TTL, and the sender cannot tell "collected" from "expired" for a `sent` message. The value and the sender-side behaviour are [ADR-0006](../decisions/0006-message-ttl-and-expiry.md).
+R3 says deliver to offline users; R9 says do not become an archive. They collide here, and no mechanism satisfies both without limit. We choose a TTL of seven days, and after it the message is gone from the relays. The sender's client shows `not_delivered` only for a message that never reached three relays before its TTL. A message that was `sent` and then expired uncollected stays `sent`: telling the sender would need a delivery receipt, and the system has none. *Cost:* delivery is guaranteed only within the TTL, and the sender cannot tell "collected" from "expired" for a `sent` message. The value and the sender-side behaviour are [ADR-0006](../decisions/0006-message-ttl-and-expiry.md).
 
 **10. Clocks differ between relays.**
-Expiry uses each relay's own clock against an absolute `expires_at` set by the sender. All containers share the host's clock in the demonstration, so skew is negligible there. In general a relay with a fast clock expires early. *Cost:* accepted for phase 1; a grace margin on expiry is a one-line mitigation.
+Expiry uses each relay's own clock against an absolute `expires_at` set by the sender. All containers share the host's clock in the demonstration, so skew is negligible there. In general a relay with a fast clock expires early. *Cost:* accepted for phase 1.
 
 **11. A relay runs out of memory.**
 Ray's memory monitor kills the process and, with `max_restarts`, restarts it. We add a quota per mailbox and a total cap, and refuse `store` beyond them, so the monitor is a last resort. *Cost:* a sender can be refused when a recipient's mailbox is full; the message stays in the outbox.
@@ -128,7 +127,7 @@ Ray gives no order for async actors, and envelopes come from several relays. The
 Neither message is before the other. The vector clock reports them as concurrent and both clients break the tie the same way (by envelope ID), so both show the same order. *Cost:* the order of concurrent messages is arbitrary, though identical on both sides.
 
 **14. A one-time prekey is handed out twice.**
-Two senders ask different relays for the recipient's bundle and both get the same one-time prekey, because relays do not coordinate reads; and a prekey deleted on first use would leave the second sender's first message undecryptable. Preventing it needs agreement between relays on every read, which is the consensus machinery we chose not to build. **Settled by [ADR-0015](../decisions/0015-how-the-cryptography-is-used.md): phase 1 uses no one-time prekeys**, so the case cannot arise. *Cost:* weaker forward secrecy for the first message of each session, which rests on the signed prekey alone.
+Two senders ask different relays for the recipient's bundle and both get the same one-time prekey, because relays do not coordinate reads; and a prekey deleted on first use would leave the second sender's first message undecryptable. Preventing it needs agreement between relays on every read, which is the consensus machinery we chose not to build. **So we use no one-time prekeys ([ADR-0015](../decisions/0015-how-the-cryptography-is-used.md))**, and the case cannot arise. *Cost:* weaker forward secrecy for the first message of each session, which rests on the signed prekey alone.
 
 **15. A background loop dies silently.**
 An exception in an asyncio task does not stop the actor, so expiry or handoff could stop without anyone noticing. Every loop runs under a wrapper that logs, counts and restarts it, and `status` reports each loop's last successful run. *Cost:* a little code, and one more thing to show on the dashboard.
@@ -140,7 +139,7 @@ After a large failure several relays sync at once and pull from each other. Repa
 `get_if_exists=True` makes creation idempotent. Actors created before enough relay nodes exist wait for nodes. *Cost:* none.
 
 **18. More than two failures.**
-If all three holders of a record die before repair, the record is lost. If fewer than three relays are reachable, sends stay `pending`. If the head dies, the cluster stops. In every one of these, each client keeps its full local history. We state the limit; we do not hide it.
+If all three holders of a record die before repair, the record is lost. If fewer than three relays are reachable, sends stay `pending`. If the head dies, the cluster stops. In every one of these, each client keeps its full local history. That is the limit of the design.
 
 ## 7. What each decision gains and loses
 
@@ -149,7 +148,7 @@ If all three holders of a record die before repair, the record is lost. If fewer
 | Three copies before `sent`, no majority | Survives two crashes with five relays; simple write rule | Correct only without partitions |
 | Stand-ins and hinted handoff | Sends keep working with two relays down | Records can sit outside their primaries for a while; more cases to reason about |
 | Fixed ring of logical relays | No membership view in clients, no rebalancing | The number of relays is fixed at bootstrap; depends on Ray to bring relays back |
-| Ray restarts relays | No supervisor of ours; a crashed relay returns without an operator | Restart speed is Ray's, and its detection time may be tens of seconds |
+| Ray restarts relays | No supervisor of ours; a crashed relay returns without an operator | Restart speed is Ray's, and it takes about 31 s to notice a dead node |
 | Relays keep no disk state and no checkpoint | R9 holds by construction | Every restart is a full refill from peers; losing three holders loses data |
 | Idempotent operations plus retries | Ambiguous failures stop mattering | Duplicate traffic; seen-set and tombstones to maintain |
 | Short client timeouts | Fast failover | More false suspicions and extra copies |

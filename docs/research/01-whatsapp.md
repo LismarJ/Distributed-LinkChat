@@ -1,6 +1,5 @@
 # 01 · WhatsApp — The UX Contract and the "Queue, Not Archive" Principle
 
-**Status:** research note · **Date:** 2026-11-10
 **Why the brief names it:** *"comparación histórica de experiencia de usuario, sin reutilizar su marca."* We study the user-visible contract and the one server-side idea worth stealing. We do not reuse the brand, the look, or the name.
 
 > **Source-quality warning.** WhatsApp publishes almost nothing authoritative about its current internals. Most available material is secondary — system-design blogs and interview guides that reconstruct a plausible architecture rather than document the real one, and they contradict each other on where queues live. Everything in §2 should be presented in the defense as *"the commonly reported design"*, not as fact. The two genuinely authoritative primary sources are the Signal Protocol specification (which WhatsApp adopted) and WhatsApp's own encryption white paper.
@@ -69,7 +68,7 @@ Honest comparison points for the defense:
 - **Availability is the operator's.** If the operator is down or blocks you, there is no system. A relay-overlay design degrades instead of stopping.
 - **Trust is unverifiable.** Users cannot check that the server deletes delivered messages. In our design the claim is structural: relays never hold plaintext and expose no history API.
 
-Our system will be dramatically worse than WhatsApp at scale, latency, polish and mobile battery life. We should concede that up front and compete only on the axis the brief cares about: decentralisation under failure.
+Our system will be dramatically worse than WhatsApp at scale, latency, polish and mobile battery life. We compete only on the axis the brief cares about: decentralisation under failure.
 
 ---
 

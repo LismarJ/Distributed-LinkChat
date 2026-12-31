@@ -1,9 +1,8 @@
 # Phase 1 work plan
 
-**Status:** working plan, to be adjusted after the spike · **Written:** 2026-11-11 · **Revised:** 2026-11-12
 **For:** the two developers on the team, working with Claude Code
-**Delivery:** 2026-12-01 (19 calendar days from today)
-**Revision of 2026-11-12:** the team settled the cryptography ([ADR-0009](../decisions/0009-adopt-a-cryptography-library.md): adopt a library) and the scope ([ADR-0014](../decisions/0014-phase-1-scope-cuts.md): optional features deferred, no direct client-to-client path). Sections 4, 6, 8 and 9 are updated accordingly.
+**Delivery:** 2026-12-01
+**Revision:** the team settled the cryptography ([ADR-0009](../decisions/0009-adopt-a-cryptography-library.md): adopt a library) and the scope ([ADR-0014](../decisions/0014-phase-1-scope-cuts.md): optional features deferred, no direct client-to-client path). Sections 4, 6, 8 and 9 are updated accordingly.
 **Design this executes:** [`ray-architecture.md`](../design/ray-architecture.md) · [`fault-tolerance.md`](../design/fault-tolerance.md) · [`phase-plan.md`](phase-plan.md) (the two phases) · [`../research/07-ray.md`](../research/07-ray.md) (Ray, and the spike list)
 
 ---

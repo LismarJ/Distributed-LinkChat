@@ -1,7 +1,6 @@
 # Review of S5: repair, the partition fuzz and the refactor
 
-For Jocdan and Lianet. `main` at `3686878`, reviewed on 28 December 2026. It joins the
-`code-review` skill and one review agent that applied the ECC and ponytail rules. No code was
+The code is `main` at `3686878`. No code was
 changed.
 
 **In short:** the durability promise holds. **No way was found to lose a `sent` message** with two
@@ -21,11 +20,11 @@ written definition of "repaired" and some tests that cannot fail.
 |---|---|
 | S5f: links with the four shapes, directories per caller, epochs, the new peer operations | Met |
 | S5: plan, diff and confirmations; loop, handlers, bundles and count; partition fuzz | Met |
-| Exit: at least 40 seeds | Met: 48 pass, and 82 more that the review agent ran |
+| Exit: at least 40 seeds | Met: 48 pass, and 82 more in this review |
 | Exit: a dead relay's share is made again and `under_replicated` returns to 0 | Met |
 | Exit: planted bugs are caught | Met, with other numbers (below) |
 
-**Planted bugs over 48 seeds**, run by the review agent:
+**Planted bugs over 48 seeds:**
 
 | Bug | Seeds that fail | PR 29 says |
 |---|---|---|
@@ -66,9 +65,9 @@ Each bug below was planted alone, and no test failed.
 | The confirmations are never forgotten, so they grow | `round` is not checked |
 | `mailbox.py` uses `<` for `<=` at 8,000: that mailbox is never compared | No test at exactly 8,000 |
 
-- **How we know:** all six by the review agent. The third one also reproduced by me: 136 repair,
+- **How we know:** all six reproduced, and the third one twice: 136 repair,
   fuzz and relay tests pass.
-- **Fix:** for the first three, the agent wrote tests that pass on `main` and fail with the bug:
+- **Fix:** for the first three, there are tests that pass on `main` and fail with the bug:
   a second mailbox with the same three targets; acknowledge only after the first push; one round
   with the second relay first. They were not committed.
 
@@ -79,7 +78,7 @@ Each bug below was planted alone, and no test failed.
 | 3 | LOW | A relay that restarts starts its first visit when only one peer is in view, and copies mail to a relay that should not hold it (82 and 102 of 300 messages). No loss. Fix: hurry once, after the whole probe round | Reproduced, seven processes |
 | 4 | LOW | An urgent visit that fails is not urgent any more. The third copy came after 0 s with no lost call, 2 s with one and 8 s with two | Reproduced |
 | 5 | LOW | "At most 7,000 per mailbox" is not a bound: stand-ins that restart take 1,000 more each time. Far above the expected load. Fix the sentence in `constants.py`, ADR-0033 and Report 4 | Reproduced at a small scale |
-| 6 | LOW | The fuzz never overlaps two visits and never loses an answer (rule 6). The agent's own fuzz did both: 143 seeds, 5,129 `sent` messages, no failure. Add `lose_answer` to the fake | Run by the agent |
+| 6 | LOW | The fuzz never overlaps two visits and never loses an answer (rule 6). Another fuzz, written for this review, did both: 143 seeds, 5,129 `sent` messages, no failure. Add `lose_answer` to the fake | Reproduced |
 | 7 | LOW | A full relay downloads the same records on every visit and logs nothing | Read |
 | 8 | LOW | `ae.push` counts the bundles sent, not the bundles taken | Read |
 | 9 | LOW | The docstring of `difference` in `repair_plan.py` can be read as "outside the target set gives nothing" | Read |

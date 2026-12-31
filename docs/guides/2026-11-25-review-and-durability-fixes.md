@@ -1,8 +1,6 @@
-# Review and durability fixes, 2026-11-25
+# Review and durability fixes
 
-**Written:** 2026-11-25 · **Six days to delivery (2026-12-01)**
 **For:** the two developers on the team
-**Status:** all fixes landed, `scripts/check.sh` green (481 passed, 20 skipped)
 
 A full review of `src/linkchat` against the phase-1 delivery checklist, the fixes
 it produced, and what is still unverified. Read section 2 first: three of the

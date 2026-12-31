@@ -14,15 +14,15 @@ that tension.
 The examiners grade three phases. Phase 1 (15%) was submitted on 2026-12-01 and
 was built on Ray. Phase 2 (50%) removes Ray entirely; its architecture report is
 due **2027-01-01**. Phase 3 (35%) is the fault campaign, the Ray/native
-comparison and the individual oral defence. Every phase is in Python, with the
-examiners' permission ([ADR-0019](docs/decisions/0019-python-for-every-phase.md)).
+comparison and the individual oral defence. Every phase is in Python, for
+the reason in [ADR-0019](docs/decisions/0019-python-for-every-phase.md).
 
-**Phase 2 is built** (29 December 2026). The Ray
+**Phase 2 is built.** The Ray
 runtime has been removed. The relays and the clients run on our own runtime,
 talk over TLS, and users can chat over it from the browser: see
-[Running it](#running-it). The 23 container scenarios passed on Linux in three
-complete runs, the last one on this code ([logs](docs/experiments/runs/)). The measurements and the
-comparison with Ray are not taken. The open
+[Running it](#running-it). The 23 container scenarios passed in four
+complete runs ([logs](docs/experiments/runs/)). The measurements and the
+comparison with Ray belong to phase 3. The known
 problems are in [`docs/KNOWN-ISSUES.md`](docs/KNOWN-ISSUES.md), and the steps
 in [`docs/planning/phase-2-blueprint.md`](docs/planning/phase-2-blueprint.md).
 
@@ -73,6 +73,17 @@ scripts/native/kill-nodes.sh 1 3    # kill two relays at once, and keep chatting
 scripts/native/up.sh                # bring back what is missing
 scripts/native/down.sh              # stop everything. The clients keep their data
 ```
+
+To break it on purpose, and check that no message was lost:
+
+```bash
+scripts/native/scenario.sh            # list the scenarios
+scripts/native/scenario.sh two-nodes  # run one of them
+scripts/native/scenario.sh all        # run them all
+```
+
+Each scenario starts a system of its own, and removes it at the end. The one that you
+started with `up.sh` is not touched.
 
 The settings of a relay and a client are in the
 [interface freeze](docs/design/phase-2-interface-freeze.md), section 6.1.

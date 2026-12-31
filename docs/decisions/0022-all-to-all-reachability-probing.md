@@ -1,8 +1,7 @@
 # ADR-0022: Failure detection by all-to-all probing, with local views only
 
-**Status:** accepted 2026-12-21 · **Date:** 2026-12-21 · **Deciders:** council of 2026-12-21 (unanimous); Jocdan Lismar López Mantecón, for the team
 **Applies to:** phase 2 · **Replaces, for phase 2:** Ray's GCS health check ([ADR-0004](0004-discovery-through-ray.md)) · **Challenges:** "a SWIM-style failure detector" (ADR-0001, phase plan §2, middleware map)
-**Inputs:** SDD [§7.3](../reports/Report3-Native-Software-Design-Document.md) · research [§3](../research/08-native-runtime-options.md) · [council Q2](../design/phase-2-council-2026-12-21.md)
+**Inputs:** SDD [§7.3](../reports/Report3-Native-Software-Design-Document.md) · research [§3](../research/08-native-runtime-options.md) · [comparison, Q2](../design/phase-2-council-2026-12-21.md)
 
 ## Context
 
@@ -43,10 +42,10 @@ which is all the safety argument needs.
 
 ## Alternatives considered
 
-### SWIM, possibly with Lifeguard (the original plan; the independent architect's preference)
+### SWIM, possibly with Lifeguard (the original plan)
 - **Pros:** constant load per member; indirect `ping-req` avoids false positives from one bad path; standard material for the defence.
 - **Cons:** suspicion and incarnation refutation are where the bugs live. SWIM stops probing members it declared dead, so healing a partition needs extra machinery. Lifeguard documents that "slow message processing can cause SWIM to mark healthy members as failed". About 300 lines.
-- **Why not:** at seven relays its benefits are unused and its risks remain. It stays the documented scale-out path. The architect agreed that the detector affects only speed, and named all-to-all as the fallback.
+- **Why not:** at seven relays its benefits are unused and its risks remain. It stays the documented scale-out path. The detector affects only speed, so the simpler one is enough.
 
 ### Gossiped heartbeat counters (van Renesse, Minsky, Hayden 1998)
 - **Pros:** simple and robust.
@@ -70,8 +69,9 @@ which is all the safety argument needs.
 - An event-loop stall in a relay looks like an outage to its peers, so hysteresis is needed.
 
 ### Risks
-- False suspicion under laptop load. Mitigated by no blocking work on the event loop, three misses, and tuning in blueprint step S7.
+- False suspicion under laptop load. Mitigated by no blocking work on the event loop, and three misses before a verdict.
 
-## Assumptions and open questions
-- Parameters are starting values, measured and tuned in S7.
-- Open: none blocking.
+## Assumptions
+
+- One second between probes and three misses suit seven relays on one laptop. Each is a setting
+  ([interface freeze](../design/phase-2-interface-freeze.md) §6.1).

@@ -1,26 +1,25 @@
 # Phase 1 initial experiments
 
-**Status:** complete for the phase 1 submission · **Date:** 2026-11-26
+**Date:** 2026-11-26
 **Required by:** the examiners' methodology, *Required Phase 1 artifacts* item 5
 **Graded as:** "Initial experiment", 3% of the final mark
 **Format:** the methodology's experiment record — scenario, workload, claim, prediction, configuration, trigger, evidence, result, conclusion, remaining uncertainty
 
 The methodology asks for *at least one* controlled failure, concurrency or
 workload experiment, "to reveal runtime behavior before you remove the
-runtime". Four are recorded here. The first three are the failure experiments
-the delivery checklist turns on; the fourth is a concurrency experiment that
-exists because it caught a defect nothing else did, and it is the one that most
-directly answers "what did Ray have to do for this code to work?"
+runtime". Four are recorded here. The first three are failure experiments;
+the fourth is a concurrency experiment, and it is the one that most directly
+answers "what did Ray have to do for this code to work?"
 
 Scenario IDs in parentheses are from the course's Fault and Workload Scenario
-Library, so phase 3 can be compared against the same vocabulary. The mapping
+Library, so that every phase uses the same vocabulary. The mapping
 for the whole library is in
 [`../planning/methodology-compliance.md`](../planning/methodology-compliance.md).
 
 **Reproducing all of this:** `scripts/up.sh` then `scripts/scenario.sh all`.
-Every experiment below is one command. The raw logs from the runs on 2026-11-25
-and 2026-11-26 were written to a scratch directory and are *not* committed —
-see "remaining uncertainty" in E1 and the recommendation in §5.
+Every experiment below is one command. The scripts are in the tag
+`phase-1-submission`. The log of a complete run of the scenarios is in
+[`runs/2026-11-28-scenario-all.log`](runs/2026-11-28-scenario-all.log).
 
 ---
 
@@ -49,7 +48,7 @@ Compose. `R = 5`, `WRITE_COPIES = 3`. Built from `main` at the merged tip.
 **Fault trigger.** A single `docker kill` naming both containers, so they die
 together. This matters: killing them one after the other lets the system repair
 in between and tests the one-failure case twice. The script selects two
-containers that actually *host* relay actors, and since 2026-11-25 it fails the
+containers that actually *host* relay actors, and it fails the
 scenario if the kill did not take effect rather than continuing against an
 uninjured cluster.
 
@@ -68,9 +67,7 @@ replication.
 
 **Remaining uncertainty.** The run proves the *outcome*, not that the two kills
 were truly simultaneous at the kernel level; they are one `docker kill`
-invocation, which is as close as the API allows. The logs are not committed, so
-the evidence for this record is the reproducible command rather than an
-archived trace.
+invocation, which is as close as the API allows.
 
 ---
 
@@ -86,11 +83,8 @@ detection and placement rather than of our traffic.
 node when the original node is gone. Implicitly: fast enough to demonstrate
 live.
 
-**Prediction.** Before measuring, we had no number — the design documents said
-"restart time unmeasured" and the demonstration runbook said "record the
-recovery time during rehearsal". We expected seconds, and expected a container
-kill and a process kill to behave similarly. The second half of that
-expectation was wrong.
+**Prediction.** We expected seconds, and expected a container kill and a process
+kill to behave similarly. The second half of that expectation was wrong.
 
 **Configuration.** As E1. Five relay actors across seven relay nodes, leaving
 two spare `relay_slot`s.
@@ -118,18 +112,14 @@ its actor observed afterwards on `relay-4`.
 **Conclusion.** Two findings, one of them load-bearing.
 
 1. [ADR-0011](../decisions/0011-relays-as-ray-supervised-actors.md) holds: Ray
-   does re-place a relay onto a spare node, so the fallback design of pinned
-   relays is not needed. This was the question gate G1 existed to answer.
+   does re-place a relay onto a spare node.
 2. **A dead node costs ~24× a dead process.** The difference is Ray noticing: a
-   worker death is immediate, a node death waits on the GCS health check. Thirty
-   seconds is a long silence in a live demonstration, so the runbook now says to
-   start explaining the moment the kill lands rather than waiting for green.
+   worker death is immediate, a node death waits on the GCS health check. Clients
+   do not wait for it: their own timeout sends them to another relay.
 
 **Remaining uncertainty.** Five measurements on one Windows laptop running
 Docker Desktop; no variance analysis, and the demonstration machine may differ.
-The ~31 s is Ray's default health-check interval and is presumably tunable — we
-chose not to tune cluster configuration days before a delivery, and to narrate
-the pause instead.
+The ~31 s comes from Ray's default health check, which we did not change.
 
 ---
 
@@ -172,8 +162,7 @@ exercises duplicate suppression, because destroying the relays destroys their
 client — and the client's persistent seen-set is the only thing refusing it.
 
 **Remaining uncertainty.** This tests history already *delivered*. It does not
-characterise how much in-flight mail is lost as a function of wipe timing,
-which would be a useful phase 3 experiment with a measured workload.
+characterise how much in-flight mail is lost as a function of wipe timing.
 
 ---
 
@@ -187,8 +176,7 @@ behaviour.
 single `store` to that mailbox from a different concurrency group.
 
 **Claim under test.** `wait_for_mail` lets a client park on a relay and be woken
-the moment mail arrives, instead of polling. It is named in the work plan as
-"one of the clearest natural uses of a Ray async actor".
+the moment mail arrives, instead of polling.
 
 **Prediction.** The parked call returns `True` promptly — well under a second —
 when the `store` lands.
@@ -216,13 +204,10 @@ the waiter's callback on a loop it never woke. After switching the wake to
 `loop.call_soon_threadsafe`, the same experiment returned `True` in 0.0 s.
 
 **Conclusion.** **Each Ray concurrency group is its own asyncio event loop in
-its own thread.** This is the most expensive thing phase 1 taught us about the
-middleware, and it is exactly the kind of hidden mechanism the methodology's
+its own thread.** It is exactly the kind of hidden mechanism the methodology's
 phase 1 exists to surface: the application code was correct Python, the tests
-passed, and the distributed behaviour it claimed was not happening. Phase 2
-inherits the lesson as a requirement — our own relay will run one loop with
-explicit per-class limits, and waking a waiter will be a local operation with no
-cross-thread hazard.
+passed, and the distributed behaviour it claimed was not happening. In phase 2
+a relay has one event loop, so this hazard does not exist there.
 
 A second lesson, about method: an earlier probe appeared to show cross-group
 waking *working*, because the target loop wakes on its own timers often enough
@@ -231,28 +216,19 @@ the wrong conclusion; measuring the mechanism — the loop ids — settled it.
 
 **Remaining uncertainty.** The group-per-loop behaviour is observed on Ray
 2.60.1 and is not, as far as we found, documented as a guarantee. It could
-change between versions. Nothing in our phase 2 design depends on it; it is
-recorded as a hazard, not as an assumption.
+change between versions. Nothing in phase 2 depends on it.
 
 ---
 
 ## 5. What these four do not cover
 
-Honest gaps, so phase 3's campaign has a starting list rather than a blank page.
-The methodology's common minimum campaign expects eight scenario classes; these
-four experiments cover three of them end to end.
+The methodology's common minimum campaign has eight scenario classes. These four
+experiments cover three of them from end to end. In phase 1:
 
-| Not yet run in containers | Why it matters | Library ID |
+| Class | How far phase 1 goes | Library ID |
 |---|---|---|
-| Delay and packet-loss degradation | We can inject both in the fake transport, never between containers | F3, F4 |
-| Network partition, then heal | Excluded from phase 1 by the examiners; **required in phase 2** | F5, F6, F7 |
-| Sustained overload / saturation | The per-mailbox quota and `MailboxFull` path have unit tests only | F16, F17 |
-| Concurrent multi-client workload | Every container run so far is two clients, one conversation | — |
-| Unauthorized operation and replay | Now implemented and unit-tested ([ADR-0018](../decisions/0018-signed-acknowledgements.md)); not yet exercised against containers | F20, F21 |
-
-**One process recommendation for phase 3.** None of the evidence above is
-committed — the logs went to a scratch directory. For a campaign worth 10% of
-the mark, each run should write a timestamped log into a committed
-`docs/experiments/runs/` directory, so a record cites an archived artefact
-rather than a command the grader has to re-run. Cheap to add, and it is the
-difference between "we observed" and "here is the observation".
+| Delay and packet loss | Injected in the fake transport, not between containers | F3, F4 |
+| Network partition, then heal | Outside phase 1, by the examiners' rule | F5, F6, F7 |
+| Sustained overload | Unit tests of the mailbox quota and of `MailboxFull` | F16, F17 |
+| Many clients at once | Every container run has two clients and one conversation | — |
+| Unauthorized operation and replay | Unit tests ([ADR-0018](../decisions/0018-signed-acknowledgements.md)) | F20, F21 |

@@ -1,9 +1,8 @@
 # ADR-0025: Seven relays, and readers ask every relay they can reach
 
-**Status:** accepted 2026-12-21 · **Date:** 2026-12-21 · **Deciders:** Jocdan Lismar López Mantecón, for the team
-**Amended 2026-12-22 by [ADR-0033](0033-simplify-the-phase-2-design.md):** clients ask every relay once a second instead of parking a call, and a `fetch` has 2 s instead of 5 s. Seven relays and reading from all of them are unchanged.
+**Amended by [ADR-0033](0033-simplify-the-phase-2-design.md):** clients ask every relay once a second instead of parking a call, and a `fetch` has 2 s instead of 5 s. Seven relays and reading from all of them are unchanged.
 **Applies to:** phase 2 · **Amends:** [ADR-0005](0005-three-copies-before-sent.md) (five relays; "a reader asks the first three ready relays") · **Corrects:** `core/client/receiver.py:30`
-**Inputs:** SDD [§7.6, §7.9](../reports/Report3-Native-Software-Design-Document.md) · the council (Skeptic, Critic) · the independent architect
+**Inputs:** SDD [§7.6, §7.9](../reports/Report3-Native-Software-Design-Document.md) · [comparison](../design/phase-2-council-2026-12-21.md), "Other gaps it found"
 
 ## Context
 
@@ -32,8 +31,7 @@ problems:
   five leaves one side with at least three, which can still reach `sent`. In
   general a two-way split of `N − f` survivors leaves a side with `W` relays
   when `N − f ≥ 2W − 1`, that is `N ≥ f + 2W − 1`, which is 7 for f = 2 and
-  W = 3. The first draft wrote `N = 2f + 3`, which agrees only at f = 2
-  (adversarial review). A three-way split (2/2/1) leaves no side with three;
+  W = 3. A three-way split (2/2/1) leaves no side with three;
   that is stated as a limit.
 - **Read every reachable relay.** `fetch` on every roster relay at once, each
   with a 5 s timeout; merge by `envelope_id`. A `sent` record has at least
@@ -44,10 +42,8 @@ problems:
   the reader can reach, including relays that never held the record.
 - **Park on the client's target set** (the first three relays reachable from
   this client), and wake on the first to return. A writer on the same side
-  writes to the same set. The first draft parked on the three *primaries*.
-  On a side of a partition without them, that stalls each message for the
-  25 s timeout or falls into the receive loop's one-second error pause
-  (adversarial review).
+  writes to the same set. Parking on the three *primaries* would stall each
+  message for the 25 s timeout on a side of a partition without them.
 - **The assertion is removed.** It is replaced by a test of the real property:
   reading every reachable relay finds every record any reachable holder has.
 
@@ -89,6 +85,3 @@ problems:
 
 ### Risks
 - Memory grows with the messages held. Measured with a few: 28 MiB per relay and 42 MiB per client (SDD Q9).
-
-## Assumptions and open questions
-- Memory per relay without Ray (SDD Q9): measured, see Risks.

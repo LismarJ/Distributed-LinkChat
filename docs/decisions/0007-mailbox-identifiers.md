@@ -1,11 +1,11 @@
 # ADR-0007: One mailbox per direction of each conversation
 
-**Status:** accepted for phase 1 (team review closed 2026-11-28; implemented in `core/client/mailbox_ids.py`) · **Date:** 2026-11-19
-**Applies to:** phase 1 · **Leaves open:** the invitation format (the access credential was settled by [ADR-0018](0018-signed-acknowledgements.md))
+**Implemented in:** `core/client/mailbox_ids.py`
+**Applies to:** both phases · **Relates to:** [ADR-0018](0018-signed-acknowledgements.md), who may acknowledge a mailbox
 
 ## Context
 
-A relay stores records under a `MailboxId` and must learn nothing from it. The client needs to know which mailbox to send to, which to read, and who sent what it reads. Until now each conversation had a single `mailbox_id`. The receive loop (task C5) cannot work without settling this: if both directions shared one mailbox, a client reading it would also get its own messages back and try to decrypt them.
+A relay stores records under a `MailboxId` and must learn nothing from it. The client needs to know which mailbox to send to, which to read, and who sent what it reads. If both directions of a conversation shared one mailbox, a client reading it would also get its own messages back and try to decrypt them.
 
 ## Options considered
 
@@ -33,10 +33,12 @@ and reads her own mail at `mailbox_for(bob, alice)`. Implemented in `linkchat/co
 
 **Costs.**
 
-- A relay can see that the same mailbox receives mail repeatedly, and link the traffic of one pair over time. It still cannot tell who the pair is: a mailbox id is a hash, and user ids are hashes of public keys. Deriving the mailbox from the X3DH shared secret (task C6) would remove even that linkage, because a relay does not know the secret. That is the natural successor to this decision.
+- A relay can see that the same mailbox receives mail repeatedly, and link the traffic of one pair over time. It still cannot tell who the pair is: a mailbox id is a hash, and user ids are hashes of public keys. Deriving the mailbox from the X3DH shared secret would remove even that linkage, because a relay does not know the secret; we do not do it.
 
 **Rejected.** Option 2 makes a client read its own messages back. Option 3 needs the sender inside the envelope, hidden from the relay, which is a sealed-sender scheme we would have to build; and it makes one mailbox a single target holding all of a user's traffic.
 
 **Effect on the relay track.** None. A relay treats `MailboxId` as opaque, and placement (`ring.py`) hashes it whatever it contains.
 
-**Settled by [ADR-0018](0018-signed-acknowledgements.md) on 2026-11-27.** This paragraph recorded the open question of what proves a client may read or acknowledge a mailbox: anyone who can compute a mailbox id could read its ciphertext, which stays unreadable without the keys, or acknowledge it, which deletes it early. Acknowledging now requires the recipient's signature; reading stays open by decision, since it returns only fixed-size ciphertext.
+**Who may use a mailbox.** Anyone who can compute a mailbox id can read its ciphertext, which is fixed-size and unreadable without the keys. Only the recipient can acknowledge its records, because an acknowledgement carries the recipient's signature ([ADR-0018](0018-signed-acknowledgements.md)).
+
+**How two users exchange their ids.** One user copies their UserId and the other pastes it. There is no other invitation format.

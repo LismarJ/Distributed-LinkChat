@@ -1,6 +1,5 @@
 # Guide to steps S1 and S3: a relay without Ray
 
-**Written:** 2026-12-25 · **Branches:** `feat/p2-s1-roster-placement` (six commits), then `feat/p2-s3-relay-node` (five more, on top of it)
 **For:** both developers, and anyone new to the code. You need to know what a relay, a mailbox and an acknowledgement (`ack`) are. If you do not, read sections 1 and 2 of [Report 4](../reports/Report4-Phase-2-Architecture-Report.md) first.
 
 ## 1. What changed, in short
@@ -10,7 +9,7 @@ In phase 1, Ray started our relays, found them, restarted them and carried their
 - **S1:** Ray is gone from the code. Mail is placed over seven relays instead of five, and a client reads all seven.
 - **S3:** a relay is an ordinary program that you start with one command.
 
-**What does not work yet.** You cannot chat. The client is not connected to the new relays (S4), and the Docker image still tries to start Ray (S4). Relays do not yet repair a copy that one of them missed while it was running (S5).
+The client reaches these relays since step S4, and relays repair a copy that one of them missed since step S5.
 
 To run phase 1 as we submitted it, use the `ray-prototype` branch.
 
@@ -94,30 +93,15 @@ A relay remembers nothing about deleted mail. If an old copy comes back, the cli
 | `test_good_mail_behind_much_unreadable_mail_all_arrives` | Junk that hides good messages |
 | `test_confirmed_messages_survive_random_two_failures` | An order of two failures that loses a sent message |
 
-Two tests can fail for reasons outside this work:
+`test_an_answer_nobody_takes_does_not_keep_its_place` fails on Windows and passes in CI, which runs on Linux.
 
-- `test_a_held_message_is_announced_again_when_released` fails now and then, on `main` too. The simplification guide, section 7, explains it. If it is the only failure, run it again.
-- `test_an_answer_nobody_takes_does_not_keep_its_place` fails on our Windows laptop and passes in CI, which runs on Linux.
+## 7. What was fixed later
 
-## 7. What to do next
+The full list is in [the known problems](../KNOWN-ISSUES.md). These four are about this change:
 
-**Dev B, before S4 is merged.** Git reports no conflict between S4 and S3, but the result does not start: `directory.py` imports `IdsDigest`, which S1 deleted. Remove three things:
-
-1. the import of `IdsDigest` in `src/linkchat/native/directory.py`;
-2. the method `wait_for_mail` in the same file;
-3. the test `test_the_call_that_only_phase_1_used_is_not_here`.
-
-With the first two removed, the other tests of `directory.py`, the partition tests and the relay tests passed in a trial copy.
-
-**Dev A.** Step S5, planned for 27–29 December: relays compare what they hold and send each other what is missing.
-
-**Merge S1 first, then S3.** S3 contains the commits of S1.
-
-## 8. Known limits
-
-The full and current list is in [the known problems](../KNOWN-ISSUES.md). These four matter for this change:
-
-- **A copy missed while a relay is running is not repaired.** Only a restart refills a relay, until S5.
-- **A very full relay may not refill in 5 seconds.** Each page reads the whole store again. The other holders still have the mail, and S5 will bring the rest.
-- **Two log lines from phase 1 contain a full user id**, against section 6 of the [interface freeze](../design/phase-2-interface-freeze.md): `receive loop for … failed` in `receiver.py` and `fetch of …'s bundle raised` in `crypto/bundle.py`. They are not fixed yet.
-- **`python -m linkchat.native inspect` does not exist yet.** It needs `directory.py`, from S4.
+| What these steps left | Fixed in |
+|---|---|
+| A copy missed while a relay was running came back only with a restart | S5: relays compare what they hold (K11) |
+| A very full relay did not refill in 5 seconds, because each page read the whole store again | Each mailbox is placed once (K3) |
+| Two log lines from phase 1 contained a full user id | S4 (K4) |
+| `python -m linkchat.native inspect` did not exist | S4 (K13) |

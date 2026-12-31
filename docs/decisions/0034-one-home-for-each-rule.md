@@ -1,15 +1,14 @@
 # ADR-0034: One home for each rule of the relay and the client
 
-**Status:** proposed 2026-12-26. All eight items are built, in one pull request. The other developer accepts them by approving it · **Date:** 2026-12-26 · **Deciders:** both developers
 **Applies to:** phase 2 · **Refines:** [ADR-0013](0013-ray-free-core-for-phase-2.md) (the core and its ports), [ADR-0032](0032-freeze-the-phase-2-interfaces-as-code.md) (the freeze)
 **Changes no guarantee and no message format.** One thing is new on the network: relays now answer the
-three operations of repair (`digest`, `push`, `fetch_ids`), which they refused until now.
-[K12](../KNOWN-ISSUES.md) says what a stranger can do with that until there is TLS.
+three operations of repair (`digest`, `push`, `fetch_ids`). TLS keeps strangers away from them
+([ADR-0027](0027-mutual-tls-between-relays.md)).
 **Tickets:** [`.scratch/deep-modules/`](../../.scratch/deep-modules/spec.md)
 
 ## Context
 
-Two reviews of the code on 26 December looked for modules whose caller has to know almost as
+Two reviews of the code looked for modules whose caller has to know almost as
 much as the module itself. They found the same places, and most of them hid a defect:
 
 - **The tests' cluster was a second relay.** It repeated by hand what a relay accepts, pages
@@ -74,9 +73,7 @@ Measured on one Windows laptop, without a network.
 - The task that waits for held messages looks again 50 ms after a message arrives, so that a
   burst is read once.
 
-## Assumptions and open questions
+## Changes to the freeze
 
-| # | Assumption or question | Owner | By |
-|---|---|---|---|
-| 1 | Items 6, 7 and 8 change frozen text: item 6 removes `Roster.from_env`. Freeze §10 asks for a pull request with only that change. The team put the whole refactor in one, so the review has to agree to these three explicitly | Both | The review |
-| 2 | Item 6 is also in files of the client and infrastructure track | Dev B | The review |
+Items 6, 7 and 8 change frozen text, and item 6 removes `Roster.from_env`. The
+[freeze document](../design/phase-2-interface-freeze.md) has all three.
