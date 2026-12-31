@@ -1,16 +1,36 @@
 """Which part of the program may use which.
 
-The client is built on the cryptography, and never the other way round.
+The client is built on the cryptography, and never the other way round. A relay and a
+client are two programs: each one loads its own code and what both share, so that a
+change in one cannot stop the other from starting.
 """
 
 from __future__ import annotations
 
 import ast
+import os
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
 SRC = Path(__file__).resolve().parent.parent / "src"
+
+RELAY = """
+import linkchat.native.__main__
+from linkchat.native.settings import for_relay
+for_relay({"LINKCHAT_NODE_NAME": "linkchat-relay-0"})
+"""
+CLIENT = """
+import linkchat.client_app.__main__
+from linkchat.native.settings import for_client
+for_client({})
+"""
+PRINT_WHAT_IS_LOADED = """
+import sys
+print(*sys.modules, sep="\\n")
+"""
 
 
 def imports_of(path: Path) -> set[str]:
@@ -33,6 +53,19 @@ def imports_of(path: Path) -> set[str]:
 
 def within(modules: set[str], package: str) -> list[str]:
     return sorted(m for m in modules if m == package or m.startswith(f"{package}."))
+
+
+def loaded_by(program: str) -> set[str]:
+    """What a new process has loaded once `program` has read its settings."""
+    done = subprocess.run(
+        [sys.executable, "-c", program + PRINT_WHAT_IS_LOADED],
+        capture_output=True,
+        text=True,
+        check=True,
+        env={**os.environ, "PYTHONPATH": str(SRC)},
+        timeout=60,
+    )
+    return set(done.stdout.split())
 
 
 @pytest.mark.parametrize(
@@ -64,3 +97,25 @@ def test_imports_are_found_in_every_form() -> None:
     assert "linkchat.core.mailbox" in relay  # from linkchat.core.mailbox import ...
     assert "linkchat.native.visits" in relay  # from .visits import ...
     assert "linkchat.native.tls" in settings  # from . import tls
+
+
+def test_a_relay_loads_nothing_of_the_client() -> None:
+    loaded = loaded_by(RELAY)
+
+    assert "linkchat.core.mailbox" in loaded  # it did start, and this is a relay
+    assert within(loaded, "linkchat.core.client") == []
+    assert within(loaded, "linkchat.client_app") == []
+    assert "sqlite3" not in loaded, "only the history of a client needs a database"
+
+
+def test_a_client_loads_nothing_of_the_relay() -> None:
+    loaded = loaded_by(CLIENT)
+
+    assert "linkchat.core.client.client" in loaded  # it did start, and this is a client
+    relay_only = {
+        "linkchat.native.relay",
+        "linkchat.native.server",
+        "linkchat.core.mailbox",
+        "linkchat.core.repair",
+    }
+    assert loaded & relay_only == set()
