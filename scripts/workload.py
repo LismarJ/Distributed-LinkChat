@@ -11,6 +11,7 @@ a second. For each message it measures, from the moment it asks the client to se
 
 Both are read from the WebSocket of each client, so the measure adds no work of its own
 to the clients. Phase 1 has the same API, so the Ray system is measured in the same way.
+The clock is `perf_counter`, because `monotonic` moves in steps of 16 ms on Windows.
 
 It adds contacts and messages to those clients: do not use your own conversations.
 Exit code: 0 if every message was sent and received, 1 if not.
@@ -53,7 +54,7 @@ class Client:
                 # A client also hears of the messages that it writes. Their ids are
                 # different from those it receives, so they do no harm here.
                 times = self.sent_at if event["kind"] == "state" else self.received_at
-                times.setdefault(event["envelope_id"], time.monotonic())
+                times.setdefault(event["envelope_id"], time.perf_counter())
 
     async def write(self, peer: str, text: str) -> str:
         """The id of the message. Raises `httpx.HTTPError` if it is refused."""
@@ -90,13 +91,13 @@ async def meet(client: Client, peer: Client) -> None:
     for one, other in ((client, peer), (peer, client)):
         answer = await one.http.post("/api/contacts", json={"user_id": other.user_id})
         answer.raise_for_status()
-    deadline = time.monotonic() + WAIT_S
+    deadline = time.perf_counter() + WAIT_S
     while True:
         try:
             first = await client.write(peer.user_id, "first")
             break
         except httpx.HTTPStatusError:
-            if time.monotonic() > deadline:
+            if time.perf_counter() > deadline:
                 raise
             await asyncio.sleep(0.5)
     await _until(lambda: first in peer.received_at)
@@ -110,7 +111,7 @@ async def write_to(
 
     async def one(number: int) -> None:
         await asyncio.sleep(number / rate)
-        started = time.monotonic()
+        started = time.perf_counter()
         result.asked += 1
         try:
             asked_at[await client.write(peer.user_id, f"message {number}")] = started
