@@ -19,8 +19,8 @@ from __future__ import annotations
 import asyncio
 import logging
 
-from linkchat.core.client.history import History, SessionRow
-from linkchat.core.crypto.sessions import Sessions
+from linkchat.core.client.history import History
+from linkchat.core.crypto.sessions import SessionRow, Sessions
 from linkchat.core.types import EnvelopeId, UserId
 
 log = logging.getLogger(__name__)

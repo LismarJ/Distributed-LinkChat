@@ -36,7 +36,8 @@ src/linkchat/core/         all application logic. No sockets, no Ray (ADR-0013)
   ports.py                 the boundary: RelayGateway, RelayDirectory,
                            RelayPeers, Clock, and the errors that cross it
   client/                  outbox, ordering, SQLite history, the overlay view
-  crypto/                  X3DH and the Double Ratchet (ADR-0009, ADR-0015)
+  crypto/                  X3DH and the Double Ratchet (ADR-0009, ADR-0015).
+                           Never imports client/ (ADR-0036)
 src/linkchat/native/       our own runtime: wire format, TLS, transport, server,
                            the relay with its probes and logs, and how a client
                            reaches the relays

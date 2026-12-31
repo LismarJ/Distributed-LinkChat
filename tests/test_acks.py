@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import pytest
 
-from linkchat.core.client.mailbox_ids import mailbox_for
 from linkchat.core.crypto.acks import (
     ACK_CREDENTIAL_SIZE,
     check_ack,
@@ -13,6 +12,7 @@ from linkchat.core.crypto.acks import (
 )
 from linkchat.core.crypto.identity import user_id_of
 from linkchat.core.crypto.suite import new_x3dh_state
+from linkchat.core.mailbox_ids import mailbox_for
 from linkchat.core.ports import CredentialRejected
 from linkchat.core.types import Credential, EnvelopeId, MailboxId
 

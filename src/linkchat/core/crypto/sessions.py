@@ -1,6 +1,6 @@
 """Sessions: turning payloads into envelopes for one peer, and back.
 
-Sessions live in memory here. `export` and `restore` let `channel.py` store
+Sessions live in memory here. `export` and `restore` let `core/client/channel.py` store
 them with each message and roll memory back when a transaction fails.
 
 What `seal` and `open` have to get right:
@@ -49,7 +49,6 @@ from doubleratchet import (
 from x3dh import Bundle, KeyAgreementException
 from x3dh import Header as X3DHHeader
 
-from linkchat.core.client.history import SessionRow
 from linkchat.core.crypto import wire
 from linkchat.core.crypto.bundle import NoRelayAnswered
 from linkchat.core.crypto.identity import user_id_of
@@ -70,6 +69,21 @@ BundleFetcher = Callable[[UserId], Awaitable[Bundle | None]]
 
 _X3DH_SLOT_SIZE = 3 * 32
 """ik + ek + spk, as stored in SQLite. Never includes a one-time prekey."""
+
+
+@dataclass(frozen=True, slots=True)
+class SessionRow:
+    """One session as the history of the client stores it.
+
+    `ratchet` is the ratchet's JSON as text. `x3dh_header` is the three public
+    keys concatenated (ik + ek + spk), or None once answered or if we responded.
+    """
+
+    session_id: str
+    initiator: UserId
+    ratchet: str
+    associated_data: bytes
+    x3dh_header: bytes | None
 
 
 class NoBundle(LookupError):

@@ -293,7 +293,7 @@ async def serve(
         await asyncio.gather(*tasks, return_exceptions=True)
         print("stopped.", flush=True)
         for client in clients.values():
-            client.history.close()
+            client.close()
 
 
 def main() -> None:

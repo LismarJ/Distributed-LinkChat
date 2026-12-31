@@ -1,6 +1,6 @@
 # ADR-0007: One mailbox per direction of each conversation
 
-**Implemented in:** `core/client/mailbox_ids.py`
+**Implemented in:** `core/mailbox_ids.py`
 **Applies to:** both phases · **Relates to:** [ADR-0018](0018-signed-acknowledgements.md), who may acknowledge a mailbox
 
 ## Context
@@ -21,7 +21,7 @@ Option 1. Alice leaves mail for Bob at
 mailbox_for(alice, bob) = BLAKE2b-256("linkchat-mailbox\0" || alice || "\0" || bob)
 ```
 
-and reads her own mail at `mailbox_for(bob, alice)`. Implemented in `linkchat/core/client/mailbox_ids.py`; the client stores both per conversation (`send_mailbox`, `recv_mailbox`, schema version 2).
+and reads her own mail at `mailbox_for(bob, alice)`. Implemented in `linkchat/core/mailbox_ids.py`; the client stores both per conversation (`send_mailbox`, `recv_mailbox`, schema version 2).
 
 ## Consequences
 

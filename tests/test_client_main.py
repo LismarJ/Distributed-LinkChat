@@ -25,8 +25,8 @@ from starlette.websockets import WebSocketDisconnect
 
 from linkchat.client_app.__main__ import main
 from linkchat.core.client.history import History
+from linkchat.core.client.identity import load_or_create_identity
 from linkchat.core.crypto.bundle import fetch_bundle
-from linkchat.core.crypto.identity import load_or_create_identity
 from linkchat.core.envelope import record_id
 from linkchat.core.ports import Record
 from linkchat.core.roster import DEFAULT_RELAY_NAMES

@@ -11,10 +11,10 @@ from doubleratchet.recommended.diffie_hellman_ratchet_curve25519 import (
     DiffieHellmanRatchet,
 )
 
-from linkchat.core.client.mailbox_ids import mailbox_for
 from linkchat.core.crypto.acks import AckSigner, identity_signer, sign_ack
 from linkchat.core.crypto.suite import new_x3dh_state
 from linkchat.core.envelope import ENVELOPE_SIZE, record_id
+from linkchat.core.mailbox_ids import mailbox_for
 from linkchat.core.ports import Record
 from linkchat.core.types import Credential, EnvelopeId, MailboxId, UserId
 

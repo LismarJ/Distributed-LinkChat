@@ -17,10 +17,11 @@ import logging
 from collections.abc import Callable, Coroutine
 from typing import Any
 
+from linkchat.core.client.channel import SecureChannel
 from linkchat.core.client.events import Event, EventBus
 from linkchat.core.client.held import HeldMessages
 from linkchat.core.client.history import History
-from linkchat.core.client.mailbox_ids import mailbox_for
+from linkchat.core.client.identity import load_or_create_identity
 from linkchat.core.client.ordering import (
     DEFAULT_HOLD_TIMEOUT_S,
     DisplayMessage,
@@ -33,9 +34,8 @@ from linkchat.core.client.receiver import POLL_INTERVAL_S, Receiver
 from linkchat.core.constants import MESSAGE_TTL_S, WRITE_COPIES
 from linkchat.core.crypto.acks import identity_signer, sign_ack
 from linkchat.core.crypto.bundle import encode_bundle, fetch_bundle, publish_bundle
-from linkchat.core.crypto.channel import SecureChannel
-from linkchat.core.crypto.identity import load_or_create_identity
 from linkchat.core.crypto.sessions import Sessions
+from linkchat.core.mailbox_ids import mailbox_for
 from linkchat.core.ports import Clock, RelayDirectory
 from linkchat.core.replication import send_to_three
 from linkchat.core.types import EnvelopeId, UserId
@@ -100,6 +100,10 @@ class ChatClient:
     def me(self) -> UserId:
         return self.history.me
 
+    def contacts(self) -> list[UserId]:
+        """Everyone this user has added."""
+        return self.history.peers()
+
     def add_contact(self, peer: UserId) -> None:
         """Open the conversation with its two mailboxes, and start listening."""
         self.history.open_conversation(
@@ -160,6 +164,10 @@ class ChatClient:
         with contextlib.suppress(asyncio.CancelledError):
             await asyncio.gather(*tasks, return_exceptions=True)
         await self._held.stop()  # last: a message that still arrives starts a wait
+
+    def close(self) -> None:
+        """Close the history, after `stop`. This client cannot be used again."""
+        self.history.close()
 
     # -- internals ----------------------------------------------------------
 

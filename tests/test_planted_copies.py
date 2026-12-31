@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from linkchat.core.client.mailbox_ids import mailbox_for
+from linkchat.core.mailbox_ids import mailbox_for
 from linkchat.core.ports import Record, RelayError
 from linkchat.core.ring import preference_list
 from linkchat.core.roster import DEFAULT_RELAY_NAMES

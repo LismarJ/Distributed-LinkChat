@@ -7,7 +7,7 @@
 
 ADR-0009 chose to take X3DH and the Double Ratchet from a library rather than write them. A library gives the two protocols; it does not decide how they meet the rest of this system: relays that reorder and duplicate, keep bundles only in memory and may be malicious, and a client that may be killed at any moment and must lose nothing. Those choices are recorded here, with what each one costs.
 
-The code is in `src/linkchat/core/crypto/`: `suite.py` (parameters), `identity.py`, `bundle.py`, `wire.py` (envelope layout), `sessions.py`, `channel.py` (storage and locking).
+The code is in `src/linkchat/core/crypto/`: `suite.py` (parameters), `identity.py`, `bundle.py`, `wire.py` (envelope layout), `sessions.py`. What joins it to the history of the client is in `src/linkchat/core/client/`: `identity.py` (created once, then reloaded) and `channel.py` (storage and locking).
 
 ## Decisions
 

@@ -7,6 +7,9 @@ other module reads the environment.
 A variable that is not set has its default. One that is set and empty is refused: a
 script passes that when a variable of its own is missing, and nobody can tell what it
 meant. An empty `LINKCHAT_HOST`, for one, would open a client's page to the network.
+
+A default timing lives next to the code that uses it. Each function imports its own, so
+that a relay does not load the client, nor a client the relay.
 """
 
 from __future__ import annotations
@@ -19,15 +22,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TypeVar
 
-from linkchat.core.client.receiver import POLL_INTERVAL_S
-from linkchat.core.repair import SYNC_DEADLINE_S
 from linkchat.core.roster import CLIENT_CALLER, DEFAULT_RELAY_PORT, ENV_RELAYS, Roster
 from linkchat.core.types import RelayName
 
 from . import tls
 from .faults import FaultTable
-from .reachability import HITS_TO_REACHABLE, MISSES_TO_UNREACHABLE, PROBE_INTERVAL_S
-from .relay import REPAIR_INTERVAL_S
 
 ENV_NODE_NAME = "LINKCHAT_NODE_NAME"
 ENV_DATA_DIR = "LINKCHAT_DATA_DIR"
@@ -86,6 +85,15 @@ class ClientSettings:
 
 
 def for_relay(env: Mapping[str, str]) -> RelaySettings:
+    from linkchat.core.repair import SYNC_DEADLINE_S
+
+    from .reachability import (
+        HITS_TO_REACHABLE,
+        MISSES_TO_UNREACHABLE,
+        PROBE_INTERVAL_S,
+    )
+    from .relay import REPAIR_INTERVAL_S
+
     name = _node_name(env)
     if name is None:
         raise BadSetting(f"{ENV_NODE_NAME}: a relay must have one")
@@ -116,6 +124,8 @@ def for_relay(env: Mapping[str, str]) -> RelaySettings:
 
 
 def for_client(env: Mapping[str, str]) -> ClientSettings:
+    from linkchat.core.client.receiver import POLL_INTERVAL_S
+
     name = _node_name(env)
     return ClientSettings(
         name=name or CLIENT_CALLER,

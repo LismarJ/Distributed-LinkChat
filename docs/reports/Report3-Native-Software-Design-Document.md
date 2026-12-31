@@ -278,9 +278,10 @@ relay that does not answer yet is just an unreachable relay.
 
 ### 5.4 Component view
 
-**As built.** The rule behind it is
+**As built.** Two rules are behind it.
 [ADR-0034](../decisions/0034-one-home-for-each-rule.md): each rule has one module that knows it,
-and its callers do not repeat it.
+and its callers do not repeat it. [ADR-0036](../decisions/0036-the-client-uses-the-cryptography.md):
+`client/` imports `crypto/` and never the other way round, and each program loads only its own code.
 
 ```
  linkchat.core          no sockets; reaches the network only through ports.py
@@ -296,22 +297,27 @@ and its callers do not repeat it.
    digests.py           the summary two relays compare, byte for byte
    replication.py       send_to_three
    ask.py               ask every relay the same thing at once, and keep the answers
+   mailbox_ids.py       the mailbox from one user to another. Clients and relays use it
    loops.py             background loops that end the process if they keep failing
    ports.py             RelayDirectory and RelayGateway for clients, RelayPeers for relays,
                         and Clock
    client/ordering.py   timeline: what the user sees, and when time alone will change it
    client/held.py       tells the browser when a message that was waiting becomes visible
+   client/identity.py   the user's identity: created on the first start, then reloaded
+   client/channel.py    SecureChannel: seals or opens a message and stores it with the ratchet,
+                        for one contact at a time
    client/history.py    SQLite. A message is written in one transaction with the ratchet
    client/outbox.py     sends again until three relays confirm, or the message expires
    client/receiver.py   reads every relay, opens, commits, and only then acknowledges
    client/overlay.py    what the relay panel shows
    client/client.py     ChatClient: joins the modules above
-   crypto/ …            identity, bundles, sessions, sealing, signed acknowledgements
+   crypto/ …            user ids, bundles, sessions, sealing, signed acknowledgements
 
  linkchat.native        the only package that opens sockets
    contracts.py         operations, limits, times and errors, as tables. Frozen
    wire.py, bodies.py, checks.py   frames, the body of each operation, and each field
    transport.py         one call: connect, send, receive, close. Faults are injected here
+   tls.py               the certificates that prove who a relay is
    server.py            listens, checks each request, asks the relay
    relay.py             RelayNode: the store, the state and the loops
    reachability.py      the prober: who can be reached, and in which run (epoch)
@@ -319,7 +325,8 @@ and its callers do not repeat it.
    peers.py             RelayPeers over the transport, for relays
    directory.py         RelayDirectory over the transport, for clients
    faults.py            the fault file. Off unless a path is given
-   settings.py          reads the environment, one function per program
+   settings.py          reads the environment, one function per program, which loads only
+                        the code of that program
    inspection.py        what `inspect` prints
    logs.py              one JSON object per line
    __main__.py          `python -m linkchat.native relay|inspect`
@@ -1423,6 +1430,7 @@ the ADR (blueprint step S0).
 
 | Layer | What | Speed |
 |---|---|---|
+| Structure | What each part imports, and what each program loads when it starts: `test_core_is_ray_free.py` and `test_import_boundaries.py` | seconds |
 | Unit | One module through its interface: placement, the store, the order of a conversation, frames, the prober, settings | ms |
 | Cluster in one process | `tests/fakes/transport.py`. **Seven real `RelayNode`s**; only the network between them is fake. It loses, delays and repeats calls, cuts single links, kills relays and restarts them empty. Time moves only when the test says so | ms |
 | Seeded fuzz | Real clients on that cluster. One test has random pairs of failures. The other has partitions of four shapes, and two more failures as soon as repair says that it has finished. Every `sent` message must be shown exactly once | seconds |
@@ -1510,6 +1518,7 @@ measured.
 | `core/client/ordering.py`, `held.py` | The order is one pass over the messages, and says when it will change by itself. The waiting has a module of its own |
 | `core/client/history.py` | One way to write a message sent, and one for a message received |
 | `core/client/receiver.py` | Reads every relay, once a second. No parked calls |
+| `core/client/channel.py`, `core/client/identity.py`, `core/mailbox_ids.py` | Moved, without changes in what they do, so that the cryptography does not import the client ([ADR-0036](../decisions/0036-the-client-uses-the-cryptography.md)) |
 | `linkchat/native/` | New: everything that Ray did (§5.5) |
 | `client_app/__main__.py` | Uses the native directory. Its settings come from `native/settings.py` |
 | `linkchat/ray_runtime/` | Deleted. It is kept on the branch `ray-prototype` |

@@ -28,9 +28,9 @@ from dataclasses import dataclass, field
 import xeddsa
 from x3dh.identity_key_pair import IdentityKeyPair
 
-from linkchat.core.client.mailbox_ids import mailbox_for
 from linkchat.core.crypto.identity import user_id_of
 from linkchat.core.crypto.suite import LinkChatX3DH
+from linkchat.core.mailbox_ids import mailbox_for
 from linkchat.core.ports import CredentialRejected
 from linkchat.core.types import Credential, EnvelopeId, MailboxId, UserId
 

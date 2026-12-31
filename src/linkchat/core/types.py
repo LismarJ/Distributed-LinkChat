@@ -12,7 +12,7 @@ MailboxId = NewType("MailboxId", str)
 """Opaque identifier of a mailbox. A relay must learn nothing from it.
 
 One per direction of each conversation, derived from the two user ids
-(ADR-0007, `core/client/mailbox_ids.py`).
+(ADR-0007, `core/mailbox_ids.py`).
 """
 
 EnvelopeId = NewType("EnvelopeId", str)

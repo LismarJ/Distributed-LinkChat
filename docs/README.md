@@ -35,7 +35,7 @@ Ray belong to phase 3. The project is submitted through a GitHub issue.
 4. [`CONTRIBUTING.md`](CONTRIBUTING.md), how to set up, test and submit a change.
 5. [`KNOWN-ISSUES.md`](KNOWN-ISSUES.md), what fails, what is missing and what the system will not do.
 
-ADRs 0020 to 0035 record the decisions. [ADR-0033](decisions/0033-simplify-the-phase-2-design.md)
+ADRs 0020 to 0036 record the decisions. [ADR-0033](decisions/0033-simplify-the-phase-2-design.md)
 simplified the design and says what each cut costs.
 [ADR-0034](decisions/0034-one-home-for-each-rule.md) says which module is the home of each rule.
 Report 3 is history, except the six sections that its first lines name.
@@ -163,6 +163,7 @@ ADRs live in [`decisions/`](decisions/), numbered, in the form *context → opti
 | [0033](decisions/0033-simplify-the-phase-2-design.md) | Simplify the phase 2 design: relays never delete extra copies, no tombstones, clients ask once a second, one limit on calls, one fault file, one report |
 | [0034](decisions/0034-one-home-for-each-rule.md) | One home for each rule of the relay and the client: the tests run real relays, the store pages what it gives, one function orders a conversation |
 | [0035](decisions/0035-relays-name-a-copy-by-its-expiry-too.md) | Relays name a copy by its bytes and its expiry, and mail already read does not hold back new mail |
+| [0036](decisions/0036-the-client-uses-the-cryptography.md) | The client uses the cryptography and never the other way round, and each program loads only its own code |
 
 
 

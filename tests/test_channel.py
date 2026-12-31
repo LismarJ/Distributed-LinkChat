@@ -13,14 +13,14 @@ from pathlib import Path
 
 import pytest
 
+from linkchat.core.client.channel import SecureChannel
 from linkchat.core.client.history import History, MessageState
-from linkchat.core.client.mailbox_ids import mailbox_for
+from linkchat.core.client.identity import load_or_create_identity
 from linkchat.core.crypto import sessions as sessions_module
-from linkchat.core.crypto.channel import SecureChannel
-from linkchat.core.crypto.identity import load_or_create_identity
 from linkchat.core.crypto.sessions import CannotOpen, Sessions
 from linkchat.core.crypto.wire import FLAG_X3DH
 from linkchat.core.envelope import envelope_id
+from linkchat.core.mailbox_ids import mailbox_for
 from linkchat.core.types import EnvelopeId, UserId
 
 from .test_sessions import Bundles

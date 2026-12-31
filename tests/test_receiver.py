@@ -11,7 +11,6 @@ from pathlib import Path
 import pytest
 
 from linkchat.core.client.history import History
-from linkchat.core.client.mailbox_ids import mailbox_for
 from linkchat.core.client.receiver import SKIP_RESET_S, Receiver
 from linkchat.core.constants import CHUNK_RECORDS, MAX_LISTED_IDS
 from linkchat.core.crypto.acks import sign_ack
@@ -24,6 +23,7 @@ from linkchat.core.envelope import (
     unpad_payload,
 )
 from linkchat.core.mailbox import _Mailbox
+from linkchat.core.mailbox_ids import mailbox_for
 from linkchat.core.payload import Clock2, Payload, decode, encode
 from linkchat.core.ports import Record, RelayUnreachable
 from linkchat.core.ring import preference_list, primaries

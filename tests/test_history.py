@@ -16,11 +16,11 @@ import pytest
 from linkchat.core.client.history import (
     History,
     MessageState,
-    SessionRow,
     UnknownConversation,
 )
-from linkchat.core.client.mailbox_ids import mailbox_for
+from linkchat.core.crypto.sessions import SessionRow
 from linkchat.core.envelope import ENVELOPE_SIZE, pad_payload
+from linkchat.core.mailbox_ids import mailbox_for
 from linkchat.core.payload import Clock2, Payload, encode
 from linkchat.core.types import EnvelopeId, MailboxId, UserId
 

@@ -7,7 +7,7 @@ LinkChat is one-to-one messaging for people whose devices may be switched off, w
 
 **How to read the times.** Those marked as *measured* come from our own tests. The others are design values.
 
-**Companion documents.** Each decision has a record with its alternatives and sources in [`../decisions/`](../decisions/), numbered 0020 to 0035 for this part. The exact messages between processes are in the [interface document](../design/phase-2-interface-freeze.md).
+**Companion documents.** Each decision has a record with its alternatives and sources in [`../decisions/`](../decisions/), numbered 0020 to 0036 for this part. The exact messages between processes are in the [interface document](../design/phase-2-interface-freeze.md).
 
 | Section | Content |
 |---|---|

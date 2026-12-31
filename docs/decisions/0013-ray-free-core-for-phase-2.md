@@ -1,6 +1,7 @@
 # ADR-0013: Application logic lives in a core that does not import Ray
 
 **Phase 2:** the Ray system is kept under a tag, and `ray_runtime` was removed from `main` ([ADR-0031](0031-retire-the-ray-runtime.md)). `core/ring.py` and the repair logic changed, and the rest of the core carried over (SDD §13).
+**Refined by:** [ADR-0036](0036-the-client-uses-the-cryptography.md), which parts of our own code may import which.
 
 ## Context
 

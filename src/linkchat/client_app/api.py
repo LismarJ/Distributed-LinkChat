@@ -111,7 +111,7 @@ def create_app(
     api = APIRouter(prefix="/api")
 
     def known_peer(peer: str) -> UserId:
-        if peer not in client.history.peers():
+        if peer not in client.contacts():
             raise HTTPException(status.HTTP_404_NOT_FOUND, "not a contact")
         return UserId(peer)
 
@@ -122,7 +122,7 @@ def create_app(
 
     @api.get("/contacts")
     async def contacts() -> dict[str, list[str]]:
-        return {"contacts": list(client.history.peers())}
+        return {"contacts": list(client.contacts())}
 
     @api.post("/contacts", status_code=status.HTTP_201_CREATED)
     async def add_contact(body: NewContact) -> dict[str, str]:
