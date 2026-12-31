@@ -11,6 +11,10 @@ that tension.
 
 ## State
 
+**The architecture report of phase 2, the current submission, is
+[Report 4](docs/reports/Report4-Phase-2-Architecture-Report.md).** The other documents are
+in the [index](docs/README.md).
+
 The examiners grade three phases. Phase 1 (15%) was submitted on 2026-12-01 and
 was built on Ray. Phase 2 (50%) removes Ray entirely; its architecture report is
 due **2027-01-01**. Phase 3 (35%) is the fault campaign, the Ray/native
