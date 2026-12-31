@@ -18,6 +18,7 @@ LinkChat is one-to-one messaging for people whose devices may be switched off, w
 | 5 | Two failures and recovery |
 | 6 | The seventeen architectural decisions |
 | 7 | Decision table |
+| 8 | Architectural and design patterns, with the C4 views |
 
 ---
 
@@ -28,6 +29,8 @@ LinkChat is one-to-one messaging for people whose devices may be switched off, w
 The service has clients at two levels.
 
 **A user** is a person with a browser and one container of their own, which we call the *client container*. It holds their identity, their keys and their whole message history. There is no account and no registration. A user's id is the hash of a public key generated on first start, so holding the matching private key proves the id. Two people become contacts by exchanging ids outside the system.
+
+**Why there is no directory of users.** A directory would turn a name into an id, and whoever keeps it could answer with an id of their own and read the conversation. It would have to be trusted, and it would learn who looks for whom. An id that comes from the person needs no trust: it is the hash of their public key, so nobody can put another key in its place. From the id alone, LinkChat finds the rest by itself: the contact's public keys, on any relay and even while the contact is offline (3.2), and the two mailboxes of the conversation. The cost is that somebody has to pass on 64 characters by another channel.
 
 **A client process** is the program inside that container. It is the only client of the *relays*, the seven always-on processes that hold a message while its recipient is away. Relays also call one another, but as parts of the service.
 
@@ -90,6 +93,19 @@ Every message has one delivery state.
 
 Compared with part 1, one promise was added and three were changed. Promise 8, about partitions, is new. Promise 2 now covers every component, and promises 4 and 5 are more precise. Removing Ray forced none of these changes, because the promises say what a user sees and not how the system is built inside.
 
+**Which promises are about safety, and which about availability.** A *safety* promise says what never happens, however slow or divided the network is. An *availability* promise says what the user can do or will get, and needs some relays to be reachable.
+
+| Kind | Promises | On what they depend |
+|---|---|---|
+| Safety | 2 (no `sent` message is lost), 3 (no duplicates), 4 (one order), 5 (confidential and authentic), 6 (only the recipient deletes), 7 (history belongs to the users) | For promise 2, at most two failures before repair completes, and the seven days of a message. For promise 4, that no message is lost for ever (1.5). None of them depends on guessing correctly who is alive |
+| Availability | 1 (delivery to someone away), 8 (partitions) | To send, three reachable relays. To receive, one that holds the message, within seven days |
+
+Promise 4 has a part of each kind. The order is safety. Showing a reply after 30 seconds without the message it answers is availability: we prefer a visible gap to a conversation that stops.
+
+**When the two conflict, safety wins.** With fewer than three reachable relays, LinkChat could call a message `sent` with two copies, and the user would wait less. It says `pending`.
+
+**Performance goals are not promises.** Noticing a dead relay in about 3 seconds, serving again at most 5 seconds after a start, and receiving within about a second are goals. If one is missed, the user waits longer and no promise is broken. We will measure them in part 3 (5.6).
+
 ### 1.5 What it does not promise
 
 - **Delivery after seven days.** "Deliver to people who are offline" and "do not become an archive" conflict, so a limit has to be chosen.
@@ -110,6 +126,8 @@ Compared with part 1, one promise was added and three were changed. Promise 8, a
 ### 2.1 Language
 
 The methodology recommends Go for native services, and accepts another language when the problem gives a strong reason. LinkChat uses Python, and its reason is the end-to-end encryption ([ADR-0019](../decisions/0019-python-for-every-phase.md)). The client core already integrates and tests maintained Python libraries for its two protocols, X3DH and the Double Ratchet, together with the storage that keeps their state consistent. Porting that code to another language was the riskier choice, because an error in it would not show in a demonstration. No framework hides a distributed mechanism. The runtime is `asyncio` over TCP, and membership, failure detection, placement, replication, retry and repair are our own code. Between processes, libraries only serialize messages (`msgpack`) and encrypt or sign (`ssl`, `cryptography` and the libraries of those two protocols). Inside the client node, FastAPI serves the user's own browser and SQLite stores their data.
+
+**Why the relays are in Python too.** A relay never opens a message, but it runs part of the same code. It checks the signatures of key bundles and of deletion requests with the same library, and it computes the ids, the mailboxes and the placement that clients compute. In another language there would be two versions of those rules, and they would have to agree byte for byte: with one difference in the placement, messages would be stored where nobody looks for them. What we give up is speed, because a relay uses a single core (3.9).
 
 ### 2.2 Nodes, processes and paths
 
@@ -205,8 +223,8 @@ Three terms recur:
 | Placement | Client process |
 | Inputs and outputs | HTTP requests in; JSON and change events out |
 | State owned | None |
-| Dependencies | The other client components |
-| Protocol | HTTP and WebSocket |
+| Dependencies | The other client components, and the transport for the relay panel |
+| Protocol | HTTP and WebSocket with the browser. `status` to every relay, for the relay panel |
 
 **How it decides.** It translates each outcome into an HTTP code that tells the person what they can do. The two most important error codes appear when the first message to a contact is sent and their keys cannot be obtained:
 
@@ -221,12 +239,12 @@ Three terms recur:
 
 | | |
 |---|---|
-| Responsibility | Encrypt and decrypt messages, name them, and sign deletion requests |
+| Responsibility | Encrypt and decrypt messages, name them, sign deletion requests, and publish the user's public keys |
 | Placement | Client process |
 | Inputs and outputs | Text and the contact's public keys in, sealed envelopes out; and the reverse |
 | State owned | The user's identity key and the encryption sessions with each contact, in SQLite |
-| Dependencies | History store; the libraries for X3DH, the Double Ratchet and signatures (XEdDSA) |
-| Protocol | None. Other components carry its envelopes |
+| Dependencies | History store; transport; the libraries for X3DH, the Double Ratchet and signatures (XEdDSA) |
+| Protocol | `publish_prekeys`, and `get_prekeys` to start a session. Other components carry its envelopes |
 
 **How it works.** X3DH lets Alice start an encrypted session with Bob while he is offline, using a small set of public keys that he published earlier (his *prekey bundle*). The Double Ratchet then gives every message its own key. Before encryption the text is padded, so every envelope is exactly 4 090 bytes and its size reveals nothing.
 
@@ -234,9 +252,11 @@ A message's id is the BLAKE2b hash of its envelope's bytes. Relays use a second 
 
 **How it decides.** Messages need not arrive in the order they were written, so the second message of a session may be read before the first. The initiator therefore attaches the session's opening keys to every envelope until it has seen a reply, and any of them can open the session. If both users start a session at the same moment, both are kept, and both sides send on the one started by the smaller user id.
 
+The user's public keys are published on all seven relays when the client starts, and again every minute, because relays keep them only in memory. While fewer than three relays have confirmed them, the client tries every second: those few could all fail, and then nobody new could write to this user. To start a session it asks every relay for the contact's keys and uses the first valid answer.
+
 **Why this design.** Relays must store a message without being able to read it, so encryption has to happen before it leaves the sender's machine. We adopted library implementations of the protocols because an incorrect implementation looks the same as a correct one in a demonstration.
 
-**When something fails.** The session state is written in the same database transaction as the message that advanced it, so a crash can never leave one without the other. An envelope that cannot be opened is never acknowledged. It stays on the relays, and the receiver keeps it out of the way of the others (3.4) until it expires.
+**When something fails.** The session state is written in the same database transaction as the message that advanced it, so a crash can never leave one without the other. An envelope that cannot be opened is never acknowledged. It stays on the relays, and the receiver keeps it out of the way of the others (3.4) until it expires. If no relay gives the contact's keys, the first message is refused with `409` or `503` (3.1) and nothing is stored.
 
 ### 3.3 Outbox and sender
 
@@ -387,7 +407,7 @@ A script on the operator's machine creates an authority of our own, and one key 
 
 **Why this design.** Two attacks matter. An outsider who could answer in a relay's place could confirm a `store` it never made, so that `sent` would be false. An outsider who could call `push` could fill relays past the limits that apply to senders. A password shared by all relays would stop the second and not the first, since clients cannot be given it without becoming able to act as relays. Besides, the text already travels encrypted inside the envelope, but the mailbox id is outside it, and TLS hides it from anyone listening on the network.
 
-**What it costs.** Each call is a new connection, so each one pays for a handshake. *Measured* on one laptop, half of the messages reach three relays within 46 ms, against 23 ms without TLS. At rest, the nine containers use about half of one processor core, against a sixth.
+**What it costs.** Each call is a new connection, so each one pays for a handshake. *Measured* on one laptop ([record](../experiments/2026-12-30-cost-of-tls.md)), half of the messages reach three relays within 20 ms, against 17 ms without TLS. At rest, the nine containers use about a third of one processor core, against a sixth.
 
 **When something fails.** A relay with missing or invalid certificates refuses to start and counts as one failed node. The authority's private key stays on the operator's machine and is needed only to issue certificates. If the system is run without TLS, the only protection is the isolation of the Docker network.
 
@@ -944,7 +964,7 @@ Promises 5 and 6 do not depend on failures, and have automated tests of their ow
 
 **Identity.** A user is the hash of their public key. A relay is a fixed name, plus an epoch, a new random number each time it starts. A mailbox is the hash of the sender's and recipient's ids. A message is the hash of its encrypted bytes. Its copies on the relays are named by the hash of those bytes and their expiry, checked by every relay and by the reader. Operations need no lasting identity, because what must not be repeated is recognised by the message's id. (3.2, 3.6, 3.10)
 
-**Discovery and bootstrap.** Every process starts with the list of relays and their addresses. A relay that is not yet running is just one that does not answer, so there is no start order. (3.6)
+**Discovery and bootstrap.** Every process starts with the list of relays and their addresses. A relay that is not yet running is just one that does not answer, so there is no start order. (3.6) A contact is found by an id that the person gives outside the system, and there is no directory of users (1.1).
 
 **Membership.** *Which relays exist* is the fixed roster, identical everywhere and verified with a fingerprint. Since it does not change while the system runs, no protocol is needed to agree on it. *Which are reachable* is each relay's own observation and is never shared. (3.6, 3.13)
 
@@ -1006,6 +1026,7 @@ The *reason* is why we chose it, and the *cost* is what we lose in exchange. The
 |---|---|---|---|---|---|
 | Communication | Actor calls | TCP with `msgpack` / HTTP with JSON / gRPC | TCP with `msgpack`, one request per connection ([0023](../decisions/0023-asyncio-tcp-wire-protocol.md)) | Each call opens its own connection, so a partition leaves none hanging | A connection handshake on every call |
 | Discovery | Head node | Static / registry / gossip / DHT | Static ([0021](../decisions/0021-static-relay-roster.md)) | A registry could fail, and with gossip the two sides of a partition could end with different lists | Relays cannot be added while the system runs |
+| Contact discovery | Ids exchanged outside | Directory on the relays / address book / ids exchanged outside | Ids exchanged outside (1.1) | The id is the hash of the key, so no directory has to be trusted | Somebody has to pass on 64 characters by another channel |
 | Failure detection | Head node: 31 s to recover from a dead node, nearly all of it to detect it (measured) | SWIM / direct probing / phi accrual | Direct probing: about 3 s to detect it ([0022](../decisions/0022-all-to-all-reachability-probing.md)) | Each relay needs to know only what *it* can reach | The number of probes grows with the square of the number of relays |
 | Placement | Rendezvous over 5 names, already our own code | Ring / rendezvous / jump hash | Rendezvous over 7 names ([comparison](../research/08-native-runtime-options.md), section 6) | Better balanced than the ring (measured), and every process computes the same order. Jump hash chooses a single relay, and here several are needed, in order | All seven relays must be scored for each mailbox, though the result is remembered |
 | State | Actor memory | Local disk / primary / replicated log / CRDT | Clients on disk; relays a replicated set in memory | Messages never change, so sets merge without coordination | A relay forgets everything when it restarts. If the three that hold a message fail at once, it is lost |
@@ -1023,3 +1044,87 @@ The *reason* is why we chose it, and the *cost* is what we lose in exchange. The
 | Scheduling | Ray put one relay on each node | Scheduler / none | None | There is no work to assign | Nobody moves the relay of a failed node to another one |
 | Observability | Ray's dashboard | JSON logs / tracing system | JSON logs and `status` ([0028](../decisions/0028-structured-logs-and-inspection.md)) | No other program to keep running | The logs are spread out, one per relay, and must be joined to follow a failure. `status` shows only how each relay is now |
 | Security | Isolated network, and signed deletions | Shared key / TLS certificates / signed data | TLS on every call, and signed deletions ([0027](../decisions/0027-mutual-tls-between-relays.md)) | Nobody outside can pass for a relay or delete the messages of others | Relays still trust one another, and with TLS a send takes about twice as long (measured, 3.8) |
+
+---
+
+## 8. Architectural and design patterns
+
+This section names the patterns behind the previous ones and shows them in the [C4 model](https://c4model.com/), which draws a system at several levels of detail. The five views come from a single model in Structurizr DSL, [`workspace.dsl`](../design/c4/workspace.dsl), so an element that changes there changes in all of them. `docs/design/c4/render.sh` draws them again.
+
+### 8.1 Architectural patterns
+
+| Pattern | Where it is | What it gives | What it costs |
+|---|---|---|---|
+| **Client–server, over a peer-to-peer group** | Clients call relays, and relays are equal and call one another (2.2) | A client needs no address and can be offline. No relay is special | Clients never talk directly, so a message always passes through relays |
+| **Store and forward** | A message waits on relays until its recipient asks for it (3.4, 3.11) | Sender and recipient need not be online together | It must expire, or relays would become an archive |
+| **Shared nothing** | Each process owns its state, and only messages cross (2.2) | A process that dies takes nothing with it that another one needs | State has to be copied over the network |
+| **Leaderless replication** | A write needs three confirmations, from the first relays of the list that answer, and a read asks all seven (3.3, 3.4) | There is no election, and both sides of a partition continue | Copies can differ for a while, and repair has to join them |
+| **Ports and adapters** (hexagonal) | `core/ports.py` says what the logic needs, and `native` provides it over the network (8.6) | Ray could be removed by writing other adapters and keeping most of the core. Tests put a simulated network in the same place | One more level between a call and the socket |
+| **Layers** | Programs, then the runtime, then the logic, then its shared base (8.6) | The logic can be read and tested without a network | The rule has to be checked: `test_import_boundaries.py` and `test_core_is_ray_free.py` do it |
+
+### 8.2 Patterns between processes
+
+| Pattern | Where it is | What it solves here |
+|---|---|---|
+| **Transactional outbox** | `core/client/outbox.py` (3.3) | The message and the intention to send it are saved together, so a crash loses neither |
+| **Idempotent receiver** | The ids already seen, in `core/client/history.py` (3.5); `store` on a relay (3.11) | A repeated message has no second effect |
+| **Acknowledge after commit** | `core/client/receiver.py` (3.4) | A relay deletes only what is already on the recipient's disk |
+| **Content addressing** | `core/envelope.py` (3.2) | The id proves the content, so copies cannot conflict |
+| **Rendezvous hashing** | `core/ring.py` (3.6) | Every process computes the same placement without asking |
+| **Heartbeat** | `native/reachability.py` (3.13) | Each relay knows which others it can reach |
+| **Generation number** (epoch) | `native/relay.py` (3.10) | A relay that restarted is not taken for the one that had the copies |
+| **Anti-entropy** | `core/repair.py`, `core/repair_plan.py` (3.14) | Lost copies are replaced, and the two sides of a partition are joined |
+| **Vector clock** | `core/payload.py`, `core/client/ordering.py` (3.5) | Causal order without comparing the clocks of two machines |
+| **Retry with growing random waits** | `core/client/outbox.py` (3.3) | Clients do not all come back at the same moment |
+| **Circuit breaker** | `native/directory.py` (3.3) | A relay that did not answer is skipped for three seconds, and then one question looks whether it is back |
+| **Load shedding** | `native/server.py` (3.9) | Overload gives a quick `busy` instead of a queue that grows |
+| **Expiry** (time to live) | `core/mailbox.py` (3.11, 3.15) | Relays forget without anyone's help |
+| **Supervisor** | `core/loops.py` (3.15) | A task that keeps failing ends the process, and does not stop in silence |
+
+### 8.3 Patterns inside the code
+
+| Pattern | Where it is | What it solves here |
+|---|---|---|
+| **Facade** | `ChatClient` in `core/client/client.py` | The HTTP interface knows one object, and not the outbox, the receiver or the history |
+| **Adapter** | `Directory` in `native/directory.py` and `Peers` in `native/peers.py` | They turn the ports of the core into calls over TLS |
+| **Dependency injection** | `RelayNode` and `ChatClient` receive their ports and their clock. Each `__main__.py` joins the parts | A test gives them a simulated network and a clock that it controls |
+| **Observer** | `EventBus` in `core/client/events.py` | The browser learns that something changed, and the core does not know that a browser exists |
+| **Pure core, with the effects outside** | `core/repair_plan.py` and `core/client/ordering.py` decide. `core/repair.py` and `core/client/held.py` act | The difficult decisions are tested without a network or waits |
+| **Value object** | `Record`, `Payload`, `Roster` and others, which never change once created | They can be shared between tasks without copies or locks |
+
+**What we left out on purpose.** There is no *leader* and no *consensus*, because messages never change and nothing competes with them (1.3). There is no *message broker*, since it would take over delivery, retries and failover, which this part asks us to write. There is no *service registry*: it could fail, and the list of relays is fixed (3.6). *Hinted handoff*, which part 1 used, is gone, because repair covers its case and others (3.14).
+
+### 8.4 C4 view: architecture and design
+
+**Containers.** In C4 a *container* is anything that runs or keeps data, and not only a Docker container. The arrow of the relay process to itself stands for the calls between the seven.
+
+![C4 containers: the user, the web page, the client process with its local history, and the relay process](../design/c4/Architecture.svg)
+
+**Components of a client.** Each box says which profile of section 3 describes it. `ChatClient` is the facade that joins them.
+
+![C4 components of the client process](../design/c4/ClientDesign.svg)
+
+**Components of a relay.** `Relay peers` calls the servers of the other six relays, which are equal to this one.
+
+![C4 components of the relay process](../design/c4/RelayDesign.svg)
+
+### 8.5 C4 view: the running system
+
+This is what runs after `scripts/native/up.sh`: nine containers on one Docker network, seven of them relays. Only the clients have a volume. A second network, `linkchat-side-b`, stays empty until a test splits the system (5.6). The fault file is empty in normal use.
+
+![C4 deployment: the browser, two client containers with their volumes, seven relay containers, and the read-only folders](../design/c4/RunningSystem.svg)
+
+### 8.6 C4 view: code dependencies
+
+An arrow means "imports". C4 has no element for a package, so this view uses Structurizr's custom elements. We divided `core` and `native` by who uses each module, which is finer than their folders.
+
+![Which packages import which: client_app and native use core, and core/crypto never imports core/client](../design/c4/CodeDependencies.svg)
+
+The view shows four rules:
+
+1. **All solid arrows go down.** No part imports one that is above it, so there are no cycles when a program starts.
+2. **The client uses the cryptography, and never the other way round** ([ADR-0036](../decisions/0036-the-client-uses-the-cryptography.md)).
+3. **`core` imports neither `native` nor `client_app`.** That is what let us change Ray for our own runtime ([ADR-0013](../decisions/0013-ray-free-core-for-phase-2.md)).
+4. **Each program loads only its own code.** The settings of both are in one module. Its dashed arrows are imports inside a function, so a relay loads nothing of the client, nor a client the logic of a relay.
+
+Relays use `core/crypto` as well, to refuse false key bundles and false deletion requests.
