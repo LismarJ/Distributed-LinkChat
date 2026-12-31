@@ -118,6 +118,7 @@ Step-by-step walkthroughs for contributors, including commit series explanations
 
 | Doc | What it covers |
 |---|---|
+| [`CODEMAPS/`](CODEMAPS/) | Compact maps of the code: [architecture](CODEMAPS/architecture.md), [backend](CODEMAPS/backend.md), [frontend](CODEMAPS/frontend.md), [data](CODEMAPS/data.md), [dependencies](CODEMAPS/dependencies.md) |
 | [`agents/domain.md`](agents/domain.md) | What to read before working here, and which words to use |
 | [`agents/issue-tracker.md`](agents/issue-tracker.md) | Where tickets and specs are: `.scratch/` |
 | [`agents/triage-labels.md`](agents/triage-labels.md) | The five states of a ticket |
