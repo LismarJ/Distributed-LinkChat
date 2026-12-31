@@ -271,7 +271,9 @@ Dev A builds the process. Dev B starts it, stops it and reads what it prints.
 
 One module reads all of it, `native/settings.py`, with one function per program. The rest of the
 code gets values: `connect_peers` and `connect_directory` take the faults as an optional
-parameter, `faults`, and no longer look in the environment.
+parameter, `faults`, and no longer look in the environment. Each function imports the default timings
+of its own program, and not at the top of the module, so that a relay does not load the client nor a
+client the relay ([ADR-0036](../decisions/0036-the-client-uses-the-cryptography.md)).
 
 | Variable | Read by | Default | Meaning |
 |---|---|---|---|

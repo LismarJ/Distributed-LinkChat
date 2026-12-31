@@ -78,6 +78,10 @@ of your change ([known problems](KNOWN-ISSUES.md), K8). It passes in CI, which r
 - `ruff` formats the code, with lines of up to 90 characters. `mypy` is strict.
 - `src/linkchat/core/` opens no socket and never imports Ray
   ([ADR-0013](decisions/0013-ray-free-core-for-phase-2.md)). A test checks the imports.
+- `core/client/` may import `core/crypto/`, and never the other way round. A relay loads no code of
+  the client, and a client loads none that only relays use
+  ([ADR-0036](decisions/0036-the-client-uses-the-cryptography.md)). `tests/test_import_boundaries.py`
+  checks it.
 - Do not write cryptography. It comes from the libraries in `pyproject.toml`
   ([ADR-0009](decisions/0009-adopt-a-cryptography-library.md)).
 - Never write a mailbox id, a user id or the content of a message to a log

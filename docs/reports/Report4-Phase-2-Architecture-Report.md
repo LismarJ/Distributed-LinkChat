@@ -10,7 +10,7 @@ LinkChat is one-to-one messaging for people whose devices may be switched off, w
 
 The automated tests pass, on Linux all of them and on Windows all but one. The 23 scenarios on real containers (5.6) have passed on Linux in three complete runs, the last one on the final code. The system has not been run with Docker Desktop on Windows. The measurements of 5.6 and the comparison with part 1 have not been taken. The problems that reviews found and that are still open are in [KNOWN-ISSUES](../KNOWN-ISSUES.md). Unless a time is marked as *measured*, it is a design value.
 
-**Companion documents.** Each decision has a record with its alternatives and sources in [`../decisions/`](../decisions/), numbered 0020 to 0035 for this part. The exact messages between processes are in the [interface document](../design/phase-2-interface-freeze.md).
+**Companion documents.** Each decision has a record with its alternatives and sources in [`../decisions/`](../decisions/), numbered 0020 to 0036 for this part. The exact messages between processes are in the [interface document](../design/phase-2-interface-freeze.md).
 
 | Section | Content |
 |---|---|

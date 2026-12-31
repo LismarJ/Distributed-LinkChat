@@ -2,6 +2,7 @@
 
 **Status:** accepted · **Date:** 2026-11-11
 **Phase 2 (accepted 2026-12-21):** "then removes `ray_runtime`" is refined by [ADR-0031](0031-retire-the-ray-runtime.md): measure and tag the Ray system first. The prediction below that `core/ring.py` and the repair logic would change came true; see the SDD §13.
+**Refined by [ADR-0036](0036-the-client-uses-the-cryptography.md) (proposed 2026-12-30):** which parts of our own code may import which.
 
 ## Context
 
