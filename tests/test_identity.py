@@ -15,7 +15,8 @@ from linkchat.core.client.history import (
     IdentityConflict,
     NoIdentity,
 )
-from linkchat.core.crypto.identity import load_or_create_identity, user_id_of
+from linkchat.core.client.identity import load_or_create_identity
+from linkchat.core.crypto.identity import user_id_of
 from linkchat.core.crypto.suite import (
     LinkChatX3DH,
     accept_ratchet,

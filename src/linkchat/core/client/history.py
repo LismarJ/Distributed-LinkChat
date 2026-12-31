@@ -19,8 +19,9 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
-from linkchat.core.client.mailbox_ids import mailbox_for
+from linkchat.core.crypto.sessions import SessionRow
 from linkchat.core.envelope import envelope_id as compute_envelope_id
+from linkchat.core.mailbox_ids import mailbox_for
 from linkchat.core.payload import Clock2, Payload, slot_of
 from linkchat.core.types import EnvelopeId, MailboxId, UserId
 
@@ -139,21 +140,6 @@ class OutboxItem:
     envelope: bytes
     expires_at: float
     attempts: int
-
-
-@dataclass(frozen=True, slots=True)
-class SessionRow:
-    """One session as stored. Defined here, not in sessions.py, to avoid a cycle.
-
-    `ratchet` is the ratchet's JSON as text. `x3dh_header` is the three public
-    keys concatenated (ik + ek + spk), or None once answered or if we responded.
-    """
-
-    session_id: str
-    initiator: UserId
-    ratchet: str
-    associated_data: bytes
-    x3dh_header: bytes | None
 
 
 class History:

@@ -29,8 +29,8 @@ from collections import Counter
 from collections.abc import Iterable
 from pathlib import Path
 
-from linkchat.core.client.mailbox_ids import mailbox_for
 from linkchat.core.envelope import ENVELOPE_SIZE, record_id
+from linkchat.core.mailbox_ids import mailbox_for
 from linkchat.core.ports import PushBatch, Record, RelayDirectory, RelayError
 from linkchat.core.types import EnvelopeId, MailboxId, RelayName, UserId
 from linkchat.native import tls

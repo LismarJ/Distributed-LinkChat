@@ -14,13 +14,13 @@ import pytest
 from linkchat.core.client import client as client_module
 from linkchat.core.client.client import ChatClient
 from linkchat.core.client.history import History, MessageState
-from linkchat.core.client.mailbox_ids import mailbox_for
 from linkchat.core.clock import SystemClock
 from linkchat.core.constants import CHUNK_RECORDS
 from linkchat.core.crypto import suite
 from linkchat.core.crypto.acks import identity_signer, sign_ack
 from linkchat.core.crypto.sessions import NoBundle, RelaysUnavailable
 from linkchat.core.envelope import ENVELOPE_SIZE, envelope_id, record_id
+from linkchat.core.mailbox_ids import mailbox_for
 from linkchat.core.payload import Clock2, Payload
 from linkchat.core.ports import CredentialRejected, Record
 from linkchat.core.replication import SendResult, send_to_three
