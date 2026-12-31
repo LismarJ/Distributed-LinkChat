@@ -55,6 +55,14 @@ def within(modules: set[str], package: str) -> list[str]:
     return sorted(m for m in modules if m == package or m.startswith(f"{package}."))
 
 
+def importers(package: str, forbidden: str) -> dict[str, list[str]]:
+    """The files of `package` that import `forbidden`, and what each one takes."""
+    sources = sorted((SRC / "linkchat" / package).rglob("*.py"))
+    assert sources, f"{package} is missing; update this test if it moved"
+    found = {path.name: within(imports_of(path), forbidden) for path in sources}
+    return {name: taken for name, taken in found.items() if taken}
+
+
 def loaded_by(program: str) -> set[str]:
     """What a new process has loaded once `program` has read its settings."""
     done = subprocess.run(
@@ -77,16 +85,14 @@ def loaded_by(program: str) -> set[str]:
     ],
 )
 def test_a_lower_layer_does_not_import_a_higher_one(package: str, forbidden: str) -> None:
-    sources = sorted((SRC / "linkchat" / package).rglob("*.py"))
-    assert sources, f"{package} is missing; update this test if it moved"
-
-    offenders = {
-        path.name: wrong
-        for path in sources
-        if (wrong := within(imports_of(path), forbidden))
-    }
+    offenders = importers(package, forbidden)
 
     assert not offenders, f"{package} must not import {forbidden}: {offenders}"
+
+
+def test_in_native_only_the_settings_import_the_client() -> None:
+    """Also inside a function, where a relay would load it only when it runs."""
+    assert set(importers("native", "linkchat.core.client")) == {"settings.py"}
 
 
 def test_imports_are_found_in_every_form() -> None:
@@ -113,9 +119,16 @@ def test_a_client_loads_nothing_of_the_relay() -> None:
 
     assert "linkchat.core.client.client" in loaded  # it did start, and this is a client
     relay_only = {
+        "linkchat.native.inspection",
+        "linkchat.native.peers",
+        "linkchat.native.reachability",
         "linkchat.native.relay",
         "linkchat.native.server",
+        "linkchat.native.visits",
+        "linkchat.core.digests",
+        "linkchat.core.loops",
         "linkchat.core.mailbox",
         "linkchat.core.repair",
+        "linkchat.core.repair_plan",
     }
     assert loaded & relay_only == set()

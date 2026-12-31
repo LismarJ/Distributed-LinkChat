@@ -1,6 +1,6 @@
 """Sessions: turning payloads into envelopes for one peer, and back.
 
-Sessions live in memory here. `export` and `restore` let `channel.py` store
+Sessions live in memory here. `export` and `restore` let `core/client/channel.py` store
 them with each message and roll memory back when a transaction fails.
 
 What `seal` and `open` have to get right:
